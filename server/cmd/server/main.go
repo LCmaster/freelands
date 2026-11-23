@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,6 +23,35 @@ type HealthResponse struct {
 	UptimeSeconds float64 `json:"uptimeSeconds"`
 }
 
+func initLogger(logLevel, format string) {
+	var level slog.Level
+	switch strings.ToLower(strings.TrimSpace(logLevel)) {
+	case "debug":
+		level = slog.LevelDebug
+	case "info":
+		level = slog.LevelInfo
+	case "warn":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	default:
+		level = slog.LevelInfo
+	}
+
+	var handler slog.Handler
+	if strings.ToLower(format) == "json" {
+		handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+			Level: level,
+		})
+	} else {
+		handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+			Level: level,
+		})
+	}
+
+	slog.SetDefault(slog.New(handler))
+}
+
 func main() {
 	_ = godotenv.Load(".env")
 	_ = godotenv.Load("server/.env")
@@ -29,9 +59,16 @@ func main() {
 	var serverConfig server.ServerConfig
 	arg.MustParse(&serverConfig)
 
-	//TODO: Initialize logger
+	initLogger(serverConfig.LogLevel, serverConfig.LogFormat)
 	//TODO: Initialize database
-	fmt.Println("====> Starting HTTP server <====")
+
+	slog.Info(
+		"Starting HTTP server",
+		slog.String("host", serverConfig.Host),
+		slog.Int("port", serverConfig.Port),
+		slog.Duration("shutdownTimeout", serverConfig.ShutdownTimeout),
+	)
+
 	startTime := time.Now()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +89,8 @@ func main() {
 	})
 
 	handler := server.CorsMiddleware(serverConfig.AllowedOrigins, mux)
+	handler = server.LoggingMiddleware(handler)
+
 	serverAddr := fmt.Sprintf("%s:%d", serverConfig.Host, serverConfig.Port)
 	httpServer := &http.Server{
 		Addr:    serverAddr,
@@ -59,9 +98,10 @@ func main() {
 	}
 
 	go func() {
-		fmt.Printf("Server is running on http://%s", serverAddr)
+		slog.Info("Server is running...", slog.String("addr", serverAddr))
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("Server failed to start: %v", err)
+			slog.Error("Server failed to start", slog.Any("error", err.Error()))
+			os.Exit(1)
 		}
 	}()
 
@@ -70,13 +110,14 @@ func main() {
 
 	<-ctx.Done()
 
-	fmt.Println("\nShutdown signal received...")
+	slog.Info("Shutdown signal received...")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), serverConfig.ShutdownTimeout)
 	defer cancel()
 
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		log.Fatalf("Server forced to shutdown: %v", err)
+		slog.Error("Server forced to shutdown", slog.Any("error", err.Error()))
+		os.Exit(1)
 	}
 
-	fmt.Println("Server stopped!")
+	slog.Info("Server stopped")
 }

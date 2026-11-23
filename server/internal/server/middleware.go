@@ -1,6 +1,10 @@
 package server
 
-import "net/http"
+import (
+	"log/slog"
+	"net/http"
+	"time"
+)
 
 func CorsMiddleware(allowedOrigins []string, next http.Handler) http.Handler {
 	allowedMap := make(map[string]bool, len(allowedOrigins))
@@ -24,5 +28,18 @@ func CorsMiddleware(allowedOrigins []string, next http.Handler) http.Handler {
 		}
 
 		next.ServeHTTP(w, r)
+	})
+}
+
+func LoggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		slog.Debug("HTTP request",
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.String("remote_addr", r.RemoteAddr),
+			slog.Duration("duration", time.Since(start)),
+		)
 	})
 }
