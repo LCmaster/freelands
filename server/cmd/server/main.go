@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -38,16 +39,32 @@ func initLogger(logLevel, format string) {
 		level = slog.LevelInfo
 	}
 
-	var handler slog.Handler
-	if strings.ToLower(format) == "json" {
-		handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-			Level: level,
-		})
-	} else {
-		handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
-			Level: level,
-		})
+	opts := &slog.HandlerOptions{
+		Level:     level,
+		AddSource: level == slog.LevelDebug,
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey && strings.ToLower(format) != "json" {
+				return slog.String(slog.TimeKey, a.Value.Time().Format("15:04:05.000"))
+			}
+
+			if a.Key == slog.SourceKey {
+				source, ok := a.Value.Any().(*slog.Source)
+				if ok && source != nil {
+					shortFile := filepath.Base(source.File)
+					return slog.String(slog.SourceKey, fmt.Sprintf("%s:%d", shortFile, source.Line))
+				}
+			}
+			return a
+		},
 	}
+
+	handler := func() slog.Handler {
+		if strings.ToLower(format) == "json" {
+			return slog.NewJSONHandler(os.Stdout, opts)
+		} else {
+			return slog.NewTextHandler(os.Stdout, opts)
+		}
+	}()
 
 	slog.SetDefault(slog.New(handler))
 }

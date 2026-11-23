@@ -6,6 +6,16 @@ import (
 	"time"
 )
 
+type statusResponseWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusResponseWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
 func CorsMiddleware(allowedOrigins []string, next http.Handler) http.Handler {
 	allowedMap := make(map[string]bool, len(allowedOrigins))
 	for _, origin := range allowedOrigins {
@@ -34,12 +44,24 @@ func CorsMiddleware(allowedOrigins []string, next http.Handler) http.Handler {
 func LoggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		next.ServeHTTP(w, r)
-		slog.Debug("HTTP request",
+		sw := &statusResponseWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+
+		duration := time.Since(start)
+		attrs := []any{
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
+			slog.Int("status", sw.status),
+			slog.Duration("duration", duration),
 			slog.String("remote_addr", r.RemoteAddr),
-			slog.Duration("duration", time.Since(start)),
-		)
+		}
+		switch {
+		case sw.status >= 500:
+			slog.Error("HTTP request failed", attrs...)
+		case sw.status >= 400:
+			slog.Warn("HTTP client error", attrs...)
+		default:
+			slog.Info("HTTP request", attrs...)
+		}
 	})
 }
