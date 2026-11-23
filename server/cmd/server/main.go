@@ -6,6 +6,10 @@ import (
 	"log"
 	"net/http"
 	"time"
+
+	"github.com/LCmaster/freelands/server/internal/server"
+	"github.com/caarlos0/env/v11"
+	"github.com/joho/godotenv"
 )
 
 type HealthResponse struct {
@@ -14,7 +18,15 @@ type HealthResponse struct {
 }
 
 func main() {
-	//TODO: Load .env
+	_ = godotenv.Load(".env")
+	_ = godotenv.Load("server/.env")
+
+	var serverConfig server.ServerConfig
+	err := env.Parse(&serverConfig)
+	if err != nil {
+		log.Fatalf("Failed to parse environment variables: %v", err)
+	}
+
 	//TODO: Parse command line arguments
 	//TODO: Initialize logger
 	//TODO: Initialize database
@@ -37,8 +49,11 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(res)
 	})
-	fmt.Println("Server is running on http://localhost:4321")
-	if err := http.ListenAndServe(":4321", mux); err != nil {
+
+	handler := server.CorsMiddleware(serverConfig.AllowedOrigins, mux)
+	serverAddr := fmt.Sprintf("%s:%d", serverConfig.Host, serverConfig.Port)
+	fmt.Printf("Server is running on http://%s", serverAddr)
+	if err := http.ListenAndServe(serverAddr, handler); err != nil {
 		log.Fatalf("Server failed to start: %v", err)
 	}
 }
