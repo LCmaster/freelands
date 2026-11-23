@@ -3,8 +3,8 @@ package server
 import "time"
 
 type ServerConfig struct {
-	Host            string        `env:"SERVER_HOST"`
-	Port            int           `env:"SERVER_PORT"`
-	ShutdownTimeout time.Duration `env:"SERVER_SHUTDOWN_TIMEOUT"`
-	AllowedOrigins  []string      `env:"SERVER_CORS_ALLOWED_ORIGINS" envSeparator:","`
+	Host            string        `arg:"-H,--host,env:SERVER_HOST" default:"localhost" help:"server host interface"`
+	Port            int           `arg:"-p,--port,env:SERVER_PORT" default:"4321" help:"server listening port"`
+	ShutdownTimeout time.Duration `arg:"--shutdown-timeout,env:SERVER_SHUTDOWN_TIMEOUT" default:"10s" help:"graceful shutdown timeout"`
+	AllowedOrigins  []string      `arg:"--cors,env:SERVER_CORS_ALLOWED_ORIGINS" envSeparator:"," help:"comma-separeted or repeated allowed CORS origins"`
 }

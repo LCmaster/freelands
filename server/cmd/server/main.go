@@ -1,14 +1,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/server"
-	"github.com/caarlos0/env/v11"
+	"github.com/alexflint/go-arg"
 	"github.com/joho/godotenv"
 )
 
@@ -22,12 +27,8 @@ func main() {
 	_ = godotenv.Load("server/.env")
 
 	var serverConfig server.ServerConfig
-	err := env.Parse(&serverConfig)
-	if err != nil {
-		log.Fatalf("Failed to parse environment variables: %v", err)
-	}
+	arg.MustParse(&serverConfig)
 
-	//TODO: Parse command line arguments
 	//TODO: Initialize logger
 	//TODO: Initialize database
 	fmt.Println("====> Starting HTTP server <====")
@@ -52,8 +53,30 @@ func main() {
 
 	handler := server.CorsMiddleware(serverConfig.AllowedOrigins, mux)
 	serverAddr := fmt.Sprintf("%s:%d", serverConfig.Host, serverConfig.Port)
-	fmt.Printf("Server is running on http://%s", serverAddr)
-	if err := http.ListenAndServe(serverAddr, handler); err != nil {
-		log.Fatalf("Server failed to start: %v", err)
+	httpServer := &http.Server{
+		Addr:    serverAddr,
+		Handler: handler,
 	}
+
+	go func() {
+		fmt.Printf("Server is running on http://%s", serverAddr)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Server failed to start: %v", err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	<-ctx.Done()
+
+	fmt.Println("\nShutdown signal received...")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), serverConfig.ShutdownTimeout)
+	defer cancel()
+
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		log.Fatalf("Server forced to shutdown: %v", err)
+	}
+
+	fmt.Println("Server stopped!")
 }
