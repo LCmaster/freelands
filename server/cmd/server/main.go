@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/server"
 	"github.com/alexflint/go-arg"
 	"github.com/joho/godotenv"
@@ -106,7 +107,7 @@ func main() {
 	})
 
 	handler := server.CorsMiddleware(serverConfig.AllowedOrigins, mux)
-	handler = server.LoggingMiddleware(handler)
+	handler = logger.LoggingMiddleware(handler)
 
 	serverAddr := fmt.Sprintf("%s:%d", serverConfig.Host, serverConfig.Port)
 	httpServer := &http.Server{
