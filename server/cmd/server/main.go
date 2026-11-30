@@ -17,8 +17,17 @@ import (
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/server"
 	"github.com/alexflint/go-arg"
+	"github.com/gorilla/websocket"
 	"github.com/joho/godotenv"
 )
+
+var upgrader = websocket.Upgrader{
+	ReadBufferSize:  1024,
+	WriteBufferSize: 1024,
+	CheckOrigin: func(r *http.Request) bool {
+		return true
+	},
+}
 
 type HealthResponse struct {
 	Status        string  `json:"status"`
@@ -104,6 +113,22 @@ func main() {
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(res)
+	})
+	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			slog.Error("Failed to upgrade WebSocket connection", slog.Any("error", err.Error()))
+			return
+		}
+		defer conn.Close()
+
+		slog.Info("WebSocket connection established", slog.Any("remoteAddr", conn.RemoteAddr()))
 	})
 
 	handler := server.CorsMiddleware(serverConfig.AllowedOrigins, mux)
