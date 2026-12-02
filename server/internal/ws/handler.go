@@ -2,80 +2,31 @@ package ws
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	"github.com/coder/websocket"
 )
 
 const (
-	// maxMessageSize matches the 4 KiB incoming limit from docs/NETWORK_PROTOCOL.md.
-	maxMessageSize = 4 * 1024
 	writeTimeout   = 5 * time.Second
 	sendBufferSize = 64
 )
 
-type Client struct {
-	ID   string
-	Room string
-	Conn *websocket.Conn
-	Send chan []byte
-	log  *slog.Logger
+type Handler struct {
+	world *game.World
 }
 
-func newClientID() string {
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+func NewHandler(world *game.World) *Handler {
+	return &Handler{world: world}
 }
 
-func (c *Client) writePump(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case msg := <-c.Send:
-			writeCtx, cancel := context.WithTimeout(ctx, writeTimeout)
-			err := c.Conn.Write(writeCtx, websocket.MessageText, msg)
-			cancel()
-			if err != nil {
-				c.log.Warn("WebSocket write failed", slog.Any("error", err))
-				return
-			}
-		}
-	}
-}
-
-func (c *Client) readPump(ctx context.Context) {
-	for {
-		_, data, err := c.Conn.Read(ctx)
-		if err != nil {
-			switch websocket.CloseStatus(err) {
-			case websocket.StatusNormalClosure, websocket.StatusGoingAway:
-				c.log.Info("WebSocket closed by client")
-			default:
-				if ctx.Err() == nil {
-					c.log.Warn("WebSocket read failed", slog.Any("error", err))
-				}
-			}
-			return
-		}
-
-		c.log.Debug("WebSocket message received", slog.Int("bytes", len(data)))
-
-		select {
-		case c.Send <- data:
-		default:
-			c.log.Warn("Send buffer full, dropping message")
-		}
-	}
-}
-
-func ConnectionUpgrader(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -84,33 +35,93 @@ func ConnectionUpgrader(w http.ResponseWriter, r *http.Request) {
 
 	log := logger.FromContext(r.Context())
 
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+	wsConn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
 	})
 	if err != nil {
 		log.Error("Failed to upgrade WebSocket connection", slog.Any("error", err))
 		return
 	}
-	defer conn.CloseNow()
+	defer wsConn.CloseNow()
 
-	conn.SetReadLimit(maxMessageSize)
+	wsConn.SetReadLimit(protocol.MaxMessageSize)
 
-	client := &Client{
-		ID:   newClientID(),
-		Conn: conn,
-		Send: make(chan []byte, sendBufferSize),
-	}
-	client.log = log.With(slog.String("client_id", client.ID))
+	conn := game.NewConnection(sendBufferSize)
+	connLog := log.With(slog.String("conn_id", conn.ID.String()))
+	connLog.Info("WebSocket connection established", slog.String("remote_addr", r.RemoteAddr))
 
-	client.log.Info("WebSocket connection established", slog.String("remote_addr", r.RemoteAddr))
+	h.world.RegisterConnection(conn)
+	defer h.world.UnregisterConnection(conn.ID)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	go client.writePump(ctx)
-	client.readPump(ctx)
+	go writePump(ctx, wsConn, conn, connLog)
+	h.readPump(ctx, wsConn, conn, connLog)
 
 	cancel()
-	conn.Close(websocket.StatusNormalClosure, "")
-	client.log.Info("WebSocket connection closed")
+	wsConn.Close(websocket.StatusNormalClosure, "")
+	connLog.Info("WebSocket connection closed")
+}
+
+func writePump(ctx context.Context, wsConn *websocket.Conn, conn *game.Connection, log *slog.Logger) {
+	for {
+		// Prioritize Reliable messages over droppable Snapshots.
+		var msg protocol.Message
+		select {
+		case <-ctx.Done():
+			return
+		case msg = <-conn.Reliable:
+		default:
+			select {
+			case <-ctx.Done():
+				return
+			case msg = <-conn.Reliable:
+			case msg = <-conn.Snapshots:
+			}
+		}
+
+		data, err := msg.Marshal()
+		if err != nil {
+			log.Error("Failed to marshal outbound message", slog.String("action", msg.Action), slog.Any("error", err))
+			continue
+		}
+
+		writeCtx, cancel := context.WithTimeout(ctx, writeTimeout)
+		err = wsConn.Write(writeCtx, websocket.MessageText, data)
+		cancel()
+		if err != nil {
+			log.Warn("WebSocket write failed", slog.Any("error", err))
+			return
+		}
+	}
+}
+
+func (h *Handler) readPump(ctx context.Context, wsConn *websocket.Conn, conn *game.Connection, log *slog.Logger) {
+	for {
+		_, data, err := wsConn.Read(ctx)
+		if err != nil {
+			switch websocket.CloseStatus(err) {
+			case websocket.StatusNormalClosure, websocket.StatusGoingAway:
+				log.Info("WebSocket closed by client")
+			default:
+				if ctx.Err() == nil {
+					log.Warn("WebSocket read failed", slog.Any("error", err))
+				}
+			}
+			return
+		}
+
+		msg, err := protocol.Decode(data)
+		if err != nil {
+			var perr *protocol.ProtocolError
+			if errors.As(err, &perr) {
+				conn.Send(perr.ToMessage(""))
+			}
+			log.Debug("Rejected invalid WebSocket message", slog.Any("error", err))
+			continue
+		}
+
+		h.world.EnqueueMessage(conn.ID, msg)
+	}
 }

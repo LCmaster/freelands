@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/server"
 	"github.com/LCmaster/freelands/server/internal/ws"
@@ -88,6 +89,16 @@ func main() {
 		slog.Duration("shutdownTimeout", serverConfig.ShutdownTimeout),
 	)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	world := game.NewWorld(serverConfig.TickRateHz)
+	townSquare := game.NewStage(game.NewStageID(), "Town Square", 100, 100)
+	townSquare.SetSpawnPoint(game.DefaultSpawnPoint, game.NewTransform(game.Vec3{X: 50, Y: 0, Z: 50}))
+	world.AddStage(townSquare)
+	world.SetDefaultStage(townSquare.ID)
+	go world.Run(ctx)
+
 	startTime := time.Now()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +117,7 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(res)
 	})
-	mux.HandleFunc("/ws", ws.ConnectionUpgrader)
+	mux.Handle("/ws", ws.NewHandler(world))
 
 	handler := server.CorsMiddleware(serverConfig.AllowedOrigins, mux)
 	handler = logger.LoggingMiddleware(handler)
@@ -124,9 +135,6 @@ func main() {
 			os.Exit(1)
 		}
 	}()
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	<-ctx.Done()
 

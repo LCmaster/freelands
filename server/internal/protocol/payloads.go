@@ -1,7 +1,9 @@
 package protocol
 
 import (
+	"math"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -12,6 +14,7 @@ const (
 type HandshakeRequestPayload struct {
 	ProtocolVersion string `json:"protocol_version"`
 	ClientVersion   string `json:"client_version"`
+	PlayerName      string `json:"player_name,omitempty"`
 }
 
 func (p *HandshakeRequestPayload) Validate() error {
@@ -25,6 +28,11 @@ func (p *HandshakeRequestPayload) Validate() error {
 		return &ProtocolError{Code: ErrInvalidPayload, Message: "client_version is required."}
 	}
 
+	name := strings.TrimSpace(p.PlayerName)
+	if utf8.RuneCountInString(name) > MaxPlayerNameLength {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "player_name must be at most 32 characters."}
+	}
+	p.PlayerName = name
 	return nil
 }
 
@@ -41,11 +49,41 @@ func (p *StageLoadedPayload) Validate() error {
 	return nil
 }
 
+type MoveRequestPayload struct {
+	X *float64 `json:"x"`
+	Z *float64 `json:"z"`
+}
+
+func (p *MoveRequestPayload) Validate() error {
+	if p.X == nil || p.Z == nil {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "x and z are required."}
+	}
+	if math.IsNaN(*p.X) || math.IsInf(*p.X, 0) || math.IsNaN(*p.Z) || math.IsInf(*p.Z, 0) {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "x and z must be finite numbers."}
+	}
+	return nil
+}
+
+type ChatSendPayload struct {
+	Text string `json:"text"`
+}
+
+func (p *ChatSendPayload) Validate() error {
+	text := strings.TrimSpace(p.Text)
+	n := utf8.RuneCountInString(text)
+	if n == 0 || n > MaxChatTextLength {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "text must be between 1 and 256 characters."}
+	}
+	p.Text = text
+	return nil
+}
+
 type HandshakeResponsePayload struct {
 	Success         bool   `json:"success"`
 	PlayerID        string `json:"player_id"`
 	PlayerName      string `json:"player_name"`
 	ProtocolVersion string `json:"protocol_version"`
+	TickRateHz      int    `json:"tick_rate_hz"`
 }
 
 type LoadStagePayload struct {
@@ -53,7 +91,54 @@ type LoadStagePayload struct {
 	StageName string `json:"stage_name"`
 }
 
+type Vec3Payload struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	Z float64 `json:"z"`
+}
+
+type QuatPayload struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	Z float64 `json:"z"`
+	W float64 `json:"w"`
+}
+
+type EntitySnapshot struct {
+	ID          string      `json:"id"`
+	Kind        string      `json:"kind"`
+	ArchetypeID string      `json:"archetype_id,omitempty"`
+	Position    Vec3Payload `json:"position"`
+	Rotation    QuatPayload `json:"rotation"`
+}
+
 type StageSnapshotPayload struct {
-	StageID string `json:"stage_id"`
-	Tick    uint64 `json:"tick"`
+	StageID  string           `json:"stage_id"`
+	Tick     uint64           `json:"tick"`
+	Entities []EntitySnapshot `json:"entities"`
+}
+
+type PlayerJoinedPayload struct {
+	StageID    string         `json:"stage_id"`
+	PlayerID   string         `json:"player_id"`
+	PlayerName string         `json:"player_name"`
+	Entity     EntitySnapshot `json:"entity"`
+}
+
+type PlayerLeftPayload struct {
+	StageID  string `json:"stage_id"`
+	PlayerID string `json:"player_id"`
+	EntityID string `json:"entity_id"`
+}
+
+type ChatEventPayload struct {
+	StageID    string `json:"stage_id"`
+	PlayerID   string `json:"player_id"`
+	PlayerName string `json:"player_name"`
+	Text       string `json:"text"`
+}
+
+type ErrorPayload struct {
+	Code    ErrorCode `json:"code"`
+	Message string    `json:"message"`
 }

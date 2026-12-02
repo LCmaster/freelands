@@ -9,4 +9,5 @@ type ServerConfig struct {
 	AllowedOrigins  []string      `arg:"--cors,env:SERVER_CORS_ALLOWED_ORIGINS" envSeparator:"," help:"comma-separeted or repeated allowed CORS origins"`
 	LogLevel        string        `arg:"--log-level,env:LOG_LEVEL" default:"debug" help:"log level"`
 	LogFormat       string        `arg:"--log-format,env:LOG_FORMAT" default:"text" help:"log format"`
+	TickRateHz      int           `arg:"--tick-rate,env:GAME_TICK_RATE_HZ" default:"20" help:"game world simulation tick rate in Hz"`
 }
