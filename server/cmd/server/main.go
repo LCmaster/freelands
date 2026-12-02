@@ -93,10 +93,9 @@ func main() {
 	defer stop()
 
 	world := game.NewWorld(serverConfig.TickRateHz)
-	townSquare := game.NewStage(game.NewStageID(), "Town Square", 100, 100)
-	townSquare.SetSpawnPoint(game.DefaultSpawnPoint, game.NewTransform(game.Vec3{X: 50, Y: 0, Z: 50}))
-	world.AddStage(townSquare)
-	world.SetDefaultStage(townSquare.ID)
+	testStage := game.NewTestStage()
+	world.AddStage(testStage)
+	world.SetDefaultStage(testStage.ID)
 	go world.Run(ctx)
 
 	startTime := time.Now()
