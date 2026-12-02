@@ -1,0 +1,52 @@
+[
+	{
+		"name": "malformed_json",
+		"raw": "{not json",
+		"expected_error": "invalid_message"
+	},
+	{
+		"name": "missing_type",
+		"raw": "{\"payload\":{}}",
+		"expected_error": "invalid_message"
+	},
+	{
+		"name": "unknown_type",
+		"raw": "{\"type\":\"teleport\",\"payload\":{}}",
+		"expected_error": "unknown_message_type"
+	},
+	{
+		"name": "null_payload",
+		"raw": "{\"type\":\"move\",\"payload\":null}",
+		"expected_error": "invalid_payload"
+	},
+	{
+		"name": "hello_unsupported_version",
+		"raw": "{\"type\":\"hello\",\"payload\":{\"protocol_version\":999,\"player_name\":\"Aldric\"}}",
+		"expected_error": "unsupported_version"
+	},
+	{
+		"name": "hello_empty_name",
+		"raw": "{\"type\":\"hello\",\"payload\":{\"protocol_version\":1,\"player_name\":\"   \"}}",
+		"expected_error": "invalid_payload"
+	},
+	{
+		"name": "level_loaded_missing_level_id",
+		"raw": "{\"type\":\"level_loaded\",\"payload\":{}}",
+		"expected_error": "invalid_payload"
+	},
+	{
+		"name": "move_missing_z",
+		"raw": "{\"type\":\"move\",\"payload\":{\"x\":1}}",
+		"expected_error": "invalid_payload"
+	},
+	{
+		"name": "chat_empty_text",
+		"raw": "{\"type\":\"chat\",\"payload\":{\"text\":\"   \"}}",
+		"expected_error": "invalid_payload"
+	},
+	{
+		"name": "ping_negative_ts",
+		"raw": "{\"type\":\"ping\",\"payload\":{\"client_ts\":-1}}",
+		"expected_error": "invalid_payload"
+	}
+]

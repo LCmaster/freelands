@@ -1,360 +1,140 @@
 # Freelands — Network Protocol Specification
 
-**Document:** Network Protocol  
-**Version:** 0.1  
-**Status:** Initial specification  
+**Version:** 1  
+**Status:** Active  
 **Transport:** WebSocket  
-**Serialization:** JSON  
-**Server:** Go  
-**Client:** SvelteKit + TypeScript
+**Encoding:** UTF-8 JSON (codec isolated for future binary swap)
 
 ---
 
 ## 1. Overview
 
-This document defines the network communication protocol used between Freelands clients and the authoritative game server.
+This document defines the client–server WebSocket protocol for Freelands.
 
-The initial protocol supports:
+The protocol supports:
+- Explicit versioned handshake (`hello` → `welcome`)
+- Two-phase level loading (`load_level` → `level_loaded`) so players are only spawned into a level once their client finishes loading it
+- Per-level authoritative snapshots (`level_state`) sent only to players inside active levels
+- Player presence events (`player_joined`, `player_left`) scoped to each level
+- Authoritative movement input (`move`)
+- Level-scoped player chat (`chat`) and server-only global announcements (`server_broadcast`)
+- Application-level latency/liveness checks (`ping` / `pong`)
+- Structured, client-safe error reporting (`error`)
 
-- Establishing a multiplayer connection.
-- Identifying the connected player.
-- Joining a shared world.
-- Synchronizing player state.
-- Sending movement input.
-- Receiving player updates.
-- Notifying clients about player connections and disconnections.
-- Communicating protocol errors.
+Both the Go server ([server/internal/protocol](file:///home/luizv/Workspace/freelands/server/internal/protocol/protocol.go)) and TypeScript client ([client/src/lib/protocol](file:///home/luizv/Workspace/freelands/client/src/lib/protocol/index.ts)) implement this specification and are verified against shared golden fixtures in [docs/protocol-fixtures/](file:///home/luizv/Workspace/freelands/docs/protocol-fixtures/valid.json).
 
-The protocol is designed to be extended as additional gameplay systems are implemented.
+---
 
-### 1.1 Protocol principles
+## 2. Transport & Limits
 
-1. The server is authoritative.
-2. Clients send player intentions, not authoritative gameplay results.
-3. All connected players in the same world instance share authoritative world state.
-4. Messages use explicitly defined structures.
-5. Invalid messages must be handled safely.
-6. Protocol changes must be reflected in both client and server implementations.
+- **Development endpoint:** `ws://localhost:4321/ws`
+- **Production endpoint:** `wss://<server-domain>/ws`
+- **Encoding:** One UTF-8 JSON object per WebSocket text message.
+- **Max incoming message size:** `4 KiB` (`4096` bytes). Messages exceeding this limit are rejected.
+- **Identifiers:**
+  - `player_id`: Server-generated UUID string.
+  - `level_id`: UUID string.
 
-## 2. Transport
+---
 
-### 2.1 Connection
+## 3. Envelope Format
 
-The client connects using WebSocket.
-
-Development endpoint:
-
-`ws://localhost:8080/ws`
-
-Production endpoint:
-
-`wss://<server-domain>/ws`
-
-The endpoint must be configurable by the client.
-
-### 2.2 Message encoding
-
-All application messages are JSON objects encoded as UTF-8.
-
-Each WebSocket text message contains exactly one application message.
-
-Binary messages are not supported in protocol version 0.1.
-
-### 2.3 Message size
-
-The initial maximum incoming application message size is 4 KiB.
-
-Messages exceeding this limit must be rejected.
-
-## 3. Message Format
-
-All messages follow a common envelope.
-
-### 3.1 Standard envelope
+Every message on the wire shares the same envelope:
 
 ```json
 {
-  "type": "message_type",
+  "type": "hello",
+  "id": "req-1",
   "payload": {}
 }
 ```
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `type` | string | Yes | Message identifier |
-| `payload` | object | Yes | Message-specific data |
+| `type` | string | Yes | Lowercase `snake_case` message identifier |
+| `id` | string | No | Optional correlation ID. Omitted on broadcasts; echoed by the server on direct responses and errors |
+| `payload` | object | Yes | Message-specific JSON object (`snake_case` fields) |
 
-### 3.2 Rules
+### Validation Rules
+- Unknown JSON keys inside payloads are ignored for forward compatibility.
+- Required fields are strictly validated; numeric fields must be finite.
+- Unknown message types return `unknown_message_type`.
+- Malformed JSON or missing `type` returns `invalid_message`.
+- Invalid payloads return `invalid_payload` (or `unsupported_version` on version mismatch).
+- Error messages must never expose internal server details or stack traces.
 
-- Message types are lowercase `snake_case`.
-- Payload fields use `snake_case`.
-- Unknown message types must produce an `unknown_message_type` error.
-- Invalid JSON must be handled without crashing the server.
-- Missing or incorrectly typed required fields must be rejected.
-- The server must never trust client-supplied authoritative state.
+---
 
-## 4. Connection Lifecycle
+## 4. Connection & Level Lifecycle
 
-The initial connection sequence is:
+### 4.1 Initial Connection & Spawn
 
-1. Client opens a WebSocket connection.
-2. Server accepts the connection.
-3. Server generates a unique player ID.
-4. Server creates the player's initial state.
-5. Server registers the player in the world.
-6. Server sends `welcome`.
-7. Server sends `world_state`.
-8. Server broadcasts `player_joined` to existing clients.
-9. Client enters the connected gameplay state.
+```text
+Client                          Server
+  | ---- WebSocket Connect ----> |
+  | ---- hello (v1, name) -----> |  Validate version & name; assign UUID
+  | <--- welcome (id, hz) ------ |
+  | <--- load_level (id, name) - |  Player is in "loading" state (not yet spawned)
+  |   [client loads 3D scene]    |
+  | ---- level_loaded (id) ----> |  Validate pending level_id; spawn player in level
+  | <--- level_state (init) ---- |  Initial snapshot including the player
+  |                              |  Broadcast player_joined to other players in level
+  | <--- level_state (20 Hz) --- |  Periodic snapshots while spawned in level
+```
 
-The server must register the player before announcing its arrival to other players.
+Keeping the player unspawned until `level_loaded` prevents other players from seeing or interacting with a player before their client finishes loading the level scene.
 
-### 4.1 Disconnection
+### 4.2 Level Transition (e.g., Entering an Inn)
 
-When a connection closes:
+1. Server detects a level transition (e.g., player activates a door/portal from Level A to Level B).
+2. Server removes the player from Level A and broadcasts `player_left` to remaining players in Level A.
+3. Server marks the player as pending load for Level B and sends `load_level` (`level_id: B`).
+4. Client unloads Level A, loads Level B, and replies with `level_loaded` (`level_id: B`).
+5. Server validates `level_id == B`, spawns the player at the destination spawn point in Level B, sends initial `level_state` for Level B to the player, broadcasts `player_joined` to existing players in Level B, and resumes 20 Hz `level_state` snapshots for Level B.
 
-1. Server removes the player from the active world.
-2. Server releases connection resources.
-3. Server broadcasts `player_left` to remaining clients.
+### 4.3 Disconnection
 
-The removal operation must be safe if triggered more than once.
+1. If the player was spawned in a level, the server removes them from that level and broadcasts `player_left` to remaining players in that level.
+2. Removal is idempotent and releases all connection resources.
 
-## 5. Protocol Messages
+---
+
+## 5. Message Catalog
 
 ### 5.1 Client → Server
 
-| Message | Purpose |
-|---|---|
-| `move` | Request player movement |
+| Type | Payload | Description |
+|---|---|---|
+| `hello` | `{ protocol_version, player_name }` | Negotiates protocol version (`1`) and display name (`1..32` chars) |
+| `level_loaded` | `{ level_id }` | Confirms client finished loading `level_id` and is ready to spawn |
+| `move` | `{ x, z }` | Intended movement direction on the XZ plane (finite floats, normalized server-side) |
+| `chat` | `{ text }` | Sends a chat message (`1..256` chars) to the player's **current level only** |
+| `ping` | `{ client_ts }` | Client Unix ms timestamp for RTT measurement and liveness |
 
 ### 5.2 Server → Client
 
-| Message | Purpose |
-|---|---|
-| `welcome` | Confirm successful connection |
-| `world_state` | Provide current world snapshot |
-| `player_joined` | Announce a new player |
-| `player_left` | Announce a disconnected player |
-| `error` | Report an invalid request |
-
-## 6. Message Specifications
-
-### 6.1 `welcome`
-
-**Direction:** Server → Client
-
-Sent once after successful player registration.
-
-```json
-{
-  "type": "welcome",
-  "payload": {
-    "player_id": "player-123"
-  }
-}
-```
-
-| Field | Type | Description |
+| Type | Payload | Description |
 |---|---|---|
-| `player_id` | string | Server-generated player identifier |
+| `welcome` | `{ player_id, tick_rate_hz }` | Confirms handshake, assigns UUID `player_id`, reports tick rate |
+| `load_level` | `{ level_id, level_name }` | Instructs client to load a level before spawning |
+| `level_state` | `{ level_id, tick, players[] }` | Authoritative 20 Hz snapshot for an active level |
+| `player_joined` | `{ level_id, player }` | Announces a newly spawned player in the level |
+| `player_left` | `{ level_id, player_id }` | Announces a player leaving the level or disconnecting |
+| `chat` | `{ level_id, player_id, player_name, text }` | Level-scoped chat broadcast from a player |
+| `server_broadcast` | `{ text, severity }` | **Server-only** global announcement (`severity`: `info`, `warning`, `alert`) |
+| `pong` | `{ client_ts, server_ts }` | Echoes `client_ts` with server Unix ms timestamp |
+| `error` | `{ code, message }` | Client-safe error (echoes envelope `id` if present) |
 
-Rules:
+---
 
-- The server generates the identifier.
-- The identifier must be unique among active players.
-- The client must use this identifier to identify its local player.
-- The identifier is not an authentication credential.
+## 6. Shared Types & Error Codes
 
-### 6.2 `world_state`
-
-**Direction:** Server → Client
-
-Provides a complete snapshot of the current players in the world instance.
-
-```json
-{
-  "type": "world_state",
-  "payload": {
-    "players": [
-      {
-        "id": "player-123",
-        "x": 10.5,
-        "y": 0.0,
-        "z": 20.0,
-        "rotation": 1.57
-      },
-      {
-        "id": "player-456",
-        "x": 15.0,
-        "y": 0.0,
-        "z": 24.0,
-        "rotation": 3.14
-      }
-    ]
-  }
-}
-```
-
-| Field | Type | Description |
-|---|---|---|
-| `players` | array | Active players in the world |
-| `players[].id` | string | Player identifier |
-| `players[].x` | number | X coordinate |
-| `players[].y` | number | Y coordinate |
-| `players[].z` | number | Z coordinate |
-| `players[].rotation` | number | Horizontal rotation in radians |
-
-Rules:
-
-- The snapshot contains every active player in the relevant world instance.
-- Player IDs must be unique within the snapshot.
-- The initial snapshot includes the connecting player.
-- An empty player list is valid.
-- The client uses player IDs to create or update player representations.
-
-### 6.3 `move`
-
-**Direction:** Client → Server
-
-Requests movement for the player associated with the connection.
+### `PlayerState`
 
 ```json
 {
-  "type": "move",
-  "payload": {
-    "x": 1.0,
-    "z": 0.0
-  }
-}
-```
-
-| Field | Type | Description |
-|---|---|---|
-| `x` | number | Horizontal movement direction |
-| `z` | number | Depth movement direction |
-
-Input convention:
-
-| Value | Meaning |
-|---|---|
-| `x = 1` | Positive X direction |
-| `x = -1` | Negative X direction |
-| `z = 1` | Positive Z direction |
-| `z = -1` | Negative Z direction |
-| `x = 0, z = 0` | No movement |
-
-Rules:
-
-- Both values must be finite numbers.
-- The server normalizes movement input.
-- The server determines movement speed.
-- The server calculates the resulting position.
-- The client cannot submit a destination position.
-- The server must associate the request with the connection's player ID.
-
-Movement input represents the player's current intended direction, not a request to teleport or move a specified distance.
-
-### 6.4 `player_joined`
-
-**Direction:** Server → Client
-
-Announces that a new player has entered the world.
-
-```json
-{
-  "type": "player_joined",
-  "payload": {
-    "player": {
-      "id": "player-456",
-      "x": 15.0,
-      "y": 0.0,
-      "z": 24.0,
-      "rotation": 3.14
-    }
-  }
-}
-```
-
-The `player` object uses the same structure as an individual player entry in `world_state`.
-
-Rules:
-
-- Sent to existing clients after registration.
-- The newly connected player does not need this notification about itself.
-- Duplicate notifications must not create duplicate player representations.
-
-### 6.5 `player_left`
-
-**Direction:** Server → Client
-
-Announces that a player has left the world.
-
-```json
-{
-  "type": "player_left",
-  "payload": {
-    "player_id": "player-456"
-  }
-}
-```
-
-| Field | Type | Description |
-|---|---|---|
-| `player_id` | string | Identifier of the departing player |
-
-Rules:
-
-- Sent after removal from the active world.
-- Clients remove the corresponding player representation.
-- Receiving an unknown player ID must be harmless.
-
-### 6.6 `error`
-
-**Direction:** Server → Client
-
-Reports a protocol or request error.
-
-```json
-{
-  "type": "error",
-  "payload": {
-    "code": "invalid_payload",
-    "message": "The movement input is invalid."
-  }
-}
-```
-
-| Field | Type | Description |
-|---|---|---|
-| `code` | string | Machine-readable error code |
-| `message` | string | Human-readable description |
-
-Initial error codes:
-
-| Code | Meaning |
-|---|---|
-| `invalid_message` | Message could not be parsed |
-| `unknown_message_type` | Unsupported message type |
-| `invalid_payload` | Payload does not match the specification |
-| `rate_limited` | Client exceeded the permitted message rate |
-
-Error messages must not expose internal server details or stack traces.
-
-## 7. Coordinate System
-
-Protocol version 0.1 uses the following coordinate convention:
-
-| Axis | Meaning |
-|---|---|
-| X | Horizontal world axis |
-| Y | Vertical world axis |
-| Z | Horizontal depth axis |
-
-Player state:
-
-```json
-{
-  "id": "player-123",
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "Aldric",
   "x": 10.5,
   "y": 0.0,
   "z": 20.0,
@@ -362,221 +142,14 @@ Player state:
 }
 ```
 
-Rules:
+### Error Codes
 
-- Position values are world coordinates.
-- Rotation is expressed in radians.
-- The initial prototype uses a flat world with `y = 0`.
-- Coordinate conventions must remain consistent between client and server.
-
-## 8. Movement Synchronization
-
-The initial server simulation runs at a target rate of 20 ticks per second.
-
-The client sends movement input. The server processes the latest input during its simulation updates.
-
-At each update:
-
-1. Validate the latest input.
-2. Normalize the movement direction.
-3. Calculate displacement using server-controlled movement speed and elapsed simulation time.
-4. Update authoritative position.
-5. Broadcast the resulting player state.
-
-For protocol version 0.1, the server broadcasts complete `world_state` snapshots at the simulation update rate.
-
-This is intentionally a simple initial synchronization strategy.
-
-### 8.1 Client interpolation
-
-The client may interpolate between received player positions for smooth rendering.
-
-The displayed position may temporarily differ from the latest authoritative position.
-
-The client must not treat its rendered position as authoritative.
-
-## 9. Message Ordering
-
-WebSocket preserves message order within a connection, but this alone does not solve every synchronization problem.
-
-For version 0.1:
-
-- The server sends `welcome` before the initial `world_state`.
-- The server sends the initial snapshot before announcing the new player to existing clients.
-- The server serializes outgoing messages for each connection.
-- Clients process messages in received order.
-- Repeated `player_joined` or `player_left` events must be handled safely.
-
-Version 0.1 does not define sequence numbers, acknowledgements or replay protection.
-
-These can be introduced when prediction, reconciliation or more complex synchronization is needed.
-
-## 10. Validation Requirements
-
-The server must validate every client message.
-
-For `move`:
-
-- `x` and `z` must exist.
-- Both must be numeric and finite.
-- The server must normalize the input.
-- The server must apply movement speed limits.
-- The server must reject malformed payloads.
-- The server must associate movement with the sending connection.
-
-Additional requirements:
-
-- Enforce maximum message size.
-- Apply incoming message rate limits.
-- Reject unsupported message types.
-- Handle malformed JSON safely.
-- Do not trust client-supplied player IDs or positions.
-
-## 11. Disconnection and Recovery
-
-When a WebSocket connection closes:
-
-- The associated player is removed from the active world.
-- Remaining clients receive `player_left`.
-- The server releases connection resources.
-
-If the client loses its connection:
-
-- It must stop treating the session as connected.
-- It may attempt to reconnect.
-- A reconnection is a new connection in protocol version 0.1.
-- The server assigns a new player ID and spawn state.
-
-Session recovery and restoration of persistent characters are outside the initial protocol.
-
-## 12. Protocol Versioning
-
-This document defines protocol version 0.1.
-
-Version 0.1 does not require a version field in individual messages because both client and server are developed together for the initial prototype.
-
-Before public deployment or independent client/server releases, introduce explicit protocol version negotiation.
-
-Breaking changes must not silently alter existing message structures or meanings.
-
-## 13. Initial Message Examples
-
-### Successful connection
-
-Server → Client:
-
-```json
-{
-  "type": "welcome",
-  "payload": {
-    "player_id": "player-123"
-  }
-}
-```
-
-Server → Client:
-
-```json
-{
-  "type": "world_state",
-  "payload": {
-    "players": [
-      {
-        "id": "player-123",
-        "x": 0.0,
-        "y": 0.0,
-        "z": 0.0,
-        "rotation": 0.0
-      }
-    ]
-  }
-}
-```
-
-### Movement
-
-Client → Server:
-
-```json
-{
-  "type": "move",
-  "payload": {
-    "x": 1.0,
-    "z": 0.0
-  }
-}
-```
-
-Server → Client:
-
-```json
-{
-  "type": "world_state",
-  "payload": {
-    "players": [
-      {
-        "id": "player-123",
-        "x": 0.25,
-        "y": 0.0,
-        "z": 0.0,
-        "rotation": 0.0
-      }
-    ]
-  }
-}
-```
-
-The example position assumes a particular simulation interval and movement speed; actual values are calculated by the server.
-
-### Another player joins
-
-Server → Existing Clients:
-
-```json
-{
-  "type": "player_joined",
-  "payload": {
-    "player": {
-      "id": "player-456",
-      "x": 5.0,
-      "y": 0.0,
-      "z": 5.0,
-      "rotation": 0.0
-    }
-  }
-}
-```
-
-### Player disconnects
-
-Server → Remaining Clients:
-
-```json
-{
-  "type": "player_left",
-  "payload": {
-    "player_id": "player-456"
-  }
-}
-```
-
-## 14. Initial Protocol Acceptance Criteria
-
-Protocol version 0.1 is implemented when:
-
-- [ ] Client and server use the same message envelope.
-- [ ] All initial message types follow their documented structures.
-- [ ] A client receives `welcome` after connecting.
-- [ ] A client receives the initial `world_state`.
-- [ ] A client can send valid movement input.
-- [ ] The server processes movement authoritatively.
-- [ ] Clients receive updated player states.
-- [ ] Clients receive player join notifications.
-- [ ] Clients receive player departure notifications.
-- [ ] Invalid messages are handled safely.
-- [ ] Multiple clients can communicate simultaneously.
-- [ ] The two-browser multiplayer test succeeds.
-
----
-
-**Document ownership:** This specification is the shared reference for the initial Freelands network protocol. Both the Go server and TypeScript client must implement the same message definitions.
+| Code | Meaning |
+|---|---|
+| `invalid_message` | Envelope JSON is malformed or missing `type` |
+| `unknown_message_type` | Unsupported `type` |
+| `invalid_payload` | Payload is missing, wrong type, or fails validation |
+| `unsupported_version` | Client `protocol_version` does not match server (`1`) |
+| `handshake_required` | Gameplay message sent before `hello` completed |
+| `invalid_level_state` | `level_loaded` for non-pending level, or gameplay action sent while loading |
+| `rate_limited` | Client exceeded the permitted message rate |
