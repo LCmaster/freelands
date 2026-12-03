@@ -40,7 +40,9 @@ type ServerConfig struct {
 }
 
 type GameConfig struct {
-	TickRateHz int `arg:"--tick-rate,env:GAME_TICK_RATE_HZ" default:"20" help:"game world simulation tick rate in Hz"`
+	TickRateHz   int    `arg:"--tick-rate,env:GAME_TICK_RATE_HZ" default:"20" help:"game world simulation tick rate in Hz"`
+	DataDir      string `arg:"--data-dir,env:GAME_DATA_DIR" default:"data" help:"path to game data directory"`
+	DefaultStage string `arg:"--default-stage,env:GAME_DEFAULT_STAGE" default:"town_square" help:"default stage slug or UUID"`
 }
 
 type Config struct {
@@ -77,6 +79,8 @@ func (c *Config) Validate() error {
 	c.Level = strings.ToLower(strings.TrimSpace(c.Level))
 	c.Format = strings.ToLower(strings.TrimSpace(c.Format))
 	c.Host = strings.TrimSpace(c.Host)
+	c.DataDir = strings.TrimSpace(c.DataDir)
+	c.DefaultStage = strings.TrimSpace(c.DefaultStage)
 
 	origins := make([]string, 0, len(c.AllowedOrigins))
 	for _, raw := range c.AllowedOrigins {
@@ -116,6 +120,12 @@ func (c *Config) Validate() error {
 	}
 	if c.TickRateHz <= 0 {
 		errs = append(errs, fmt.Errorf("GAME_TICK_RATE_HZ must be > 0 (got %d)", c.TickRateHz))
+	}
+	if c.DataDir == "" {
+		errs = append(errs, errors.New("GAME_DATA_DIR cannot be empty"))
+	}
+	if c.DefaultStage == "" {
+		errs = append(errs, errors.New("GAME_DEFAULT_STAGE cannot be empty"))
 	}
 	if c.Env == EnvProduction && slices.Contains(c.AllowedOrigins, "*") {
 		errs = append(errs, errors.New("SERVER_CORS_ALLOWED_ORIGINS cannot contain wildcard '*' in production"))

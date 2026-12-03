@@ -30,6 +30,23 @@ func (id StageID) IsNil() bool {
 	return uuid.UUID(id) == uuid.Nil
 }
 
+func (id StageID) MarshalText() ([]byte, error) {
+	return []byte(id.String()), nil
+}
+
+func (id *StageID) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		*id = StageID{}
+		return nil
+	}
+	parsed, err := uuid.ParseBytes(text)
+	if err != nil {
+		return err
+	}
+	*id = StageID(parsed)
+	return nil
+}
+
 type Stage struct {
 	ID          StageID
 	Name        string

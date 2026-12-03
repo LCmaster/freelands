@@ -17,32 +17,32 @@ type HierarchyComponent struct {
 func (HierarchyComponent) ComponentName() string { return "hierarchy" }
 
 type MovementComponent struct {
-	Speed        float64
-	Path         []Vec3
-	NextWaypoint int
+	Speed        float64 `json:"speed"`
+	Path         []Vec3  `json:"path,omitempty"`
+	NextWaypoint int     `json:"next_waypoint,omitempty"`
 }
 
 func (MovementComponent) ComponentName() string { return "movement" }
 
 type HealthComponent struct {
-	Current int
-	Maximum int
+	Current int `json:"current"`
+	Maximum int `json:"maximum"`
 }
 
 func (HealthComponent) ComponentName() string { return "health" }
 
 type InteractableComponent struct {
-	Action string
-	Label  string
-	Range  float64
+	Action string  `json:"action"`
+	Label  string  `json:"label"`
+	Range  float64 `json:"range"`
 }
 
 func (InteractableComponent) ComponentName() string { return "interactable" }
 
 type DoorComponent struct {
-	IsOpen     bool
-	OpenLabel  string
-	CloseLabel string
+	IsOpen     bool   `json:"is_open"`
+	OpenLabel  string `json:"open_label,omitempty"`
+	CloseLabel string `json:"close_label,omitempty"`
 }
 
 func (DoorComponent) ComponentName() string { return "door" }
@@ -62,22 +62,22 @@ func (d *DoorComponent) ResolveCloseLabel() string {
 }
 
 type LockComponent struct {
-	Locked        bool
-	KeyID         string
-	LockedMessage string
+	Locked        bool   `json:"locked"`
+	KeyID         string `json:"key_id,omitempty"`
+	LockedMessage string `json:"locked_message,omitempty"`
 }
 
 func (LockComponent) ComponentName() string { return "lock" }
 
 type PortalComponent struct {
-	TargetStageID StageID
-	TargetSpawn   SpawnPointID
+	TargetStageID StageID      `json:"target_stage_id"`
+	TargetSpawn   SpawnPointID `json:"target_spawn,omitempty"`
 }
 
 func (PortalComponent) ComponentName() string { return "portal" }
 
 type DialogueComponent struct {
-	Greeting string
+	Greeting string `json:"greeting"`
 }
 
 func (DialogueComponent) ComponentName() string { return "dialogue" }

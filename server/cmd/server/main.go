@@ -34,6 +34,18 @@ func main() {
 	)
 	//TODO: Initialize database
 
+	worldData, err := game.LoadWorldData(cfg.DataDir)
+	if err != nil {
+		slog.Error("Failed to load world data", slog.String("data_dir", cfg.DataDir), slog.Any("error", err))
+		os.Exit(1)
+	}
+
+	defaultStage, err := worldData.ResolveStage(cfg.DefaultStage)
+	if err != nil {
+		slog.Error("Failed to resolve default stage", slog.String("default_stage", cfg.DefaultStage), slog.Any("error", err))
+		os.Exit(1)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -42,9 +54,17 @@ func main() {
 	world.AddSystem(&systems.DoorSystem{})
 	world.AddSystem(&systems.DialogueSystem{})
 
-	testStage := game.NewTestStage()
-	world.AddStage(testStage)
-	world.SetDefaultStage(testStage.ID)
+	for _, stage := range worldData.Stages {
+		world.AddStage(stage)
+	}
+	world.SetDefaultStage(defaultStage.ID)
+
+	slog.Info("World data loaded",
+		slog.String("data_dir", worldData.DataDir),
+		slog.Int("archetypes", len(worldData.Archetypes)),
+		slog.Int("stages", len(worldData.Stages)),
+		slog.String("default_stage", defaultStage.Name),
+	)
 
 	worldDone := make(chan struct{})
 	go func() {

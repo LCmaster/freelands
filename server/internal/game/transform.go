@@ -93,6 +93,20 @@ func QuatFromYaw(radians float64) Quat {
 	return Quat{Y: s, W: c}
 }
 
+// Intrinsic XYZ Euler order in degrees (matching Three.js THREE.Euler default).
+func QuatFromEulerDegrees(deg Vec3) Quat {
+	const degToRad = math.Pi / 180.0
+	sx, cx := math.Sincos(deg.X * degToRad * 0.5)
+	sy, cy := math.Sincos(deg.Y * degToRad * 0.5)
+	sz, cz := math.Sincos(deg.Z * degToRad * 0.5)
+	return Quat{
+		X: sx*cy*cz + cx*sy*sz,
+		Y: cx*sy*cz - sx*cy*sz,
+		Z: cx*cy*sz + sx*sy*cz,
+		W: cx*cy*cz - sx*sy*sz,
+	}.Normalize()
+}
+
 func (q Quat) Normalize() Quat {
 	l := math.Sqrt(q.X*q.X + q.Y*q.Y + q.Z*q.Z + q.W*q.W)
 	if l == 0 {

@@ -1,20 +1,20 @@
-root = "."
-testdata_dir = "testdata"
-tmp_dir = "tmp"
+root = ".."
+testdata_dir = "server/testdata"
+tmp_dir = "server/tmp"
 
 [build]
   args_bin = []
   cmd = "go build -o ./tmp/server ./cmd/server"
   delay = 500
   entrypoint = "./tmp/server"
-  exclude_dir = ["tmp", "vendor", "testdata"]
+  exclude_dir = ["server/tmp", "server/vendor", "server/testdata"]
   exclude_file = []
   exclude_regex = ["_test.go"]
   exclude_unchanged = false
   follow_symlink = false
   full_bin = ""
-  include_dir = []
-  include_ext = ["go", "tpl", "tmpl", "html", "env"]
+  include_dir = ["server", "data"]
+  include_ext = ["go", "tpl", "tmpl", "html", "env", "json"]
   include_file = []
   kill_delay = "2s"
   log = "build-errors.log"
