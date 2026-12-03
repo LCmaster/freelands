@@ -1,40 +1,127 @@
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = '1.0';
 export const MAX_MESSAGE_SIZE = 4 * 1024;
 export const MAX_PLAYER_NAME_LENGTH = 32;
 export const MAX_CHAT_TEXT_LENGTH = 256;
 
-export type ErrorCode =
-	| 'invalid_message'
-	| 'unknown_message_type'
-	| 'invalid_payload'
-	| 'unsupported_version'
-	| 'handshake_required'
-	| 'invalid_level_state'
-	| 'rate_limited';
+export type MessageType = 'request' | 'response' | 'event';
 
-export type BroadcastSeverity = 'info' | 'warning' | 'alert';
+export const Action = {
+	Handshake: 'session.handshake',
+	StageLoad: 'stage.load',
+	StageLoaded: 'stage.loaded',
+	Snapshot: 'snapshot',
+	PlayerMove: 'player.move',
+	PlayerJoined: 'player.joined',
+	PlayerLeft: 'player.left',
+	ChatMessage: 'chat.message',
+	DoorOpen: 'door.open',
+	DoorClose: 'door.close',
+	NPCTalk: 'npc.talk',
+	ServerBroadcast: 'server.broadcast',
+	Error: 'error'
+} as const;
 
-export interface PlayerState {
-	id: string;
-	name: string;
+export type InteractAction =
+	typeof Action.DoorOpen | typeof Action.DoorClose | typeof Action.NPCTalk;
+
+export const ErrorCategory = {
+	Protocol: 1,
+	Session: 2,
+	Stage: 3,
+	Gameplay: 4,
+	Server: 5
+} as const;
+
+export const ErrorCode = {
+	// 1xxx Protocol / Wire
+	Protocol: 1000,
+	InvalidMessage: 1001,
+	InvalidPayload: 1002,
+	UnsupportedVersion: 1101,
+	UnknownAction: 1201,
+	RateLimited: 1301,
+
+	// 2xxx Session / Auth
+	Session: 2000,
+	HandshakeRequired: 2001,
+	AlreadyHandshaked: 2002,
+
+	// 3xxx Stage / World
+	Stage: 3000,
+	InvalidStageState: 3001,
+	StageNotFound: 3002,
+	EntityNotFound: 3101,
+
+	// 4xxx Gameplay / Actions
+	Gameplay: 4000,
+	CannotMove: 4101,
+	NotInteractable: 4201,
+	OutOfRange: 4202,
+
+	// 5xxx Server / Internal
+	Internal: 5000
+} as const;
+
+export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+export function errorCategory(code: number): number {
+	return Math.trunc(code / 1000);
+}
+
+export function errorSubsystem(code: number): number {
+	return Math.trunc(code / 100) % 10;
+}
+
+export function isServerError(code: number): boolean {
+	return errorCategory(code) === ErrorCategory.Server;
+}
+
+export interface Vec3Payload {
 	x: number;
 	y: number;
 	z: number;
-	rotation: number;
 }
 
-// --- Client -> Server payloads ---
-
-export interface HelloPayload {
-	protocol_version: number;
-	player_name: string;
+export interface QuatPayload {
+	x: number;
+	y: number;
+	z: number;
+	w: number;
 }
 
-export interface LevelLoadedPayload {
-	level_id: string;
+export interface InteractableSnapshot {
+	action: string;
+	label: string;
+	range: number;
 }
 
-export interface MovePayload {
+export interface DoorSnapshot {
+	is_open: boolean;
+}
+
+export interface EntitySnapshot {
+	id: string;
+	kind: string;
+	archetype_id?: string;
+	position: Vec3Payload;
+	rotation: QuatPayload;
+	interactable?: InteractableSnapshot;
+	door?: DoorSnapshot;
+}
+
+// --- Client -> Server request payloads ---
+
+export interface HandshakeRequestPayload {
+	protocol_version: string;
+	client_version: string;
+	player_name?: string;
+}
+
+export interface StageLoadedPayload {
+	stage_id: string;
+}
+
+export interface MoveRequestPayload {
 	x: number;
 	z: number;
 }
@@ -43,81 +130,147 @@ export interface ChatSendPayload {
 	text: string;
 }
 
-export interface PingPayload {
-	client_ts: number;
+export interface InteractRequestPayload {
+	target_id: string;
 }
 
-// --- Server -> Client payloads ---
+export interface InteractResponsePayload {
+	target_id: string;
+	success: boolean;
+	message?: string;
+}
 
-export interface WelcomePayload {
+// --- Server -> Client response & event payloads ---
+
+export interface HandshakeResponsePayload {
+	success: boolean;
 	player_id: string;
+	player_name: string;
+	protocol_version: string;
 	tick_rate_hz: number;
 }
 
-export interface LoadLevelPayload {
-	level_id: string;
-	level_name: string;
+export interface LoadStagePayload {
+	stage_id: string;
+	stage_name: string;
 }
 
-export interface LevelStatePayload {
-	level_id: string;
+export interface StageSnapshotPayload {
+	stage_id: string;
 	tick: number;
-	players: PlayerState[];
+	entities: EntitySnapshot[];
 }
 
 export interface PlayerJoinedPayload {
-	level_id: string;
-	player: PlayerState;
+	stage_id: string;
+	player_id: string;
+	player_name: string;
+	entity: EntitySnapshot;
 }
 
 export interface PlayerLeftPayload {
-	level_id: string;
+	stage_id: string;
 	player_id: string;
+	entity_id: string;
 }
 
-export interface ChatMessagePayload {
-	level_id: string;
+export interface ChatEventPayload {
+	stage_id: string;
 	player_id: string;
 	player_name: string;
 	text: string;
 }
 
-export interface ServerBroadcastPayload {
-	text: string;
-	severity: BroadcastSeverity;
-}
-
-export interface PongPayload {
-	client_ts: number;
-	server_ts: number;
-}
-
 export interface ErrorPayload {
-	code: ErrorCode;
+	code: number;
 	message: string;
 }
 
 // --- Discriminated envelopes ---
 
-export type ClientMessage =
-	| { type: 'hello'; id?: string; payload: HelloPayload }
-	| { type: 'level_loaded'; id?: string; payload: LevelLoadedPayload }
-	| { type: 'move'; id?: string; payload: MovePayload }
-	| { type: 'chat'; id?: string; payload: ChatSendPayload }
-	| { type: 'ping'; id?: string; payload: PingPayload };
+export type ClientRequest =
+	| {
+			type: 'request';
+			action: typeof Action.Handshake;
+			request_id?: string;
+			payload: HandshakeRequestPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.StageLoaded;
+			request_id?: string;
+			payload: StageLoadedPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.PlayerMove;
+			request_id?: string;
+			payload: MoveRequestPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.ChatMessage;
+			request_id?: string;
+			payload: ChatSendPayload;
+	  }
+	| {
+			type: 'request';
+			action: InteractAction;
+			request_id?: string;
+			payload: InteractRequestPayload;
+	  };
 
 export type ServerMessage =
-	| { type: 'welcome'; id?: string; payload: WelcomePayload }
-	| { type: 'load_level'; id?: string; payload: LoadLevelPayload }
-	| { type: 'level_state'; id?: string; payload: LevelStatePayload }
-	| { type: 'player_joined'; id?: string; payload: PlayerJoinedPayload }
-	| { type: 'player_left'; id?: string; payload: PlayerLeftPayload }
-	| { type: 'chat'; id?: string; payload: ChatMessagePayload }
-	| { type: 'server_broadcast'; id?: string; payload: ServerBroadcastPayload }
-	| { type: 'pong'; id?: string; payload: PongPayload }
-	| { type: 'error'; id?: string; payload: ErrorPayload };
+	| {
+			type: 'response';
+			action: typeof Action.Handshake;
+			request_id?: string;
+			payload: HandshakeResponsePayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.StageLoad;
+			request_id?: string;
+			payload: LoadStagePayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.Snapshot;
+			request_id?: string;
+			payload: StageSnapshotPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.PlayerJoined;
+			request_id?: string;
+			payload: PlayerJoinedPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.PlayerLeft;
+			request_id?: string;
+			payload: PlayerLeftPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.ChatMessage;
+			request_id?: string;
+			payload: ChatEventPayload;
+	  }
+	| {
+			type: 'response';
+			action: InteractAction;
+			request_id?: string;
+			payload: InteractResponsePayload;
+	  }
+	| {
+			type: 'response' | 'event';
+			action: typeof Action.Error;
+			request_id?: string;
+			payload: ErrorPayload;
+	  };
 
-export function encodeClientMessage(msg: ClientMessage): string {
+export function encodeClientRequest(msg: ClientRequest): string {
 	return JSON.stringify(msg);
 }
 
@@ -133,32 +286,53 @@ function isNonEmptyString(value: unknown): value is string {
 	return typeof value === 'string' && value.trim().length > 0;
 }
 
-function isPlayerState(value: unknown): value is PlayerState {
+function isVec3(value: unknown): value is Vec3Payload {
+	if (!isRecord(value)) return false;
+	return isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z);
+}
+
+function isQuat(value: unknown): value is QuatPayload {
 	if (!isRecord(value)) return false;
 	return (
-		typeof value.id === 'string' &&
-		typeof value.name === 'string' &&
 		isFiniteNumber(value.x) &&
 		isFiniteNumber(value.y) &&
 		isFiniteNumber(value.z) &&
-		isFiniteNumber(value.rotation)
+		isFiniteNumber(value.w)
 	);
 }
 
-const VALID_SEVERITIES = new Set<string>(['info', 'warning', 'alert']);
-const VALID_ERROR_CODES = new Set<string>([
-	'invalid_message',
-	'unknown_message_type',
-	'invalid_payload',
-	'unsupported_version',
-	'handshake_required',
-	'invalid_level_state',
-	'rate_limited'
-]);
+function isInteractableSnapshot(value: unknown): value is InteractableSnapshot {
+	if (!isRecord(value)) return false;
+	return (
+		isNonEmptyString(value.action) &&
+		isNonEmptyString(value.label) &&
+		isFiniteNumber(value.range) &&
+		value.range > 0
+	);
+}
+
+function isDoorSnapshot(value: unknown): value is DoorSnapshot {
+	if (!isRecord(value)) return false;
+	return typeof value.is_open === 'boolean';
+}
+
+function isEntitySnapshot(value: unknown): value is EntitySnapshot {
+	if (!isRecord(value)) return false;
+	return (
+		typeof value.id === 'string' &&
+		typeof value.kind === 'string' &&
+		(value.archetype_id === undefined || typeof value.archetype_id === 'string') &&
+		isVec3(value.position) &&
+		isQuat(value.rotation) &&
+		(value.interactable === undefined || isInteractableSnapshot(value.interactable)) &&
+		(value.door === undefined || isDoorSnapshot(value.door))
+	);
+}
 
 /**
  * Parses and validates a raw JSON string received from the server.
- * Returns null if the message is malformed or does not match a known server message shape.
+ * Returns null if the message is malformed or does not match a known server
+ * response/event shape.
  */
 export function parseServerMessage(raw: string): ServerMessage | null {
 	let parsed: unknown;
@@ -168,67 +342,124 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 		return null;
 	}
 
-	if (!isRecord(parsed) || typeof parsed.type !== 'string' || !isRecord(parsed.payload)) {
+	if (
+		!isRecord(parsed) ||
+		(parsed.type !== 'response' && parsed.type !== 'event') ||
+		typeof parsed.action !== 'string' ||
+		!isRecord(parsed.payload)
+	) {
 		return null;
 	}
-	if (parsed.id !== undefined && typeof parsed.id !== 'string') {
+	if (parsed.request_id !== undefined && typeof parsed.request_id !== 'string') {
 		return null;
 	}
 
-	const id = parsed.id;
+	const reqId = parsed.request_id;
 	const p = parsed.payload;
 
-	switch (parsed.type) {
-		case 'welcome':
-			if (typeof p.player_id !== 'string' || !isFiniteNumber(p.tick_rate_hz)) return null;
-			return {
-				type: 'welcome',
-				...(id !== undefined ? { id } : {}),
-				payload: { player_id: p.player_id, tick_rate_hz: p.tick_rate_hz }
-			};
-
-		case 'load_level':
-			if (!isNonEmptyString(p.level_id) || typeof p.level_name !== 'string') return null;
-			return {
-				type: 'load_level',
-				...(id !== undefined ? { id } : {}),
-				payload: { level_id: p.level_id, level_name: p.level_name }
-			};
-
-		case 'level_state':
+	switch (parsed.action) {
+		case Action.Handshake:
 			if (
-				!isNonEmptyString(p.level_id) ||
-				!isFiniteNumber(p.tick) ||
-				!Array.isArray(p.players) ||
-				!p.players.every(isPlayerState)
+				parsed.type !== 'response' ||
+				typeof p.success !== 'boolean' ||
+				typeof p.player_id !== 'string' ||
+				typeof p.player_name !== 'string' ||
+				typeof p.protocol_version !== 'string' ||
+				!isFiniteNumber(p.tick_rate_hz)
 			) {
 				return null;
 			}
 			return {
-				type: 'level_state',
-				...(id !== undefined ? { id } : {}),
-				payload: { level_id: p.level_id, tick: p.tick, players: p.players }
+				type: 'response',
+				action: Action.Handshake,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					success: p.success,
+					player_id: p.player_id,
+					player_name: p.player_name,
+					protocol_version: p.protocol_version,
+					tick_rate_hz: p.tick_rate_hz
+				}
 			};
 
-		case 'player_joined':
-			if (!isNonEmptyString(p.level_id) || !isPlayerState(p.player)) return null;
-			return {
-				type: 'player_joined',
-				...(id !== undefined ? { id } : {}),
-				payload: { level_id: p.level_id, player: p.player }
-			};
-
-		case 'player_left':
-			if (!isNonEmptyString(p.level_id) || typeof p.player_id !== 'string') return null;
-			return {
-				type: 'player_left',
-				...(id !== undefined ? { id } : {}),
-				payload: { level_id: p.level_id, player_id: p.player_id }
-			};
-
-		case 'chat':
+		case Action.StageLoad:
 			if (
-				!isNonEmptyString(p.level_id) ||
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				typeof p.stage_name !== 'string'
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.StageLoad,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: { stage_id: p.stage_id, stage_name: p.stage_name }
+			};
+
+		case Action.Snapshot:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isFiniteNumber(p.tick) ||
+				!Array.isArray(p.entities) ||
+				!p.entities.every(isEntitySnapshot)
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.Snapshot,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: { stage_id: p.stage_id, tick: p.tick, entities: p.entities }
+			};
+
+		case Action.PlayerJoined:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				typeof p.player_id !== 'string' ||
+				typeof p.player_name !== 'string' ||
+				!isEntitySnapshot(p.entity)
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.PlayerJoined,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					stage_id: p.stage_id,
+					player_id: p.player_id,
+					player_name: p.player_name,
+					entity: p.entity
+				}
+			};
+
+		case Action.PlayerLeft:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				typeof p.player_id !== 'string' ||
+				typeof p.entity_id !== 'string'
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.PlayerLeft,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					stage_id: p.stage_id,
+					player_id: p.player_id,
+					entity_id: p.entity_id
+				}
+			};
+
+		case Action.ChatMessage:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
 				typeof p.player_id !== 'string' ||
 				typeof p.player_name !== 'string' ||
 				typeof p.text !== 'string'
@@ -236,50 +467,48 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				return null;
 			}
 			return {
-				type: 'chat',
-				...(id !== undefined ? { id } : {}),
+				type: 'event',
+				action: Action.ChatMessage,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
 				payload: {
-					level_id: p.level_id,
+					stage_id: p.stage_id,
 					player_id: p.player_id,
 					player_name: p.player_name,
 					text: p.text
 				}
 			};
 
-		case 'server_broadcast':
+		case Action.DoorOpen:
+		case Action.DoorClose:
+		case Action.NPCTalk:
 			if (
-				typeof p.text !== 'string' ||
-				typeof p.severity !== 'string' ||
-				!VALID_SEVERITIES.has(p.severity)
+				parsed.type !== 'response' ||
+				!isNonEmptyString(p.target_id) ||
+				typeof p.success !== 'boolean' ||
+				(p.message !== undefined && typeof p.message !== 'string')
 			) {
 				return null;
 			}
 			return {
-				type: 'server_broadcast',
-				...(id !== undefined ? { id } : {}),
-				payload: { text: p.text, severity: p.severity as BroadcastSeverity }
+				type: 'response',
+				action: parsed.action,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					target_id: p.target_id,
+					success: p.success,
+					...(p.message !== undefined ? { message: p.message } : {})
+				}
 			};
 
-		case 'pong':
-			if (!isFiniteNumber(p.client_ts) || !isFiniteNumber(p.server_ts)) return null;
-			return {
-				type: 'pong',
-				...(id !== undefined ? { id } : {}),
-				payload: { client_ts: p.client_ts, server_ts: p.server_ts }
-			};
-
-		case 'error':
-			if (
-				typeof p.code !== 'string' ||
-				!VALID_ERROR_CODES.has(p.code) ||
-				typeof p.message !== 'string'
-			) {
+		case Action.Error:
+			if (!isFiniteNumber(p.code) || typeof p.message !== 'string') {
 				return null;
 			}
 			return {
-				type: 'error',
-				...(id !== undefined ? { id } : {}),
-				payload: { code: p.code as ErrorCode, message: p.message }
+				type: parsed.type,
+				action: Action.Error,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: { code: p.code, message: p.message }
 			};
 
 		default:

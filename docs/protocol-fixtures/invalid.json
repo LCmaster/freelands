@@ -2,51 +2,46 @@
 	{
 		"name": "malformed_json",
 		"raw": "{not json",
-		"expected_error": "invalid_message"
+		"expected_code": 1001
 	},
 	{
 		"name": "missing_type",
-		"raw": "{\"payload\":{}}",
-		"expected_error": "invalid_message"
+		"raw": "{\"action\":\"player.move\",\"payload\":{}}",
+		"expected_code": 1001
 	},
 	{
-		"name": "unknown_type",
-		"raw": "{\"type\":\"teleport\",\"payload\":{}}",
-		"expected_error": "unknown_message_type"
+		"name": "missing_action",
+		"raw": "{\"type\":\"request\",\"payload\":{}}",
+		"expected_code": 1001
 	},
 	{
-		"name": "null_payload",
-		"raw": "{\"type\":\"move\",\"payload\":null}",
-		"expected_error": "invalid_payload"
+		"name": "unknown_action",
+		"raw": "{\"type\":\"request\",\"action\":\"player.teleport\",\"payload\":{}}",
+		"expected_code": 1201
 	},
 	{
-		"name": "hello_unsupported_version",
-		"raw": "{\"type\":\"hello\",\"payload\":{\"protocol_version\":999,\"player_name\":\"Aldric\"}}",
-		"expected_error": "unsupported_version"
+		"name": "handshake_unsupported_version",
+		"raw": "{\"type\":\"request\",\"action\":\"session.handshake\",\"payload\":{\"protocol_version\":\"9.9\",\"client_version\":\"0.1.0\"}}",
+		"expected_code": 1101
 	},
 	{
-		"name": "hello_empty_name",
-		"raw": "{\"type\":\"hello\",\"payload\":{\"protocol_version\":1,\"player_name\":\"   \"}}",
-		"expected_error": "invalid_payload"
-	},
-	{
-		"name": "level_loaded_missing_level_id",
-		"raw": "{\"type\":\"level_loaded\",\"payload\":{}}",
-		"expected_error": "invalid_payload"
+		"name": "stage_loaded_missing_stage_id",
+		"raw": "{\"type\":\"request\",\"action\":\"stage.loaded\",\"payload\":{}}",
+		"expected_code": 1002
 	},
 	{
 		"name": "move_missing_z",
-		"raw": "{\"type\":\"move\",\"payload\":{\"x\":1}}",
-		"expected_error": "invalid_payload"
+		"raw": "{\"type\":\"request\",\"action\":\"player.move\",\"payload\":{\"x\":10}}",
+		"expected_code": 1002
 	},
 	{
 		"name": "chat_empty_text",
-		"raw": "{\"type\":\"chat\",\"payload\":{\"text\":\"   \"}}",
-		"expected_error": "invalid_payload"
+		"raw": "{\"type\":\"request\",\"action\":\"chat.message\",\"payload\":{\"text\":\"   \"}}",
+		"expected_code": 1002
 	},
 	{
-		"name": "ping_negative_ts",
-		"raw": "{\"type\":\"ping\",\"payload\":{\"client_ts\":-1}}",
-		"expected_error": "invalid_payload"
+		"name": "door_open_missing_target_id",
+		"raw": "{\"type\":\"request\",\"action\":\"door.open\",\"payload\":{}}",
+		"expected_code": 1002
 	}
 ]

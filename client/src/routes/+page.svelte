@@ -1,227 +1,287 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { PUBLIC_WS_URL } from '$app/env/public';
+	import StageCanvas from '#lib/game/StageCanvas.svelte';
+	import { GameConnection } from '#lib/net/connection.ts';
+	import {
+		Action,
+		type EntitySnapshot,
+		type InteractAction,
+		type ServerMessage
+	} from '#lib/protocol/index.ts';
 
-	type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
+	type ConnectionStatus = 'disconnected' | 'connecting' | 'loading_stage' | 'in_stage' | 'error';
 
 	interface ChatMessage {
 		id: number;
-		sender: 'you' | 'server' | 'system';
+		sender: string;
+		kind: 'you' | 'other' | 'system' | 'error';
 		text: string;
 		timestamp: string;
 	}
 
-	let wsUrl = $state(PUBLIC_WS_URL);
+	const STAGE_SIZE = 40;
+
+	let playerName = $state('Aldric');
+	let autoLoadStage = $state(true);
 	let status = $state<ConnectionStatus>('disconnected');
+	let playerId = $state('');
+	let stageId = $state('');
+	let stageName = $state('');
+	let tick = $state(0);
+	let entities = $state<EntitySnapshot[]>([]);
 	let messageInput = $state('');
 	let messages = $state<ChatMessage[]>([]);
-	let socket: WebSocket | null = null;
-	let nextId = 1;
+
+	let nextMsgId = 1;
 
 	function formatTime(): string {
 		return new Date().toLocaleTimeString();
 	}
 
-	function addMessage(sender: ChatMessage['sender'], text: string) {
+	function addLog(kind: ChatMessage['kind'], sender: string, text: string) {
 		messages.push({
-			id: nextId++,
+			id: nextMsgId++,
 			sender,
+			kind,
 			text,
 			timestamp: formatTime()
 		});
 	}
 
-	function connect() {
-		if (
-			socket &&
-			(socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)
-		) {
-			return;
+	const connection = new GameConnection({
+		onOpen: () => {
+			connection.sendHandshake(playerName);
+		},
+		onMessage: (msg: ServerMessage) => {
+			switch (msg.action) {
+				case Action.Handshake:
+					playerId = msg.payload.player_id;
+					addLog('system', 'System', `Connected as ${msg.payload.player_name}`);
+					break;
+
+				case Action.StageLoad:
+					stageId = msg.payload.stage_id;
+					stageName = msg.payload.stage_name;
+					entities = [];
+					status = 'loading_stage';
+					if (autoLoadStage) {
+						confirmStageLoaded();
+					} else {
+						addLog('system', 'System', `Ready to spawn in ${stageName}`);
+					}
+					break;
+
+				case Action.Snapshot:
+					if (status !== 'in_stage') {
+						status = 'in_stage';
+						addLog('system', 'System', `Entered ${stageName}`);
+					}
+					tick = msg.payload.tick;
+					entities = msg.payload.entities;
+					break;
+
+				case Action.PlayerJoined:
+					addLog('system', 'System', `${msg.payload.player_name} joined`);
+					break;
+
+				case Action.PlayerLeft:
+					addLog('system', 'System', `Player ${msg.payload.player_id.slice(0, 8)} left`);
+					break;
+
+				case Action.ChatMessage:
+					addLog(
+						msg.payload.player_id === playerId ? 'you' : 'other',
+						msg.payload.player_name,
+						msg.payload.text
+					);
+					break;
+
+				case Action.DoorOpen:
+				case Action.DoorClose:
+				case Action.NPCTalk:
+					addLog(
+						msg.payload.success ? 'system' : 'error',
+						'Interact',
+						msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
+					);
+					break;
+
+				case Action.Error:
+					addLog('error', 'Error', `[${msg.payload.code}] ${msg.payload.message}`);
+					break;
+			}
+		},
+		onInvalidMessage: (raw) => {
+			addLog('error', 'Server', `Unrecognized message: ${raw}`);
+		},
+		onError: () => {
+			status = 'error';
+			addLog('error', 'System', 'WebSocket error');
+		},
+		onClose: (code) => {
+			if (status !== 'error') {
+				status = 'disconnected';
+			}
+			entities = [];
+			addLog('system', 'System', `Disconnected (${code})`);
 		}
+	});
 
+	function confirmStageLoaded() {
+		if (!stageId) return;
+		addLog('system', 'System', `Loading ${stageName}...`);
+		connection.sendStageLoaded(stageId);
+	}
+
+	function connect() {
 		status = 'connecting';
-		addMessage('system', `Connecting to ${wsUrl}...`);
-
+		stageId = '';
+		stageName = '';
+		entities = [];
+		tick = 0;
 		try {
-			const ws = new WebSocket(wsUrl);
-			socket = ws;
-
-			ws.addEventListener('open', () => {
-				if (socket !== ws) return;
-				status = 'connected';
-				addMessage('system', 'Connected to WebSocket server');
-			});
-
-			ws.addEventListener('message', (event) => {
-				if (socket !== ws) return;
-				const text = typeof event.data === 'string' ? event.data : String(event.data);
-				addMessage('server', text);
-			});
-
-			ws.addEventListener('error', () => {
-				if (socket !== ws) return;
-				status = 'error';
-				addMessage('system', 'WebSocket error occurred');
-			});
-
-			ws.addEventListener('close', (event) => {
-				if (socket !== ws) return;
-				socket = null;
-				if (status !== 'error') {
-					status = 'disconnected';
-				}
-				const reason = event.reason ? ` (${event.reason})` : '';
-				addMessage('system', `Disconnected [code: ${event.code}]${reason}`);
-			});
+			connection.connect(PUBLIC_WS_URL);
 		} catch (err) {
 			status = 'error';
-			const message = err instanceof Error ? err.message : String(err);
-			addMessage('system', `Failed to connect: ${message}`);
-			socket = null;
+			addLog('error', 'System', err instanceof Error ? err.message : String(err));
 		}
 	}
 
 	function disconnect() {
-		if (!socket) return;
-		socket.close(1000, 'Client disconnected');
+		connection.disconnect();
 	}
 
-	function sendMessage(event: SubmitEvent) {
+	function handleMove(x: number, z: number) {
+		if (status !== 'in_stage') return;
+		connection.sendMove(x, z);
+	}
+
+	function handleInteract(action: string, targetId: string) {
+		if (status !== 'in_stage') return;
+		connection.sendInteract(action as InteractAction, targetId);
+	}
+
+	function sendChat(event: SubmitEvent) {
 		event.preventDefault();
 		const trimmed = messageInput.trim();
-		if (!trimmed || !socket || socket.readyState !== WebSocket.OPEN) {
-			return;
-		}
-
-		socket.send(trimmed);
-		addMessage('you', trimmed);
+		if (!trimmed || status !== 'in_stage') return;
+		connection.sendChat(trimmed);
 		messageInput = '';
 	}
 
-	function clearMessages() {
-		messages = [];
-	}
-
 	onDestroy(() => {
-		if (socket) {
-			socket.close(1000, 'Page destroyed');
-			socket = null;
-		}
+		connection.destroy();
 	});
 </script>
 
-<main class="mx-auto flex min-h-screen max-w-2xl flex-col gap-4 p-6">
-	<header class="flex items-center justify-between border-b border-gray-200 pb-4">
-		<div>
-			<h1 class="text-2xl font-bold text-gray-900">Freelands WebSocket Chat Test</h1>
-			<p class="text-sm text-gray-600">Test connecting and sending messages to the Go server</p>
-		</div>
-		<span
-			class="rounded-full px-3 py-1 text-xs font-semibold uppercase"
-			class:bg-green-100={status === 'connected'}
-			class:text-green-800={status === 'connected'}
-			class:bg-yellow-100={status === 'connecting'}
-			class:text-yellow-800={status === 'connecting'}
-			class:bg-red-100={status === 'error'}
-			class:text-red-800={status === 'error'}
-			class:bg-gray-100={status === 'disconnected'}
-			class:text-gray-700={status === 'disconnected'}
+<div class="fixed inset-0 h-screen w-screen overflow-hidden">
+	<StageCanvas
+		{entities}
+		localPlayerId={playerId}
+		stageSize={STAGE_SIZE}
+		interactive={status === 'in_stage'}
+		onMove={handleMove}
+		onInteract={handleInteract}
+	/>
+
+	<!-- Minimal top-left connection / stage HUD -->
+	<div class="pointer-events-none fixed top-3 left-3 flex flex-wrap items-center gap-2">
+		<div
+			class="pointer-events-auto flex flex-wrap items-center gap-2 rounded bg-black/70 px-3 py-2 text-xs text-white"
 		>
-			{status}
-		</span>
-	</header>
+			<span class="font-semibold uppercase">{status.replace('_', ' ')}</span>
+			{#if stageName}
+				<span class="text-gray-300">| {stageName} · tick {tick} · {entities.length} entities</span>
+			{/if}
 
-	<section class="flex flex-wrap items-end gap-2">
-		<label class="flex flex-1 flex-col gap-1 text-sm font-medium text-gray-700">
-			<span>WebSocket URL</span>
-			<input
-				type="url"
-				bind:value={wsUrl}
-				disabled={status === 'connected' || status === 'connecting'}
-				placeholder="ws://localhost:4321/ws"
-				class="rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-gray-100"
-			/>
-		</label>
-
-		{#if status === 'connected' || status === 'connecting'}
-			<button
-				type="button"
-				onclick={disconnect}
-				class="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-			>
-				Disconnect
-			</button>
-		{:else}
-			<button
-				type="button"
-				onclick={connect}
-				class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-			>
-				Connect
-			</button>
-		{/if}
-
-		<button
-			type="button"
-			onclick={clearMessages}
-			class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-		>
-			Clear
-		</button>
-	</section>
-
-	<section
-		aria-label="Chat messages"
-		class="flex h-96 flex-col gap-2 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 p-4"
-	>
-		{#if messages.length === 0}
-			<p class="m-auto text-sm text-gray-400">
-				No messages yet. Click Connect to open a WebSocket connection.
-			</p>
-		{:else}
-			{#each messages as msg (msg.id)}
-				<div
-					class="rounded-md px-3 py-2 text-sm"
-					class:self-end={msg.sender === 'you'}
-					class:bg-indigo-600={msg.sender === 'you'}
-					class:text-white={msg.sender === 'you'}
-					class:self-start={msg.sender === 'server'}
-					class:bg-white={msg.sender === 'server'}
-					class:border={msg.sender === 'server'}
-					class:border-gray-200={msg.sender === 'server'}
-					class:text-gray-900={msg.sender === 'server'}
-					class:self-center={msg.sender === 'system'}
-					class:bg-gray-200={msg.sender === 'system'}
-					class:text-gray-700={msg.sender === 'system'}
-					class:text-xs={msg.sender === 'system'}
+			{#if status === 'disconnected' || status === 'error'}
+				<input
+					type="text"
+					bind:value={playerName}
+					placeholder="Name"
+					aria-label="Player name"
+					class="w-28 rounded border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white"
+				/>
+				<label class="flex items-center gap-1 text-gray-300">
+					<input type="checkbox" bind:checked={autoLoadStage} class="rounded border-gray-600" />
+					<span>Auto</span>
+				</label>
+				<button
+					type="button"
+					onclick={connect}
+					class="rounded bg-indigo-600 px-2.5 py-1 font-medium text-white hover:bg-indigo-500"
 				>
-					<div class="flex items-baseline gap-2">
-						<span class="font-semibold capitalize">{msg.sender}</span>
-						<span class="text-[11px] opacity-70">{msg.timestamp}</span>
-					</div>
-					<p class="mt-0.5 break-words">{msg.text}</p>
-				</div>
-			{/each}
-		{/if}
-	</section>
+					Connect
+				</button>
+			{:else}
+				{#if status === 'loading_stage'}
+					<button
+						type="button"
+						onclick={confirmStageLoaded}
+						class="rounded bg-emerald-600 px-2.5 py-1 font-medium text-white hover:bg-emerald-500"
+					>
+						Spawn
+					</button>
+				{/if}
+				<button
+					type="button"
+					onclick={disconnect}
+					class="rounded bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-500"
+				>
+					Disconnect
+				</button>
+			{/if}
+		</div>
+	</div>
 
-	<form onsubmit={sendMessage} class="flex gap-2">
-		<input
-			type="text"
-			bind:value={messageInput}
-			disabled={status !== 'connected'}
-			placeholder={status === 'connected'
-				? 'Type a message to send...'
-				: 'Connect to send messages'}
-			aria-label="Chat message"
-			class="flex-1 rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500 disabled:bg-gray-100"
-		/>
-		<button
-			type="submit"
-			disabled={status !== 'connected' || messageInput.trim().length === 0}
-			class="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-		>
-			Send
-		</button>
-	</form>
-</main>
+	<!-- Lower-right chat overlay -->
+	<section
+		aria-label="Stage chat"
+		class="fixed right-3 bottom-3 flex h-64 w-80 flex-col rounded bg-black/70 p-2 text-xs text-white"
+	>
+		<div class="flex flex-1 flex-col gap-1 overflow-y-auto pr-1">
+			{#if messages.length === 0}
+				<p class="m-auto text-gray-400">Connect and click the ground to move.</p>
+			{:else}
+				{#each messages as msg (msg.id)}
+					<div class="break-words">
+						<span class="text-gray-400">[{msg.timestamp}]</span>
+						{#if msg.kind === 'system'}
+							<span class="text-gray-300"> {msg.text}</span>
+						{:else if msg.kind === 'error'}
+							<span class="text-red-400"> {msg.text}</span>
+						{:else}
+							<span
+								class="font-semibold"
+								class:text-indigo-300={msg.kind === 'you'}
+								class:text-emerald-300={msg.kind === 'other'}
+							>
+								{msg.sender}:
+							</span>
+							<span> {msg.text}</span>
+						{/if}
+					</div>
+				{/each}
+			{/if}
+		</div>
+
+		<form onsubmit={sendChat} class="mt-2 flex gap-1.5">
+			<input
+				type="text"
+				bind:value={messageInput}
+				disabled={status !== 'in_stage'}
+				placeholder={status === 'in_stage' ? 'Chat...' : 'Not in stage'}
+				aria-label="Chat message"
+				class="flex-1 rounded border-gray-600 bg-gray-900/90 px-2 py-1 text-xs text-white placeholder-gray-400 disabled:opacity-50"
+			/>
+			<button
+				type="submit"
+				disabled={status !== 'in_stage' || messageInput.trim().length === 0}
+				class="rounded bg-indigo-600 px-2.5 py-1 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+			>
+				Send
+			</button>
+		</form>
+	</section>
+</div>
