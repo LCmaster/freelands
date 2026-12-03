@@ -1,6 +1,8 @@
 package systems
 
 import (
+	"fmt"
+
 	"github.com/LCmaster/freelands/server/internal/command"
 	"github.com/LCmaster/freelands/server/internal/ecs"
 	"github.com/LCmaster/freelands/server/internal/game"
@@ -25,17 +27,16 @@ func (s *DialogueSystem) handleTalk(cmd game.NPCTalkCommand) error {
 
 	dlg, hasDialogue := ecs.Get[game.DialogueComponent](stage.ECS, cmd.TargetID)
 	if !hasDialogue {
-		return &protocol.ProtocolError{
-			Code:    protocol.ErrNotInteractable,
-			Message: "Target has nothing to say.",
-		}
+		return fmt.Errorf("%w: target has nothing to say", game.ErrNotInteractable)
 	}
 
-	stage.Events.Emit(game.NPCSpokeEvent{
-		PlayerID:  cmd.PlayerID,
-		RequestID: cmd.RequestID,
-		NPCID:     cmd.TargetID,
-		Message:   dlg.Greeting,
-	})
+	if stage.Events != nil {
+		stage.Events.Emit(game.NPCSpokeEvent{
+			StageID:  stage.ID,
+			PlayerID: cmd.PlayerID,
+			NPCID:    cmd.TargetID,
+			Message:  dlg.Greeting,
+		})
+	}
 	return nil
 }

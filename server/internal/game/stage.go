@@ -1,12 +1,12 @@
 package game
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
 	"github.com/LCmaster/freelands/server/internal/ecs"
 	"github.com/LCmaster/freelands/server/internal/event"
-	"github.com/LCmaster/freelands/server/internal/protocol"
 	"github.com/google/uuid"
 )
 
@@ -234,26 +234,26 @@ func (s *Stage) RemovePlayer(id PlayerID) {
 func (s *Stage) ResolveInteractable(actorID, targetID ecs.EntityID, expectedAction string) error {
 	ic, ok := ecs.Get[InteractableComponent](s.ECS, targetID)
 	if !ok {
-		return &protocol.ProtocolError{Code: protocol.ErrNotInteractable, Message: "Target is not interactable."}
+		return fmt.Errorf("%w: target is not interactable", ErrNotInteractable)
 	}
 	if ic.Action != expectedAction {
-		return &protocol.ProtocolError{Code: protocol.ErrNotInteractable, Message: "Target does not support this action."}
+		return fmt.Errorf("%w: target does not support this action", ErrNotInteractable)
 	}
 
 	actorTr, ok := s.WorldTransform(actorID)
 	if !ok {
-		return &protocol.ProtocolError{Code: protocol.ErrEntityNotFound, Message: "Player entity not found."}
+		return fmt.Errorf("%w: player entity not found", ErrEntityNotFound)
 	}
 	targetTr, ok := s.WorldTransform(targetID)
 	if !ok {
-		return &protocol.ProtocolError{Code: protocol.ErrEntityNotFound, Message: "Target entity not found."}
+		return fmt.Errorf("%w: target entity not found", ErrEntityNotFound)
 	}
 
 	dx := targetTr.Position.X - actorTr.Position.X
 	dz := targetTr.Position.Z - actorTr.Position.Z
 	dist := Vec3{X: dx, Z: dz}.Length()
 	if dist > ic.Range+interactRangeTolerance {
-		return &protocol.ProtocolError{Code: protocol.ErrOutOfRange, Message: "Target is out of range."}
+		return fmt.Errorf("%w: target is out of range", ErrOutOfRange)
 	}
 
 	return nil

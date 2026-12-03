@@ -1,6 +1,8 @@
 package systems
 
 import (
+	"fmt"
+
 	"github.com/LCmaster/freelands/server/internal/command"
 	"github.com/LCmaster/freelands/server/internal/ecs"
 	"github.com/LCmaster/freelands/server/internal/game"
@@ -26,10 +28,7 @@ func resolveDoor(req game.TargetRequest, action string) (*game.DoorComponent, er
 
 	door, hasDoor := ecs.Get[game.DoorComponent](stage.ECS, req.TargetID)
 	if !hasDoor {
-		return nil, &protocol.ProtocolError{
-			Code:    protocol.ErrNotInteractable,
-			Message: "Target is not a door.",
-		}
+		return nil, fmt.Errorf("%w: target is not a door", game.ErrNotInteractable)
 	}
 	return door, nil
 }
@@ -46,25 +45,27 @@ func (s *DoorSystem) handleOpen(cmd game.DoorOpenCommand) error {
 		if replyMsg == "" {
 			replyMsg = "It is locked."
 		}
-		stage.Events.Emit(game.DoorLockedEvent{
-			PlayerID:  cmd.PlayerID,
-			RequestID: cmd.RequestID,
-			DoorID:    cmd.TargetID,
-			Message:   replyMsg,
-		})
-		return nil
+		if stage.Events != nil {
+			stage.Events.Emit(game.DoorLockedEvent{
+				StageID:  stage.ID,
+				PlayerID: cmd.PlayerID,
+				DoorID:   cmd.TargetID,
+				Message:  replyMsg,
+			})
+		}
+		return &game.DoorLockedError{Message: replyMsg}
 	}
 
 	if portal, hasPortal := ecs.Get[game.PortalComponent](stage.ECS, cmd.TargetID); hasPortal && !portal.TargetStageID.IsNil() {
-		stage.Events.Emit(game.StageTransitionEvent{
-			FromStage:     stage,
-			PlayerID:      cmd.PlayerID,
-			RequestID:     cmd.RequestID,
-			Action:        protocol.ActionDoorOpen,
-			TargetID:      cmd.TargetID,
-			TargetStageID: portal.TargetStageID,
-			TargetSpawn:   portal.TargetSpawn,
-		})
+		if stage.Events != nil {
+			stage.Events.Emit(game.StageTransitionEvent{
+				FromStage:     stage,
+				PlayerID:      cmd.PlayerID,
+				TargetID:      cmd.TargetID,
+				TargetStageID: portal.TargetStageID,
+				TargetSpawn:   portal.TargetSpawn,
+			})
+		}
 		return nil
 	}
 
@@ -73,11 +74,13 @@ func (s *DoorSystem) handleOpen(cmd game.DoorOpenCommand) error {
 		ic.Action = protocol.ActionDoorClose
 		ic.Label = door.ResolveCloseLabel()
 	}
-	stage.Events.Emit(game.DoorOpenedEvent{
-		PlayerID:  cmd.PlayerID,
-		RequestID: cmd.RequestID,
-		DoorID:    cmd.TargetID,
-	})
+	if stage.Events != nil {
+		stage.Events.Emit(game.DoorOpenedEvent{
+			StageID:  stage.ID,
+			PlayerID: cmd.PlayerID,
+			DoorID:   cmd.TargetID,
+		})
+	}
 	return nil
 }
 
@@ -93,10 +96,12 @@ func (s *DoorSystem) handleClose(cmd game.DoorCloseCommand) error {
 		ic.Action = protocol.ActionDoorOpen
 		ic.Label = door.ResolveOpenLabel()
 	}
-	stage.Events.Emit(game.DoorClosedEvent{
-		PlayerID:  cmd.PlayerID,
-		RequestID: cmd.RequestID,
-		DoorID:    cmd.TargetID,
-	})
+	if stage.Events != nil {
+		stage.Events.Emit(game.DoorClosedEvent{
+			StageID:  stage.ID,
+			PlayerID: cmd.PlayerID,
+			DoorID:   cmd.TargetID,
+		})
+	}
 	return nil
 }

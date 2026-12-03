@@ -4,11 +4,19 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 )
 
-var ErrUnhandled = errors.New("command: no handler registered")
+var (
+	ErrInvalidCommand = errors.New("command: invalid command")
+	ErrUnhandled      = errors.New("command: no handler registered")
+	ErrClosed         = errors.New("command: dispatcher closed")
+)
 
 type Dispatcher struct {
+	mu       sync.Mutex
+	queue    []QueuedCommand
+	closed   bool
 	handlers map[reflect.Type]func(Command) error
 	sealed   bool
 }
@@ -30,6 +38,9 @@ func Handle[T Command](d *Dispatcher, fn func(T) error) {
 	if t.Kind() == reflect.Pointer {
 		panic(fmt.Sprintf("command dispatcher: command type %s must be a value type", t))
 	}
+	if t.Kind() == reflect.Interface {
+		panic(fmt.Sprintf("command dispatcher: command type %s must be a concrete value type", t))
+	}
 	var zero T
 	name := zero.CommandName()
 	if name == "" {
@@ -49,22 +60,81 @@ func (d *Dispatcher) Seal() {
 
 func (d *Dispatcher) Dispatch(cmd Command) error {
 	if cmd == nil {
-		return nil
+		return fmt.Errorf("%w: nil command", ErrInvalidCommand)
 	}
-	h, ok := d.handlers[reflect.TypeOf(cmd)]
+	t := reflect.TypeOf(cmd)
+	if t.Kind() == reflect.Pointer {
+		return fmt.Errorf("%w: command %s must be a value type", ErrInvalidCommand, t)
+	}
+	name := cmd.CommandName()
+	if name == "" {
+		return fmt.Errorf("%w: command %s returned empty CommandName", ErrInvalidCommand, t)
+	}
+	h, ok := d.handlers[t]
 	if !ok {
-		return fmt.Errorf("%w: %s", ErrUnhandled, cmd.CommandName())
+		return fmt.Errorf("%w: %s", ErrUnhandled, name)
 	}
 	return h(cmd)
 }
 
-func (d *Dispatcher) Flush(q *Queue, onError func(Command, error)) {
-	if q == nil {
+func (d *Dispatcher) Submit(cmd Command) <-chan error {
+	reply := make(chan error, 1)
+	d.Enqueue(QueuedCommand{
+		Command: cmd,
+		Reply:   reply,
+	})
+	return reply
+}
+
+func (d *Dispatcher) Enqueue(item QueuedCommand) {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		deliverReply(item.Reply, ErrClosed)
 		return
 	}
-	for _, cmd := range q.Drain() {
-		if err := d.Dispatch(cmd); err != nil && onError != nil {
-			onError(cmd, err)
-		}
+	d.queue = append(d.queue, item)
+	d.mu.Unlock()
+}
+
+func (d *Dispatcher) Flush() {
+	d.mu.Lock()
+	if len(d.queue) == 0 {
+		d.mu.Unlock()
+		return
+	}
+	batch := d.queue
+	d.queue = nil
+	d.mu.Unlock()
+
+	for _, item := range batch {
+		err := d.Dispatch(item.Command)
+		deliverReply(item.Reply, err)
+	}
+}
+
+func (d *Dispatcher) Close() {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return
+	}
+	d.closed = true
+	pending := d.queue
+	d.queue = nil
+	d.mu.Unlock()
+
+	for _, item := range pending {
+		deliverReply(item.Reply, ErrClosed)
+	}
+}
+
+func deliverReply(reply chan error, err error) {
+	if reply == nil {
+		return
+	}
+	select {
+	case reply <- err:
+	default:
 	}
 }

@@ -16,7 +16,10 @@ func (w *World) registerWorldCommands() {
 }
 
 func (w *World) handleHandshake(cmd HandshakeCommand) error {
-	client := cmd.Client
+	client, ok := w.clients[cmd.ClientID]
+	if !ok {
+		return ErrClientDisconnected
+	}
 	if client.Player != nil {
 		return &protocol.ProtocolError{Code: protocol.ErrAlreadyHandshaked, Message: "Handshake already completed."}
 	}
@@ -41,27 +44,6 @@ func (w *World) handleHandshake(cmd HandshakeCommand) error {
 	client.State = ClientStateStageLoading
 	w.playerClients[playerID] = client
 
-	resp, err := protocol.NewResponse(protocol.ActionHandshake, cmd.RequestID, protocol.HandshakeResponsePayload{
-		Success:         true,
-		PlayerID:        playerID.String(),
-		PlayerName:      name,
-		ProtocolVersion: protocol.ProtocolVersion,
-		TickRateHz:      w.tickRateHz,
-	})
-	if err != nil {
-		return err
-	}
-	client.Send(resp)
-
-	loadEvt, err := protocol.NewEvent(protocol.ActionStageLoad, protocol.LoadStagePayload{
-		StageID:   stage.ID.String(),
-		StageName: stage.Name,
-	})
-	if err != nil {
-		return err
-	}
-	client.Send(loadEvt)
-
 	slog.Info("Player handshake completed",
 		slog.String("player_id", playerID.String()),
 		slog.String("player_name", name),
@@ -70,8 +52,45 @@ func (w *World) handleHandshake(cmd HandshakeCommand) error {
 	return nil
 }
 
+func (w *World) sendHandshakeSuccess(client *Client, requestID string) {
+	if client.Player == nil {
+		return
+	}
+	stage, ok := w.stages[client.PendingStageID]
+	if !ok {
+		w.sendCommandError(client, protocol.ActionHandshake, requestID, fmt.Errorf("pending stage %s not found", client.PendingStageID))
+		return
+	}
+
+	resp, err := protocol.NewResponse(protocol.ActionHandshake, requestID, protocol.HandshakeResponsePayload{
+		Success:         true,
+		PlayerID:        client.Player.ID.String(),
+		PlayerName:      client.Player.Name,
+		ProtocolVersion: protocol.ProtocolVersion,
+		TickRateHz:      w.tickRateHz,
+	})
+	if err != nil {
+		w.sendCommandError(client, protocol.ActionHandshake, requestID, err)
+		return
+	}
+	client.Send(resp)
+
+	loadEvt, err := protocol.NewEvent(protocol.ActionStageLoad, protocol.LoadStagePayload{
+		StageID:   stage.ID.String(),
+		StageName: stage.Name,
+	})
+	if err != nil {
+		slog.Error("Failed to encode stage.load event", slog.Any("error", err))
+		return
+	}
+	client.Send(loadEvt)
+}
+
 func (w *World) handleStageLoaded(cmd StageLoadedCommand) error {
-	client := cmd.Client
+	client, ok := w.clients[cmd.ClientID]
+	if !ok {
+		return ErrClientDisconnected
+	}
 	targetStageID := cmd.StageID
 
 	if client.State != ClientStateStageLoading || client.PendingStageID != targetStageID {
@@ -161,6 +180,13 @@ func (w *World) beginStageTransition(client *Client, fromStage, toStage *Stage, 
 }
 
 func (w *World) handleChat(cmd ChatCommand) error {
+	if cmd.Stage == nil || cmd.Player == nil {
+		return ErrClientDisconnected
+	}
+	if _, ok := w.playerClients[cmd.Player.ID]; !ok {
+		return ErrClientDisconnected
+	}
+
 	chatEvt, err := protocol.NewEvent(protocol.ActionChatMessage, protocol.ChatEventPayload{
 		StageID:    cmd.Stage.ID.String(),
 		PlayerID:   cmd.Player.ID.String(),

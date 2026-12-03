@@ -10,53 +10,113 @@ import (
 	"github.com/LCmaster/freelands/server/internal/protocol"
 )
 
+type pendingResponse struct {
+	clientID  ClientID
+	action    string
+	requestID string
+	stage     *Stage
+	cmd       command.Command
+	reply     <-chan error
+	onResult  func(w *World, client *Client, stage *Stage, reqID string, cmd command.Command, err error)
+}
+
 func (w *World) handleMessage(clientID ClientID, msg protocol.Message) {
 	client, ok := w.clients[clientID]
 	if !ok {
 		return
 	}
 
-	if err := w.dispatchMessage(client, msg); err != nil {
-		var perr *protocol.ProtocolError
-		if errors.As(err, &perr) {
-			client.Send(perr.ToMessage(msg.RequestID))
-		} else {
-			slog.Error("Unexpected error handling message", slog.String("action", msg.Action), slog.Any("error", err))
-			client.Send(protocol.NewError(msg.RequestID, protocol.ErrInternal, "Request could not be processed."))
-		}
+	if msg.Type != protocol.MsgRequest {
+		client.Send(protocol.NewError(msg.RequestID, protocol.ErrInvalidMessage, "Expected a request message."))
+		return
 	}
-}
 
-func (w *World) dispatchMessage(client *Client, msg protocol.Message) error {
 	route, ok := actionRoutes[msg.Action]
 	if !ok {
-		return &protocol.ProtocolError{Code: protocol.ErrUnknownAction, Message: "Unsupported action."}
+		client.Send(protocol.NewError(msg.RequestID, protocol.ErrUnknownAction, "Unsupported action."))
+		return
 	}
 
 	var stage *Stage
 	switch route.guard {
 	case guardSession:
 		if err := w.requireSession(client); err != nil {
-			return err
+			w.sendCommandError(client, msg.Action, msg.RequestID, err)
+			return
 		}
 	case guardActiveStage:
 		var err error
 		stage, err = w.requireActiveStage(client)
 		if err != nil {
-			return err
+			w.sendCommandError(client, msg.Action, msg.RequestID, err)
+			return
 		}
 	}
 
 	cmd, err := route.decode(client, stage, msg)
 	if err != nil {
-		return err
+		w.sendCommandError(client, msg.Action, msg.RequestID, err)
+		return
 	}
 
-	if route.stageScoped {
-		w.commandQueue.Enqueue(cmd)
-		return nil
+	reply := w.commands.Submit(cmd)
+	w.pendingResponses = append(w.pendingResponses, pendingResponse{
+		clientID:  clientID,
+		action:    msg.Action,
+		requestID: msg.RequestID,
+		stage:     stage,
+		cmd:       cmd,
+		reply:     reply,
+		onResult:  route.onResult,
+	})
+}
+
+func (w *World) deliverResponses() {
+	if len(w.pendingResponses) == 0 {
+		return
 	}
-	return w.commands.Dispatch(cmd)
+
+	remaining := w.pendingResponses[:0]
+	for _, pending := range w.pendingResponses {
+		select {
+		case err := <-pending.reply:
+			client, ok := w.clients[pending.clientID]
+			if !ok {
+				continue
+			}
+			if pending.onResult != nil {
+				pending.onResult(w, client, pending.stage, pending.requestID, pending.cmd, err)
+			} else if err != nil {
+				w.sendCommandError(client, pending.action, pending.requestID, err)
+			}
+		default:
+			remaining = append(remaining, pending)
+		}
+	}
+	clear(w.pendingResponses[len(remaining):])
+	w.pendingResponses = remaining
+}
+
+func (w *World) sendCommandError(client *Client, action, requestID string, err error) {
+	var perr *protocol.ProtocolError
+	switch {
+	case errors.As(err, &perr):
+		client.Send(perr.ToMessage(requestID))
+	case errors.Is(err, ErrCannotMove):
+		client.Send(protocol.NewError(requestID, protocol.ErrCannotMove, "Player entity cannot move."))
+	case errors.Is(err, ErrEntityNotFound):
+		client.Send(protocol.NewError(requestID, protocol.ErrEntityNotFound, "Entity not found."))
+	case errors.Is(err, ErrNotInteractable):
+		client.Send(protocol.NewError(requestID, protocol.ErrNotInteractable, "Target is not interactable."))
+	case errors.Is(err, ErrOutOfRange):
+		client.Send(protocol.NewError(requestID, protocol.ErrOutOfRange, "Target is out of range."))
+	case errors.Is(err, command.ErrClosed):
+		slog.Warn("Command rejected because world is closing", slog.String("action", action))
+		client.Send(protocol.NewError(requestID, protocol.ErrInternal, "Server is shutting down."))
+	default:
+		slog.Error("Unexpected error handling command", slog.String("action", action), slog.Any("error", err))
+		client.Send(protocol.NewError(requestID, protocol.ErrInternal, "Request could not be processed."))
+	}
 }
 
 func (w *World) requireSession(client *Client) error {
@@ -80,40 +140,7 @@ func (w *World) requireActiveStage(client *Client) (*Stage, error) {
 	return stage, nil
 }
 
-func (w *World) handleCommandError(cmd command.Command, err error) {
-	var perr *protocol.ProtocolError
-	if errors.As(err, &perr) {
-		if pc, ok := cmd.(PlayerCommand); ok && !pc.PlayerMeta().PlayerID.IsNil() {
-			meta := pc.PlayerMeta()
-			w.events.Emit(ActionErrorEvent{
-				PlayerID:  meta.PlayerID,
-				RequestID: meta.RequestID,
-				Code:      perr.Code,
-				Message:   perr.Message,
-			})
-			return
-		}
-		slog.Warn("Command failed", slog.String("command", cmd.CommandName()), slog.Int("code", int(perr.Code)), slog.String("message", perr.Message))
-		return
-	}
-
-	slog.Error("Unexpected error handling command", slog.String("command", cmd.CommandName()), slog.Any("error", err))
-	if pc, ok := cmd.(PlayerCommand); ok && !pc.PlayerMeta().PlayerID.IsNil() {
-		meta := pc.PlayerMeta()
-		w.events.Emit(ActionErrorEvent{
-			PlayerID:  meta.PlayerID,
-			RequestID: meta.RequestID,
-			Code:      protocol.ErrInternal,
-			Message:   "Request could not be processed.",
-		})
-	}
-}
-
-func (w *World) sendInteractResponse(playerID PlayerID, action, requestID string, targetID ecs.EntityID, success bool, message string) {
-	client, ok := w.playerClients[playerID]
-	if !ok {
-		return
-	}
+func (w *World) sendInteractResponse(client *Client, action, requestID string, targetID ecs.EntityID, success bool, message string) {
 	resp, err := protocol.NewResponse(action, requestID, protocol.InteractResponsePayload{
 		TargetID: targetID.String(),
 		Success:  success,
@@ -127,23 +154,6 @@ func (w *World) sendInteractResponse(playerID PlayerID, action, requestID string
 }
 
 func (w *World) bindEvents() {
-	event.On(w.events, func(evt DoorOpenedEvent) {
-		w.sendInteractResponse(evt.PlayerID, protocol.ActionDoorOpen, evt.RequestID, evt.DoorID, true, "")
-	})
-	event.On(w.events, func(evt DoorClosedEvent) {
-		w.sendInteractResponse(evt.PlayerID, protocol.ActionDoorClose, evt.RequestID, evt.DoorID, true, "")
-	})
-	event.On(w.events, func(evt DoorLockedEvent) {
-		w.sendInteractResponse(evt.PlayerID, protocol.ActionDoorOpen, evt.RequestID, evt.DoorID, false, evt.Message)
-	})
-	event.On(w.events, func(evt NPCSpokeEvent) {
-		w.sendInteractResponse(evt.PlayerID, protocol.ActionNPCTalk, evt.RequestID, evt.NPCID, true, evt.Message)
-	})
-	event.On(w.events, func(evt ActionErrorEvent) {
-		if client, ok := w.playerClients[evt.PlayerID]; ok {
-			client.Send(protocol.NewError(evt.RequestID, evt.Code, evt.Message))
-		}
-	})
 	event.On(w.events, func(evt StageTransitionEvent) {
 		client, ok := w.playerClients[evt.PlayerID]
 		if !ok {
@@ -152,11 +162,9 @@ func (w *World) bindEvents() {
 
 		destStage, ok := w.stages[evt.TargetStageID]
 		if !ok {
-			client.Send(protocol.NewError(evt.RequestID, protocol.ErrStageNotFound, "Destination stage does not exist."))
+			client.Send(protocol.NewError("", protocol.ErrStageNotFound, "Destination stage does not exist."))
 			return
 		}
-
-		w.sendInteractResponse(evt.PlayerID, evt.Action, evt.RequestID, evt.TargetID, true, "")
 
 		if err := w.beginStageTransition(client, evt.FromStage, destStage, evt.TargetSpawn); err != nil {
 			slog.Error("Failed to transition stage", slog.String("player_id", evt.PlayerID.String()), slog.Any("error", err))

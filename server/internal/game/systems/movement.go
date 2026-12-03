@@ -1,10 +1,11 @@
 package systems
 
 import (
+	"math"
+
 	"github.com/LCmaster/freelands/server/internal/command"
 	"github.com/LCmaster/freelands/server/internal/ecs"
 	"github.com/LCmaster/freelands/server/internal/game"
-	"github.com/LCmaster/freelands/server/internal/protocol"
 )
 
 var movingQuery = ecs.NewQuery().With(
@@ -24,13 +25,14 @@ func (s *MovementSystem) RegisterCommands(d *command.Dispatcher) {
 
 func (s *MovementSystem) handleMove(cmd game.MoveCommand) error {
 	stage := cmd.Stage
+	if stage == nil || math.IsNaN(cmd.X) || math.IsInf(cmd.X, 0) || math.IsNaN(cmd.Z) || math.IsInf(cmd.Z, 0) {
+		return game.ErrCannotMove
+	}
+
 	tr, hasTr := ecs.Get[game.Transform](stage.ECS, cmd.EntityID)
 	m, hasMove := ecs.Get[game.MovementComponent](stage.ECS, cmd.EntityID)
-	if !hasTr || !hasMove {
-		return &protocol.ProtocolError{
-			Code:    protocol.ErrCannotMove,
-			Message: "Player entity cannot move.",
-		}
+	if !hasTr || !hasMove || m.Speed <= 0 {
+		return game.ErrCannotMove
 	}
 
 	dest := stage.ClampPosition(game.Vec3{
@@ -40,6 +42,15 @@ func (s *MovementSystem) handleMove(cmd game.MoveCommand) error {
 	})
 	m.Path = []game.Vec3{dest}
 	m.NextWaypoint = 0
+
+	if stage.Events != nil {
+		stage.Events.Emit(game.MovementStartedEvent{
+			StageID:     stage.ID,
+			EntityID:    cmd.EntityID,
+			Destination: dest,
+			Path:        []game.Vec3{dest},
+		})
+	}
 	return nil
 }
 

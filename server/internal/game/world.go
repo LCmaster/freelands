@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/command"
@@ -44,11 +45,13 @@ type World struct {
 
 	inbox             chan func()
 	commands          *command.Dispatcher
-	commandQueue      *command.Queue
 	events            *event.Dispatcher
 	systems           *ecs.Schedule[*Stage]
 	registeredSystems map[string]struct{}
+	pendingResponses  []pendingResponse
 	sealed            bool
+	done              chan struct{}
+	closeOnce         sync.Once
 }
 
 func NewWorld(cfg config.GameConfig) *World {
@@ -63,10 +66,10 @@ func NewWorld(cfg config.GameConfig) *World {
 		playerClients:     make(map[PlayerID]*Client),
 		inbox:             make(chan func(), inboxBufferSize),
 		commands:          command.NewDispatcher(),
-		commandQueue:      command.NewQueue(),
 		events:            event.NewDispatcher(),
 		systems:           ecs.NewSchedule[*Stage](),
 		registeredSystems: make(map[string]struct{}),
+		done:              make(chan struct{}),
 	}
 	w.registerWorldCommands()
 	w.bindEvents()
@@ -147,12 +150,31 @@ func (w *World) EnqueueMessage(clientID ClientID, msg protocol.Message) {
 	})
 }
 
+func (w *World) SubmitCommand(cmd command.Command) <-chan error {
+	return w.commands.Submit(cmd)
+}
+
 func (w *World) enqueue(fn func()) {
 	select {
+	case <-w.done:
+		return
+	default:
+	}
+	select {
+	case <-w.done:
 	case w.inbox <- fn:
 	default:
 		slog.Warn("World inbox full, dropping task")
 	}
+}
+
+func (w *World) Close() {
+	w.closeOnce.Do(func() {
+		close(w.done)
+		w.drainInbox()
+		w.commands.Close()
+		w.deliverResponses()
+	})
 }
 
 func (w *World) Run(ctx context.Context) {
@@ -160,6 +182,7 @@ func (w *World) Run(ctx context.Context) {
 	w.commands.Seal()
 	w.events.Seal()
 	w.sealed = true
+	defer w.Close()
 
 	tickDuration := time.Second / time.Duration(w.tickRateHz)
 	dt := tickDuration.Seconds()
@@ -206,7 +229,8 @@ func (w *World) Step(dt float64) {
 	w.drainInbox()
 	w.tick++
 
-	w.commands.Flush(w.commandQueue, w.handleCommandError)
+	w.commands.Flush()
+	w.deliverResponses()
 
 	for _, stage := range w.stages {
 		if !stage.IsActive() {

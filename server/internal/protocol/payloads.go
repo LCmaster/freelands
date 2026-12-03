@@ -54,6 +54,10 @@ type MoveRequestPayload struct {
 	Z *float64 `json:"z"`
 }
 
+type MoveResponsePayload struct {
+	Success bool `json:"success"`
+}
+
 func (p *MoveRequestPayload) Validate() error {
 	if p.X == nil || p.Z == nil {
 		return &ProtocolError{Code: ErrInvalidPayload, Message: "x and z are required."}
