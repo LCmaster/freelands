@@ -8,25 +8,50 @@ No predefined classes. No predetermined destiny. Your journey is yours to shape.
 
 ## Tech Stack
 
-- **Client:** SvelteKit, TypeScript, Three.js
+- **Client:** SvelteKit, Svelte 5, TypeScript, Three.js / Threlte, Tailwind CSS
 - **Server:** Go
-- **Communication:** WebSocket
+- **Communication:** WebSocket (JSON)
 
 ## Project Structure
 
 ```text
 freelands/
-├── client/    # SvelteKit game client
-├── docs/      # Design and protocol documentation
-├── server/    # Go game server
+├── client/    # SvelteKit + Threlte 3D web client
+├── data/      # Shared archetype catalog and stage JSON definitions
+├── docs/      # Design and network protocol documentation
+├── server/    # Authoritative Go game server
 └── README.md
 ```
+
+## Running Locally
+
+### Server
+
+```bash
+cd server
+go run ./cmd/server
+# or with Air live-reload (watches server/ and data/):
+air
+```
+
+The server listens on `http://localhost:4321` by default (`GET /api/health` and `GET /ws`).
+
+### Client
+
+```bash
+cd client
+pnpm install
+pnpm run dev
+```
+
+Open the Vite dev URL (typically `http://localhost:5173`) and click **Connect**.
 
 ## Documentation
 
 - [Game Design Document](docs/GDD.md)
-- [Network Protocol](docs/NETWORK_PROTOCOL.md)
-- [Server Implementation Roadmap](server/README.md)
+- [Network Protocol Specification](docs/NETWORK_PROTOCOL.md)
+- [Server Architecture & Guide](server/README.md)
+- [Client Developer Guide](client/README.md)
 
 ## License
 

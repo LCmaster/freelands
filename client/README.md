@@ -1,56 +1,54 @@
-# sv
+# Freelands — Web Client
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+3D isometric web client built with SvelteKit 3, Svelte 5, TypeScript, Three.js / Threlte, and Tailwind CSS 4.
 
-## Creating a project
+## Project Structure
 
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
+```text
+client/
+├── src/
+│   ├── env.ts                     # Public env configuration (PUBLIC_WS_URL)
+│   ├── lib/
+│   │   ├── data/schema.ts         # Shared TypeScript types for data/stages & archetypes
+│   │   ├── game/                  # Threlte 3D scene, entities, interactables
+│   │   ├── net/connection.ts      # WebSocket client connection & request/event wrapper
+│   │   └── protocol/              # Protocol codec, actions, error codes, Vitest specs
+│   └── routes/
+│       ├── +layout.svelte
+│       └── +page.svelte           # Stage viewport, connection HUD, stage chat overlay
+└── package.json
 ```
 
-To recreate this project with the same configuration:
+## Running Locally
 
-```sh
-# recreate this project
-pnpm dlx sv@1.3.0 create --template minimal --types ts --add prettier eslint vitest="usages:unit,component" playwright="demo:yes" tailwindcss="plugins:typography,forms" --install pnpm ./
+```bash
+cd client
+pnpm install
+pnpm run dev
 ```
 
-## Adding features
+Make sure the Go server is running (see `../server/README.md`), then open the Vite URL and click **Connect**.
 
-Add features to your project with `sv add`:
+### Environment Variables
 
-```sh
-npx sv add
+| Variable | Default | Description |
+|---|---|---|
+| `PUBLIC_WS_URL` | `ws://localhost:4321/ws` | Game server WebSocket URL |
+
+### Controls
+
+- **Left-click ground:** Move toward clicked point
+- **Left-click interactable:** Interact when in range, or walk into range when out of range
+- **Right-click / middle-click drag:** Rotate isometric camera
+- **Mouse wheel:** Zoom in / out
+- **`E` key:** Interact with the nearest in-range interactable
+
+## Scripts
+
+```bash
+pnpm run dev        # Start Vite dev server
+pnpm run check      # SvelteKit sync + svelte-check TypeScript diagnostics
+pnpm run lint       # Prettier + ESLint checks
+pnpm run test:unit  # Run Vitest unit tests
+pnpm run build      # Production build
 ```
-
-For example, to add Tailwind CSS:
-
-```sh
-npx sv add tailwindcss
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.

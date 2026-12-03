@@ -7,7 +7,7 @@
 **Platform:** Web Browser  
 **Client Technology:** SvelteKit, TypeScript, Three.js  
 **Server Technology:** Go  
-**Code License:** MIT  
+**Code License:** Apache License 2.0  
 **Asset License:** CC0 1.0 (intended direction)
 
 ---
@@ -877,7 +877,7 @@ The project aims to make the following available:
 
 ## 18.1 Code License
 
-The selected source code license is MIT.
+The selected source code license is Apache License 2.0.
 
 ## 18.2 Asset License
 
