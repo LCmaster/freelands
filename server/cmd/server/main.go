@@ -2,149 +2,64 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"strings"
 	"syscall"
-	"time"
 
+	"github.com/LCmaster/freelands/server/internal/config"
 	"github.com/LCmaster/freelands/server/internal/game"
+	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/server"
 	"github.com/LCmaster/freelands/server/internal/ws"
-	"github.com/alexflint/go-arg"
-	"github.com/joho/godotenv"
 )
 
-type HealthResponse struct {
-	Status        string  `json:"status"`
-	UptimeSeconds float64 `json:"uptimeSeconds"`
-}
-
-func initLogger(logLevel, format string) {
-	var level slog.Level
-	switch strings.ToLower(strings.TrimSpace(logLevel)) {
-	case "debug":
-		level = slog.LevelDebug
-	case "info":
-		level = slog.LevelInfo
-	case "warn":
-		level = slog.LevelWarn
-	case "error":
-		level = slog.LevelError
-	default:
-		level = slog.LevelInfo
-	}
-
-	opts := &slog.HandlerOptions{
-		Level:     level,
-		AddSource: level == slog.LevelDebug,
-		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
-			if a.Key == slog.TimeKey && strings.ToLower(format) != "json" {
-				return slog.String(slog.TimeKey, a.Value.Time().Format("15:04:05.000"))
-			}
-
-			if a.Key == slog.SourceKey {
-				source, ok := a.Value.Any().(*slog.Source)
-				if ok && source != nil {
-					shortFile := filepath.Base(source.File)
-					return slog.String(slog.SourceKey, fmt.Sprintf("%s:%d", shortFile, source.Line))
-				}
-			}
-			return a
-		},
-	}
-
-	handler := func() slog.Handler {
-		if strings.ToLower(format) == "json" {
-			return slog.NewJSONHandler(os.Stdout, opts)
-		} else {
-			return slog.NewTextHandler(os.Stdout, opts)
-		}
-	}()
-
-	slog.SetDefault(slog.New(handler))
-}
-
 func main() {
-	_ = godotenv.Load(".env")
-	_ = godotenv.Load("server/.env")
+	cfg, err := config.Load()
+	if errors.Is(err, config.ErrHelp) {
+		os.Exit(0)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "invalid configuration: %v\n", err)
+		os.Exit(1)
+	}
 
-	var serverConfig server.ServerConfig
-	arg.MustParse(&serverConfig)
-
-	initLogger(serverConfig.LogLevel, serverConfig.LogFormat)
-	//TODO: Initialize database
-
-	slog.Info(
-		"Starting HTTP server",
-		slog.String("host", serverConfig.Host),
-		slog.Int("port", serverConfig.Port),
-		slog.Duration("shutdownTimeout", serverConfig.ShutdownTimeout),
+	logger.Init(cfg.LogConfig, cfg.Debug)
+	slog.Info("Configuration loaded",
+		slog.String("env", string(cfg.Env)),
+		slog.Bool("debug", cfg.Debug),
 	)
+	//TODO: Initialize database
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	world := game.NewWorld(serverConfig.TickRateHz)
+	world := game.NewWorld(cfg.GameConfig)
+	world.AddSystem(&systems.MovementSystem{})
+	world.AddSystem(&systems.DoorSystem{})
+	world.AddSystem(&systems.DialogueSystem{})
+
 	testStage := game.NewTestStage()
 	world.AddStage(testStage)
 	world.SetDefaultStage(testStage.ID)
-	go world.Run(ctx)
 
-	startTime := time.Now()
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
-		uptime := time.Since(startTime).Seconds()
-		res := HealthResponse{
-			Status:        "ok",
-			UptimeSeconds: uptime,
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(res)
-	})
-	mux.Handle("/ws", ws.NewHandler(world))
-
-	handler := server.CorsMiddleware(serverConfig.AllowedOrigins, mux)
-	handler = logger.LoggingMiddleware(handler)
-
-	serverAddr := fmt.Sprintf("%s:%d", serverConfig.Host, serverConfig.Port)
-	httpServer := &http.Server{
-		Addr:    serverAddr,
-		Handler: handler,
-	}
-
+	worldDone := make(chan struct{})
 	go func() {
-		slog.Info("Server is running...", slog.String("addr", serverAddr))
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("Server failed to start", slog.Any("error", err.Error()))
-			os.Exit(1)
-		}
+		defer close(worldDone)
+		world.Run(ctx)
 	}()
 
-	<-ctx.Done()
-
-	slog.Info("Shutdown signal received...")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), serverConfig.ShutdownTimeout)
-	defer cancel()
-
-	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		slog.Error("Server forced to shutdown", slog.Any("error", err.Error()))
+	srv := server.New(cfg.ServerConfig, ws.NewHandler(world, cfg.AllowedOrigins))
+	if err := srv.Run(ctx); err != nil {
+		slog.Error("HTTP server failed", slog.Any("error", err))
+		stop()
+		<-worldDone
 		os.Exit(1)
 	}
 
+	<-worldDone
 	slog.Info("Server stopped")
 }

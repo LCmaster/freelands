@@ -4,13 +4,19 @@ import (
 	"math"
 	"slices"
 
+	"github.com/LCmaster/freelands/server/internal/ecs"
+	"github.com/LCmaster/freelands/server/internal/event"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	"github.com/google/uuid"
 )
 
 type StageID uuid.UUID
 type SpawnPointID string
 
-const DefaultSpawnPoint SpawnPointID = "default"
+const (
+	DefaultSpawnPoint      SpawnPointID = "default"
+	interactRangeTolerance              = 0.15
+)
 
 func NewStageID() StageID {
 	return StageID(uuid.New())
@@ -30,8 +36,10 @@ type Stage struct {
 	Width       float32
 	Height      float32
 	Players     map[PlayerID]*Player
-	Entities    map[EntityID]*Entity
 	SpawnPoints map[SpawnPointID]Transform
+
+	ECS    *ecs.Store
+	Events *event.Dispatcher
 }
 
 func NewStage(id StageID, name string, width, height float32) *Stage {
@@ -44,8 +52,9 @@ func NewStage(id StageID, name string, width, height float32) *Stage {
 		Width:       width,
 		Height:      height,
 		Players:     make(map[PlayerID]*Player),
-		Entities:    make(map[EntityID]*Entity),
 		SpawnPoints: make(map[SpawnPointID]Transform),
+		ECS:         ecs.NewStore(),
+		Events:      event.NewDispatcher(),
 	}
 }
 
@@ -55,16 +64,6 @@ func (s *Stage) IsActive() bool {
 
 func (s *Stage) PlayerCount() int {
 	return len(s.Players)
-}
-
-func (s *Stage) InBounds(pos Vec3) bool {
-	if s.Width > 0 && (pos.X < 0 || pos.X > float64(s.Width)) {
-		return false
-	}
-	if s.Height > 0 && (pos.Z < 0 || pos.Z > float64(s.Height)) {
-		return false
-	}
-	return true
 }
 
 func (s *Stage) ClampPosition(pos Vec3) Vec3 {
@@ -85,15 +84,6 @@ func (s *Stage) SetSpawnPoint(id SpawnPointID, tr Transform) {
 	s.SpawnPoints[id] = tr
 }
 
-func (s *Stage) GetSpawnPoint(id SpawnPointID) (Transform, bool) {
-	tr, ok := s.SpawnPoints[id]
-	return tr, ok
-}
-
-func (s *Stage) RemoveSpawnPoint(id SpawnPointID) {
-	delete(s.SpawnPoints, id)
-}
-
 func (s *Stage) ResolveSpawnPoint(id SpawnPointID) Transform {
 	if id != "" {
 		if tr, ok := s.SpawnPoints[id]; ok {
@@ -106,115 +96,111 @@ func (s *Stage) ResolveSpawnPoint(id SpawnPointID) Transform {
 	return NewTransform(Vec3{})
 }
 
-func (s *Stage) AddEntity(e *Entity) {
-	if e == nil {
-		return
-	}
-	if e.ID == uuid.Nil {
-		e.ID = uuid.New()
-	}
-
-	s.Entities[e.ID] = e
-
-	if e.Parent != uuid.Nil {
-		if parent, ok := s.Entities[e.Parent]; ok && !slices.Contains(parent.Children, e.ID) {
-			parent.Children = append(parent.Children, e.ID)
-		}
-	}
+func (s *Stage) SpawnEntity(id ecs.EntityID, kind EntityKind, archetypeID string, tr Transform) ecs.EntityID {
+	id = s.ECS.CreateEntity(id)
+	ecs.Set(s.ECS, id, IdentityComponent{
+		Kind:        kind,
+		ArchetypeID: archetypeID,
+	})
+	ecs.Set(s.ECS, id, tr)
+	return id
 }
 
-func (s *Stage) GetEntity(id EntityID) (*Entity, bool) {
-	e, ok := s.Entities[id]
-	return e, ok
-}
-
-func (s *Stage) RemoveEntity(id EntityID) {
-	e, ok := s.Entities[id]
-	if !ok {
+func (s *Stage) SetParent(childID, parentID ecs.EntityID) {
+	if !s.ECS.HasEntity(childID) {
 		return
 	}
 
-	if e.Parent != uuid.Nil {
-		if parent, ok := s.Entities[e.Parent]; ok {
-			parent.Children = slices.DeleteFunc(parent.Children, func(cid EntityID) bool {
-				return cid == id
+	if childHier, ok := ecs.Get[HierarchyComponent](s.ECS, childID); ok && childHier.Parent != uuid.Nil {
+		if oldParentHier, exists := ecs.Get[HierarchyComponent](s.ECS, childHier.Parent); exists {
+			oldParentHier.Children = slices.DeleteFunc(oldParentHier.Children, func(cid ecs.EntityID) bool {
+				return cid == childID
 			})
 		}
+		childHier.Parent = uuid.Nil
 	}
 
-	for _, cid := range e.Children {
-		if child, ok := s.Entities[cid]; ok && child.Parent == id {
-			child.Parent = uuid.Nil
+	if parentID == uuid.Nil || !s.ECS.HasEntity(parentID) {
+		return
+	}
+
+	childHier, ok := ecs.Get[HierarchyComponent](s.ECS, childID)
+	if !ok {
+		childHier = ecs.Set(s.ECS, childID, HierarchyComponent{})
+	}
+	childHier.Parent = parentID
+
+	parentHier, ok := ecs.Get[HierarchyComponent](s.ECS, parentID)
+	if !ok {
+		parentHier = ecs.Set(s.ECS, parentID, HierarchyComponent{})
+	}
+	if !slices.Contains(parentHier.Children, childID) {
+		parentHier.Children = append(parentHier.Children, childID)
+	}
+}
+
+func (s *Stage) RemoveEntity(id ecs.EntityID) {
+	if !s.ECS.HasEntity(id) {
+		return
+	}
+
+	if h, ok := ecs.Get[HierarchyComponent](s.ECS, id); ok {
+		if h.Parent != uuid.Nil {
+			if parentHier, exists := ecs.Get[HierarchyComponent](s.ECS, h.Parent); exists {
+				parentHier.Children = slices.DeleteFunc(parentHier.Children, func(cid ecs.EntityID) bool {
+					return cid == id
+				})
+			}
+		}
+		for _, cid := range h.Children {
+			if childHier, exists := ecs.Get[HierarchyComponent](s.ECS, cid); exists && childHier.Parent == id {
+				childHier.Parent = uuid.Nil
+			}
 		}
 	}
 
-	delete(s.Entities, id)
+	s.ECS.DestroyEntity(id)
 }
 
-func (s *Stage) EntitiesByKind(kind EntityKind) []*Entity {
-	var result []*Entity
-	for _, e := range s.Entities {
-		if e.Kind == kind {
-			result = append(result, e)
-		}
-	}
-	return result
-}
-
-func (s *Stage) WorldTransform(id EntityID) (Transform, bool) {
-	e, ok := s.Entities[id]
+func (s *Stage) WorldTransform(id ecs.EntityID) (Transform, bool) {
+	trPtr, ok := ecs.Get[Transform](s.ECS, id)
 	if !ok {
 		return Transform{}, false
 	}
 
-	tr := e.Transform
-	parentID := e.Parent
-	for depth := 0; parentID != uuid.Nil && depth < 32; depth++ {
-		parent, exists := s.Entities[parentID]
-		if !exists {
+	tr := *trPtr
+	h, hasHier := ecs.Get[HierarchyComponent](s.ECS, id)
+	for depth := 0; hasHier && h.Parent != uuid.Nil && depth < 32; depth++ {
+		parentTr, ok := ecs.Get[Transform](s.ECS, h.Parent)
+		if !ok {
 			break
 		}
-		tr = tr.Combine(parent.Transform)
-		parentID = parent.Parent
+		tr = tr.Combine(*parentTr)
+		h, hasHier = ecs.Get[HierarchyComponent](s.ECS, h.Parent)
 	}
 	return tr, true
 }
 
-func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID, avatar *Entity) *Entity {
+func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) ecs.EntityID {
 	if p == nil {
-		return nil
+		return uuid.Nil
 	}
 
 	spawn := s.ResolveSpawnPoint(spawnID)
 	spawn.Position = s.ClampPosition(spawn.Position)
 
-	if avatar == nil {
-		entityID := p.EntityID
-		if entityID == uuid.Nil {
-			entityID = uuid.UUID(p.ID)
-		}
-		avatar = &Entity{
-			ID:        entityID,
-			Kind:      EntityPlayer,
-			Transform: spawn,
-			Components: EntityComponents{
-				Movement: &MovementComponent{Speed: 5.0},
-				Health:   &HealthComponent{Current: 100, Maximum: 100},
-			},
-		}
-	} else {
-		avatar.Transform = spawn
+	entityID := p.EntityID
+	if entityID == uuid.Nil {
+		entityID = uuid.UUID(p.ID)
 	}
 
-	p.EntityID = avatar.ID
-	s.Players[p.ID] = p
-	s.AddEntity(avatar)
-	return avatar
-}
+	entityID = s.SpawnEntity(entityID, EntityPlayer, "", spawn)
+	ecs.Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
+	ecs.Set(s.ECS, entityID, HealthComponent{Current: 100, Maximum: 100})
 
-func (s *Stage) GetPlayer(id PlayerID) (*Player, bool) {
-	p, ok := s.Players[id]
-	return p, ok
+	p.EntityID = entityID
+	s.Players[p.ID] = p
+	return entityID
 }
 
 func (s *Stage) RemovePlayer(id PlayerID) {
@@ -228,42 +214,30 @@ func (s *Stage) RemovePlayer(id PlayerID) {
 	}
 }
 
-func (s *Stage) Tick(dt float64) {
-	if dt <= 0 {
-		return
+func (s *Stage) ResolveInteractable(actorID, targetID ecs.EntityID, expectedAction string) error {
+	ic, ok := ecs.Get[InteractableComponent](s.ECS, targetID)
+	if !ok {
+		return &protocol.ProtocolError{Code: protocol.ErrNotInteractable, Message: "Target is not interactable."}
+	}
+	if ic.Action != expectedAction {
+		return &protocol.ProtocolError{Code: protocol.ErrNotInteractable, Message: "Target does not support this action."}
 	}
 
-	for _, e := range s.Entities {
-		m := e.Components.Movement
-		if m == nil || m.Speed <= 0 || m.NextWaypoint >= len(m.Path) {
-			continue
-		}
-
-		remaining := m.Speed * dt
-		for remaining > 0 && m.NextWaypoint < len(m.Path) {
-			target := s.ClampPosition(m.Path[m.NextWaypoint])
-			delta := target.Sub(e.Transform.Position)
-			dist := delta.Length()
-
-			if dist <= remaining {
-				e.Transform.Position = target
-				remaining -= dist
-				m.NextWaypoint++
-				if dist > 0 {
-					e.Transform.LookAt(target)
-				}
-			} else {
-				e.Transform.LookAt(target)
-				e.Transform.Position = s.ClampPosition(
-					e.Transform.Position.Add(delta.Normalize().Scale(remaining)),
-				)
-				remaining = 0
-			}
-		}
-
-		if m.NextWaypoint >= len(m.Path) {
-			m.Path = nil
-			m.NextWaypoint = 0
-		}
+	actorTr, ok := s.WorldTransform(actorID)
+	if !ok {
+		return &protocol.ProtocolError{Code: protocol.ErrEntityNotFound, Message: "Player entity not found."}
 	}
+	targetTr, ok := s.WorldTransform(targetID)
+	if !ok {
+		return &protocol.ProtocolError{Code: protocol.ErrEntityNotFound, Message: "Target entity not found."}
+	}
+
+	dx := targetTr.Position.X - actorTr.Position.X
+	dz := targetTr.Position.Z - actorTr.Position.Z
+	dist := Vec3{X: dx, Z: dz}.Length()
+	if dist > ic.Range+interactRangeTolerance {
+		return &protocol.ProtocolError{Code: protocol.ErrOutOfRange, Message: "Target is out of range."}
+	}
+
+	return nil
 }

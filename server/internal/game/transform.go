@@ -131,6 +131,8 @@ type Transform struct {
 	Scale    Vec3 `json:"scale"`
 }
 
+func (Transform) ComponentName() string { return "transform" }
+
 func NewTransform(pos Vec3) Transform {
 	return Transform{
 		Position: pos,

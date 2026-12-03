@@ -17,19 +17,6 @@ const (
 	MsgEvent    MessageType = "event"
 )
 
-const (
-	ActionHandshake       = "handshake"
-	ActionLoadStage       = "load_stage"
-	ActionStageLoaded     = "stage_loaded"
-	ActionStageSnapshot   = "stage_snapshot"
-	ActionMove            = "move"
-	ActionChat            = "chat"
-	ActionPlayerJoined    = "player_joined"
-	ActionPlayerLeft      = "player_left"
-	ActionServerBroadcast = "server_broadcast"
-	ActionError           = "error"
-)
-
 type Message struct {
 	Type      MessageType     `json:"type"`
 	Action    string          `json:"action"`
@@ -37,32 +24,6 @@ type Message struct {
 	Payload   json.RawMessage `json:"payload"`
 }
 
-type ErrorCode uint32
-
-const (
-	ErrInvalidPayload     ErrorCode = 100
-	ErrUnsupportedVersion ErrorCode = 101
-	ErrInvalidMessage     ErrorCode = 102
-	ErrUnknownAction      ErrorCode = 103
-	ErrHandshakeRequired  ErrorCode = 104
-	ErrInvalidStageState  ErrorCode = 105
-)
-
-type ProtocolError struct {
-	Code    ErrorCode
-	Message string
-}
-
-func (e *ProtocolError) Error() string {
-	return fmt.Sprintf("protocol error %d: %s", e.Code, e.Message)
-}
-
-func (e *ProtocolError) ToMessage(requestID string) Message {
-	return NewError(requestID, e.Code, e.Message)
-}
-
-// Validator can be implemented by inbound payloads so DecodePayload validates
-// them automatically.
 type Validator interface {
 	Validate() error
 }
@@ -86,10 +47,6 @@ func newMessage(msgType MessageType, action, requestID string, payload any) (Mes
 	}, nil
 }
 
-func NewRequest(action, requestID string, payload any) (Message, error) {
-	return newMessage(MsgRequest, action, requestID, payload)
-}
-
 func NewResponse(action, requestID string, payload any) (Message, error) {
 	return newMessage(MsgResponse, action, requestID, payload)
 }
@@ -98,25 +55,10 @@ func NewEvent(action string, payload any) (Message, error) {
 	return newMessage(MsgEvent, action, "", payload)
 }
 
-func NewError(requestID string, code ErrorCode, text string) Message {
-	raw, _ := json.Marshal(ErrorPayload{Code: code, Message: text})
-	msgType := MsgEvent
-	if requestID != "" {
-		msgType = MsgResponse
-	}
-	return Message{
-		Type:      msgType,
-		Action:    ActionError,
-		RequestID: requestID,
-		Payload:   raw,
-	}
-}
-
 func (m Message) Marshal() ([]byte, error) {
 	return json.Marshal(m)
 }
 
-// Decode parses and validates the top-level message envelope.
 func Decode(data []byte) (Message, error) {
 	var m Message
 	if err := json.Unmarshal(data, &m); err != nil {
@@ -133,8 +75,6 @@ func Decode(data []byte) (Message, error) {
 	return m, nil
 }
 
-// DecodePayload unmarshals m.Payload into T and invokes Validate() when T
-// implements Validator.
 func DecodePayload[T any](m Message) (T, error) {
 	var v T
 	payload := bytes.TrimSpace(m.Payload)

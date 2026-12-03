@@ -1,0 +1,17 @@
+package protocol
+
+const (
+	ActionHandshake       = "session.handshake"
+	ActionStageLoad       = "stage.load"
+	ActionStageLoaded     = "stage.loaded"
+	ActionSnapshot        = "snapshot"
+	ActionPlayerMove      = "player.move"
+	ActionPlayerJoined    = "player.joined"
+	ActionPlayerLeft      = "player.left"
+	ActionChatMessage     = "chat.message"
+	ActionDoorOpen        = "door.open"
+	ActionDoorClose       = "door.close"
+	ActionNPCTalk         = "npc.talk"
+	ActionServerBroadcast = "server.broadcast"
+	ActionError           = "error"
+)

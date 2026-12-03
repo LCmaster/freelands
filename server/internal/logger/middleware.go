@@ -37,7 +37,6 @@ func LoggingMiddleware(next http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusResponseWriter{ResponseWriter: w, status: http.StatusOK}
 
-		// Attach request-scoped logger to context
 		reqLogger := slog.With(
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),

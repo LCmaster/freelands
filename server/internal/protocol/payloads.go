@@ -78,6 +78,25 @@ func (p *ChatSendPayload) Validate() error {
 	return nil
 }
 
+type InteractRequestPayload struct {
+	TargetID string `json:"target_id"`
+}
+
+func (p *InteractRequestPayload) Validate() error {
+	id := strings.TrimSpace(p.TargetID)
+	if id == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "target_id is required."}
+	}
+	p.TargetID = id
+	return nil
+}
+
+type InteractResponsePayload struct {
+	TargetID string `json:"target_id"`
+	Success  bool   `json:"success"`
+	Message  string `json:"message,omitempty"`
+}
+
 type HandshakeResponsePayload struct {
 	Success         bool   `json:"success"`
 	PlayerID        string `json:"player_id"`
@@ -104,12 +123,24 @@ type QuatPayload struct {
 	W float64 `json:"w"`
 }
 
+type InteractableSnapshot struct {
+	Action string  `json:"action"`
+	Label  string  `json:"label"`
+	Range  float64 `json:"range"`
+}
+
+type DoorSnapshot struct {
+	IsOpen bool `json:"is_open"`
+}
+
 type EntitySnapshot struct {
-	ID          string      `json:"id"`
-	Kind        string      `json:"kind"`
-	ArchetypeID string      `json:"archetype_id,omitempty"`
-	Position    Vec3Payload `json:"position"`
-	Rotation    QuatPayload `json:"rotation"`
+	ID           string                `json:"id"`
+	Kind         string                `json:"kind"`
+	ArchetypeID  string                `json:"archetype_id,omitempty"`
+	Position     Vec3Payload           `json:"position"`
+	Rotation     QuatPayload           `json:"rotation"`
+	Interactable *InteractableSnapshot `json:"interactable,omitempty"`
+	Door         *DoorSnapshot         `json:"door,omitempty"`
 }
 
 type StageSnapshotPayload struct {
