@@ -13,6 +13,9 @@ var (
 	ErrClosed         = errors.New("command: dispatcher closed")
 )
 
+// Dispatcher routes queued commands by concrete Go value type to registered
+// typed handlers. All command execution goes through the queue via Submit or
+// Enqueue and is processed serially by Flush.
 type Dispatcher struct {
 	mu       sync.Mutex
 	queue    []QueuedCommand
@@ -58,7 +61,7 @@ func (d *Dispatcher) Seal() {
 	d.sealed = true
 }
 
-func (d *Dispatcher) Dispatch(cmd Command) error {
+func (d *Dispatcher) dispatch(cmd Command) error {
 	if cmd == nil {
 		return fmt.Errorf("%w: nil command", ErrInvalidCommand)
 	}
@@ -77,6 +80,9 @@ func (d *Dispatcher) Dispatch(cmd Command) error {
 	return h(cmd)
 }
 
+// Submit queues cmd for execution on the next Flush and returns a buffered
+// single-result channel. If the dispatcher is closed, the returned channel
+// immediately receives ErrClosed.
 func (d *Dispatcher) Submit(cmd Command) <-chan error {
 	reply := make(chan error, 1)
 	d.Enqueue(QueuedCommand{
@@ -86,6 +92,9 @@ func (d *Dispatcher) Submit(cmd Command) <-chan error {
 	return reply
 }
 
+// Enqueue appends a QueuedCommand to the ingress queue safely for concurrent
+// callers. If the dispatcher is already closed, Reply receives ErrClosed
+// without blocking.
 func (d *Dispatcher) Enqueue(item QueuedCommand) {
 	d.mu.Lock()
 	if d.closed {
@@ -97,6 +106,9 @@ func (d *Dispatcher) Enqueue(item QueuedCommand) {
 	d.mu.Unlock()
 }
 
+// Flush drains all currently queued commands under d.mu and executes them
+// serially in FIFO order outside the lock, delivering each result without
+// blocking.
 func (d *Dispatcher) Flush() {
 	d.mu.Lock()
 	if len(d.queue) == 0 {
@@ -108,11 +120,14 @@ func (d *Dispatcher) Flush() {
 	d.mu.Unlock()
 
 	for _, item := range batch {
-		err := d.Dispatch(item.Command)
+		err := d.dispatch(item.Command)
 		deliverReply(item.Reply, err)
 	}
 }
 
+// Close marks the dispatcher closed, rejects all pending queued commands with
+// ErrClosed without blocking, and causes any subsequent Submit or Enqueue calls
+// to immediately fail with ErrClosed.
 func (d *Dispatcher) Close() {
 	d.mu.Lock()
 	if d.closed {

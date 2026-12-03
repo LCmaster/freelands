@@ -3,8 +3,11 @@ package command_test
 import (
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/LCmaster/freelands/server/internal/command"
 )
@@ -34,7 +37,7 @@ type ifaceCmd interface {
 	Marker()
 }
 
-func TestHandleAndDispatchTypedCommands(t *testing.T) {
+func TestHandleAndSubmitTypedCommands(t *testing.T) {
 	d := command.NewDispatcher()
 	var got testCmd
 	command.Handle(d, func(cmd testCmd) error {
@@ -43,7 +46,10 @@ func TestHandleAndDispatchTypedCommands(t *testing.T) {
 	})
 	d.Seal()
 
-	if err := d.Dispatch(testCmd{Value: 42}); err != nil {
+	reply := d.Submit(testCmd{Value: 42})
+	d.Flush()
+
+	if err := <-reply; err != nil {
 		t.Fatalf("unexpected dispatch error: %v", err)
 	}
 	if got.Value != 42 {
@@ -51,17 +57,19 @@ func TestHandleAndDispatchTypedCommands(t *testing.T) {
 	}
 }
 
-func TestDispatchUnregisteredCommand(t *testing.T) {
+func TestQueuedUnregisteredCommand(t *testing.T) {
 	d := command.NewDispatcher()
 	d.Seal()
 
-	err := d.Dispatch(otherCmd{Label: "missing"})
-	if !errors.Is(err, command.ErrUnhandled) {
+	reply := d.Submit(otherCmd{Label: "missing"})
+	d.Flush()
+
+	if err := <-reply; !errors.Is(err, command.ErrUnhandled) {
 		t.Fatalf("expected ErrUnhandled, got %v", err)
 	}
 }
 
-func TestDispatchInvalidCommands(t *testing.T) {
+func TestQueuedInvalidCommands(t *testing.T) {
 	d := command.NewDispatcher()
 	d.Seal()
 
@@ -78,8 +86,9 @@ func TestDispatchInvalidCommands(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := d.Dispatch(tc.cmd)
-			if !errors.Is(err, command.ErrInvalidCommand) {
+			reply := d.Submit(tc.cmd)
+			d.Flush()
+			if err := <-reply; !errors.Is(err, command.ErrInvalidCommand) {
 				t.Fatalf("expected ErrInvalidCommand, got %v", err)
 			}
 		})
@@ -110,7 +119,9 @@ func TestHandleRegistrationPanicsAndPreservesExistingHandler(t *testing.T) {
 			t.Fatal("expected duplicate registration to panic")
 		}
 
-		if err := d.Dispatch(testCmd{Value: 1}); err != nil {
+		reply := d.Submit(testCmd{Value: 1})
+		d.Flush()
+		if err := <-reply; err != nil {
 			t.Fatalf("expected original handler to succeed, got %v", err)
 		}
 		if calls != 1 {
@@ -267,6 +278,102 @@ func TestCloseDeliversErrClosedToPendingAndFutureCommands(t *testing.T) {
 	after := d.Submit(testCmd{Value: 2})
 	if err := <-after; !errors.Is(err, command.ErrClosed) {
 		t.Fatalf("expected ErrClosed for post-close command, got %v", err)
+	}
+}
+
+func TestFlushAfterCloseDoesNotExecuteCommands(t *testing.T) {
+	d := command.NewDispatcher()
+	called := 0
+	command.Handle(d, func(cmd testCmd) error {
+		called++
+		return nil
+	})
+	d.Seal()
+
+	pending := d.Submit(testCmd{Value: 1})
+	d.Close()
+	d.Flush()
+
+	if called != 0 {
+		t.Fatalf("expected handler not to run after Close, ran %d times", called)
+	}
+	if err := <-pending; !errors.Is(err, command.ErrClosed) {
+		t.Fatalf("expected ErrClosed, got %v", err)
+	}
+}
+
+func TestConcurrentSubmitFlushAndClose(t *testing.T) {
+	d := command.NewDispatcher()
+	command.Handle(d, func(cmd testCmd) error {
+		return nil
+	})
+	d.Seal()
+
+	const submitters = 8
+	const perSubmitter = 50
+	replies := make(chan (<-chan error), submitters*perSubmitter)
+
+	var submitWG sync.WaitGroup
+	for range submitters {
+		submitWG.Add(1)
+		go func() {
+			defer submitWG.Done()
+			for i := range perSubmitter {
+				replies <- d.Submit(testCmd{Value: i})
+			}
+		}()
+	}
+
+	stopFlush := make(chan struct{})
+	flushDone := make(chan struct{})
+	go func() {
+		defer close(flushDone)
+		for {
+			d.Flush()
+			select {
+			case <-stopFlush:
+				d.Flush()
+				return
+			default:
+			}
+		}
+	}()
+
+	time.Sleep(2 * time.Millisecond)
+	d.Close()
+	d.Close()
+
+	submitWG.Wait()
+	close(stopFlush)
+	<-flushDone
+	close(replies)
+
+	for ch := range replies {
+		select {
+		case err := <-ch:
+			if err != nil && !errors.Is(err, command.ErrClosed) {
+				t.Fatalf("unexpected error from concurrent submit/close: %v", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for reply after concurrent Close")
+		}
+	}
+}
+
+func TestDispatcherHasNoDirectDispatchMethod(t *testing.T) {
+	typ := reflect.TypeOf(&command.Dispatcher{})
+	if _, ok := typ.MethodByName("Dispatch"); ok {
+		t.Fatal("Dispatcher must not export Dispatch; all execution must go through the queue")
+	}
+
+	var methods []string
+	for i := range typ.NumMethod() {
+		methods = append(methods, typ.Method(i).Name)
+	}
+	slices.Sort(methods)
+	expected := []string{"Close", "Enqueue", "Flush", "Seal", "Submit"}
+	if !slices.Equal(methods, expected) {
+		t.Fatalf("unexpected exported Dispatcher methods: got %v, want %v", methods, expected)
 	}
 }
 

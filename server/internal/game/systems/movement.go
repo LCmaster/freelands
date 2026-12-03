@@ -35,11 +35,16 @@ func (s *MovementSystem) handleMove(cmd game.MoveCommand) error {
 		return game.ErrCannotMove
 	}
 
+	// ClampPosition enforces rectangular stage bounds only; walkability and
+	// obstacle reachability are separate concerns not yet modeled here.
 	dest := stage.ClampPosition(game.Vec3{
 		X: cmd.X,
 		Y: tr.Position.Y,
 		Z: cmd.Z,
 	})
+	if !isFiniteVec3(dest) {
+		return game.ErrCannotMove
+	}
 	m.Path = []game.Vec3{dest}
 	m.NextWaypoint = 0
 
@@ -93,4 +98,10 @@ func (s *MovementSystem) Tick(stage *game.Stage, dt float64) {
 			m.NextWaypoint = 0
 		}
 	}
+}
+
+func isFiniteVec3(v game.Vec3) bool {
+	return !math.IsNaN(v.X) && !math.IsInf(v.X, 0) &&
+		!math.IsNaN(v.Y) && !math.IsInf(v.Y, 0) &&
+		!math.IsNaN(v.Z) && !math.IsInf(v.Z, 0)
 }

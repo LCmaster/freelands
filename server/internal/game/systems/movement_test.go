@@ -2,6 +2,8 @@ package systems_test
 
 import (
 	"encoding/json"
+	"errors"
+	"math"
 	"testing"
 
 	"github.com/LCmaster/freelands/server/internal/config"
@@ -406,5 +408,67 @@ func TestPortalDoorResponseAndStageTransition(t *testing.T) {
 	}
 	if client.State != game.ClientStateStageLoading || client.PendingStageID != destStage.ID {
 		t.Fatalf("expected client transitioning to dest stage, state=%s pending=%s", client.State, client.PendingStageID)
+	}
+}
+
+func TestMovementRejectsNonFiniteCoordinates(t *testing.T) {
+	w, stage, client, rec := setupStageAndClient(t)
+
+	cases := []struct {
+		name string
+		x, z float64
+	}{
+		{name: "NaN X", x: math.NaN(), z: 10},
+		{name: "NaN Z", x: 10, z: math.NaN()},
+		{name: "+Inf X", x: math.Inf(1), z: 10},
+		{name: "-Inf Z", x: 10, z: math.Inf(-1)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reply := w.SubmitCommand(game.MoveCommand{
+				Stage:    stage,
+				EntityID: client.Player.EntityID,
+				X:        tc.x,
+				Z:        tc.z,
+			})
+			w.Step(0.05)
+
+			err := <-reply
+			if !errors.Is(err, game.ErrCannotMove) {
+				t.Fatalf("expected ErrCannotMove for %s, got %v", tc.name, err)
+			}
+			if len(rec.moved) != 0 {
+				t.Fatalf("expected no MovementStartedEvent for %s, got %d", tc.name, len(rec.moved))
+			}
+		})
+	}
+}
+
+func TestMovementClampsOutOfBoundsDestinationToFiniteStageBounds(t *testing.T) {
+	w, stage, client, rec := setupStageAndClient(t)
+
+	x, z := -50.0, 999.0
+	w.EnqueueMessage(client.ID, protocol.Message{
+		Type:      protocol.MsgRequest,
+		Action:    protocol.ActionPlayerMove,
+		RequestID: "req-move-clamp",
+		Payload:   mustJSON(t, protocol.MoveRequestPayload{X: &x, Z: &z}),
+	})
+	w.Step(0.05)
+
+	msgs := drainClientReliable(client)
+	if len(msgs) != 1 || msgs[0].Action != protocol.ActionPlayerMove || msgs[0].RequestID != "req-move-clamp" {
+		t.Fatalf("unexpected clamped move response: %+v", msgs)
+	}
+	if len(rec.moved) != 1 {
+		t.Fatalf("expected 1 MovementStartedEvent, got %d", len(rec.moved))
+	}
+	dest := rec.moved[0].Destination
+	if dest.X != 0 || dest.Z != float64(stage.Height) {
+		t.Fatalf("expected clamped destination (0, 0, %v), got %+v", stage.Height, dest)
+	}
+	if math.IsNaN(dest.X) || math.IsInf(dest.X, 0) || math.IsNaN(dest.Z) || math.IsInf(dest.Z, 0) {
+		t.Fatalf("expected finite clamped destination, got %+v", dest)
 	}
 }
