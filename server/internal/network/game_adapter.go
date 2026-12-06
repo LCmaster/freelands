@@ -55,7 +55,7 @@ func (a *gameAdapter) subscribe() []func() {
 				return
 			}
 			for _, sid := range evt.Recipients {
-				if evt.Reliable {
+				if evt.Initial {
 					a.hub.Send(sid, msg)
 				} else {
 					a.hub.SendSnapshot(sid, msg)
@@ -121,13 +121,25 @@ func (a *gameAdapter) subscribe() []func() {
 			a.hub.Send(evt.SessionID, msg)
 		}),
 		events.On(a.bus, func(evt gameevents.InteractionResolved) {
-			msg, err := protocol.NewResponse(evt.Action, evt.CorrelationID, protocol.InteractResponsePayload{
+			action, ok := mapInteractionAction(evt.Action)
+			if !ok {
+				a.logger.Error("Unsupported interaction action in InteractionResolved",
+					logger.Int("action_code", int(evt.Action)),
+					logger.String("session_id", evt.SessionID.String()),
+					logger.String("correlation_id", evt.CorrelationID),
+				)
+				if evt.CorrelationID != "" {
+					a.hub.Send(evt.SessionID, protocol.NewError(evt.CorrelationID, protocol.ErrInternal, "Interaction response could not be encoded."))
+				}
+				return
+			}
+			msg, err := protocol.NewResponse(action, evt.CorrelationID, protocol.InteractResponsePayload{
 				TargetID: evt.TargetID.String(),
 				Success:  evt.Success,
 				Message:  evt.Message,
 			})
 			if err != nil {
-				a.logger.Error("Failed to encode interact response", logger.String("action", evt.Action), logger.Err(err))
+				a.logger.Error("Failed to encode interact response", logger.String("action", action), logger.Err(err))
 				return
 			}
 			a.hub.Send(evt.SessionID, msg)
@@ -262,6 +274,19 @@ func encodeEntityView(v gameevents.EntityView) protocol.EntitySnapshot {
 		}
 	}
 	return snap
+}
+
+func mapInteractionAction(action gameevents.InteractionAction) (string, bool) {
+	switch action {
+	case gameevents.InteractionDoorOpen:
+		return protocol.ActionDoorOpen, true
+	case gameevents.InteractionDoorClose:
+		return protocol.ActionDoorClose, true
+	case gameevents.InteractionNPCTalk:
+		return protocol.ActionNPCTalk, true
+	default:
+		return "", false
+	}
 }
 
 func mapRejectionCode(code gameevents.RejectionCode) protocol.ErrorCode {

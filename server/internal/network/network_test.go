@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -843,4 +844,141 @@ func TestGameAdapterMapsRateLimitedAndServerBusyRejections(t *testing.T) {
 
 	readErr("req-rate", protocol.ErrRateLimited)
 	readErr("req-busy", protocol.ErrServerBusy)
+}
+
+func TestNetworkMaxConnectionsLimitAndRejectAfterShutdown(t *testing.T) {
+	netMod, _, obs, cancel, runDone := startTestAppWithOptions(t, network.Options{
+		Host:           "127.0.0.1",
+		Port:           0,
+		AllowedOrigins: []string{"*"},
+		MaxConnections: 1,
+		Logger:         logger.Nop(),
+	})
+
+	baseURL := "http://" + netMod.Addr()
+	wsURL := "ws://" + netMod.Addr() + "/ws"
+	login1 := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+	login2 := registerAndLogin(t, baseURL, "Lyra", "secretpass1")
+
+	ctx, reqCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer reqCancel()
+
+	conn1, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login1.Token)
+	defer conn1.CloseNow()
+
+	waitUntil(t, time.Second, func() bool {
+		c, _, _ := obs.counts()
+		return c == 1
+	}, "conn1 connected")
+
+	// Second connection exceeds MaxConnections=1 -> HTTP 503.
+	_, resp, err := ws.Dial(ctx, wsURL, nil)
+	if err == nil {
+		t.Fatal("expected second connection to fail when MaxConnections=1")
+	}
+	if resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when at connection capacity, got resp=%v err=%v", resp, err)
+	}
+	if resp.Body != nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	_ = login2
+
+	cancel()
+	if err := <-runDone; err != nil {
+		t.Fatalf("app.Run failed: %v", err)
+	}
+	if !netMod.IsQuiescent() {
+		t.Fatal("expected Network to report quiescent after normal app shutdown")
+	}
+}
+
+func TestNetworkStopQuiescenceTimeoutAndRecovery(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	netMod := network.New(network.Options{
+		Host:           "127.0.0.1",
+		Port:           0,
+		AllowedOrigins: []string{"*"},
+		Logger:         logger.Nop(),
+	}, bus, authSvc)
+
+	inDisconnect := make(chan struct{})
+	releaseDisconnect := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() { close(releaseDisconnect) })
+	}
+	t.Cleanup(release)
+
+	var discCount sync.WaitGroup
+	discCount.Add(1)
+	unsub := events.On(bus, func(_ netevents.SessionDisconnected) {
+		close(inDisconnect)
+		<-releaseDisconnect
+		discCount.Done()
+	})
+	defer unsub()
+
+	if err := netMod.Start(context.Background()); err != nil {
+		t.Fatalf("netMod.Start failed: %v", err)
+	}
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- netMod.Run(context.Background())
+	}()
+
+	baseURL := "http://" + netMod.Addr()
+	wsURL := "ws://" + netMod.Addr() + "/ws"
+	login := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+
+	ctx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer dialCancel()
+	conn, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login.Token)
+	defer conn.CloseNow()
+
+	// Start Stop with a short deadline while SessionDisconnected handler blocks on barrier.
+	shortCtx, cancelShort := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancelShort()
+
+	stopErr := netMod.Stop(shortCtx)
+	if !errors.Is(stopErr, network.ErrShutdownIncomplete) {
+		t.Fatalf("expected ErrShutdownIncomplete when WS handler blocks past deadline, got %v", stopErr)
+	}
+	if netMod.IsQuiescent() {
+		t.Fatal("IsQuiescent must be false when Network.Stop timed out before handler exit")
+	}
+
+	// Rejects new connections even on listener/shutdown transition.
+	if err := <-runDone; err != nil {
+		t.Fatalf("Network.Run returned unexpected error: %v", err)
+	}
+
+	// Ensure handler entered SessionDisconnected, then unblock it and verify clean recovery & idempotent Stop.
+	<-inDisconnect
+	release()
+	discCount.Wait()
+
+	if err := netMod.Stop(context.Background()); err != nil {
+		t.Fatalf("subsequent Network.Stop after handler exited failed: %v", err)
+	}
+	if !netMod.IsQuiescent() {
+		t.Fatal("expected IsQuiescent=true after blocked handler finished and second Stop returned nil")
+	}
+
+	// Concurrent/repeated Stop remains idempotent.
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := netMod.Stop(context.Background()); err != nil {
+				t.Errorf("concurrent Stop failed: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
 }

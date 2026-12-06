@@ -30,7 +30,16 @@ type wsConfig struct {
 	writeTimeout   time.Duration
 	sendBufferSize int
 	tickRateHz     int
+	maxConns       int
 }
+
+type trackResult uint8
+
+const (
+	trackOK trackResult = iota
+	trackClosed
+	trackFull
+)
 
 type wsHandler struct {
 	acceptOpts     *ws.AcceptOptions
@@ -42,12 +51,16 @@ type wsHandler struct {
 	writeTimeout   time.Duration
 	sendBufferSize int
 	tickRateHz     int
+	maxConns       int
 	stopCtx        context.Context
 	cancelStop     context.CancelFunc
+	quiescedCh     chan struct{}
+	quiesceOnce    sync.Once
 
 	mu          sync.RWMutex
 	authTimeout time.Duration
 	closed      bool
+	activeConns int
 	wg          sync.WaitGroup
 }
 
@@ -76,8 +89,10 @@ func newWSHandler(cfg wsConfig, hub *hub, bus *events.Bus, adapter *gameAdapter,
 		writeTimeout:   cfg.writeTimeout,
 		sendBufferSize: cfg.sendBufferSize,
 		tickRateHz:     tickRateHz,
+		maxConns:       cfg.maxConns,
 		stopCtx:        stopCtx,
 		cancelStop:     cancelStop,
+		quiescedCh:     make(chan struct{}),
 		authTimeout:    authTimeout,
 	}
 }
@@ -98,19 +113,32 @@ func (h *wsHandler) getAuthTimeout() time.Duration {
 	return d
 }
 
-func (h *wsHandler) trackConn() bool {
+func (h *wsHandler) trackConn() trackResult {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed || h.hub.IsClosed() || h.auth == nil {
-		return false
+		return trackClosed
 	}
+	if h.maxConns > 0 && h.activeConns >= h.maxConns {
+		return trackFull
+	}
+	h.activeConns++
 	h.wg.Add(1)
-	return true
+	return trackOK
 }
 
-// closeAndWait tears down all active WebSocket handlers and waits until their
-// defers (including ClientDisconnected publication) complete before returning.
-func (h *wsHandler) closeAndWait(ctx context.Context) error {
+func (h *wsHandler) releaseConn() {
+	h.mu.Lock()
+	if h.activeConns > 0 {
+		h.activeConns--
+	}
+	h.mu.Unlock()
+	h.wg.Done()
+}
+
+// beginShutdown atomically rejects new WebSocket admissions, cancels active
+// connection contexts, closes hub sockets, and starts a single quiescence waiter.
+func (h *wsHandler) beginShutdown() {
 	h.mu.Lock()
 	h.closed = true
 	h.mu.Unlock()
@@ -118,17 +146,43 @@ func (h *wsHandler) closeAndWait(ctx context.Context) error {
 	h.cancelStop()
 	h.hub.CloseAll()
 
-	done := make(chan struct{})
-	go func() {
-		h.wg.Wait()
-		close(done)
-	}()
+	h.quiesceOnce.Do(func() {
+		go func() {
+			h.wg.Wait()
+			close(h.quiescedCh)
+		}()
+	})
+}
+
+// waitQuiescent blocks until every tracked WebSocket handler (including its
+// deferred SessionDisconnected publication) has exited, or ctx expires.
+func (h *wsHandler) waitQuiescent(ctx context.Context) error {
+	select {
+	case <-h.quiescedCh:
+		return nil
+	default:
+	}
 
 	select {
-	case <-done:
+	case <-h.quiescedCh:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+}
+
+func (h *wsHandler) isQuiescent() bool {
+	h.mu.RLock()
+	closed := h.closed
+	h.mu.RUnlock()
+	if !closed {
+		return false
+	}
+	select {
+	case <-h.quiescedCh:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -152,11 +206,15 @@ func buildAcceptOptions(allowedOrigins []string) *ws.AcceptOptions {
 }
 
 func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !h.trackConn() {
+	switch h.trackConn() {
+	case trackClosed:
 		http.Error(w, "server shutting down", http.StatusServiceUnavailable)
 		return
+	case trackFull:
+		http.Error(w, "server at connection capacity", http.StatusServiceUnavailable)
+		return
 	}
-	defer h.wg.Done()
+	defer h.releaseConn()
 
 	connCtx, cancelConn := context.WithCancel(r.Context())
 	defer cancelConn()

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/events"
@@ -23,12 +24,15 @@ const (
 	defaultTickLagWarnPercent = 0.5
 )
 
+var ErrLifecycleOverflow = errors.New("game: lifecycle inbox overflow, disconnect could not be admitted")
+
 type Options struct {
 	TickRateHz          int
 	DataDir             string
 	DefaultStage        string
 	InboxBufferSize     int
 	MaxSessionInboxSize int
+	LifecycleInboxSize  int
 	TickLagWarnPercent  float64
 	Logger              *logger.Logger
 }
@@ -64,12 +68,18 @@ type Game struct {
 	tickSystems    []tickSystem
 	inbox          *gameInbox
 
-	mu        sync.Mutex
-	state     gameState
-	unsubs    []func()
-	stopCh    chan struct{}
-	stoppedCh chan struct{}
-	stopOnce  sync.Once
+	mu                   sync.Mutex
+	state                gameState
+	unsubs               []func()
+	fatalErr             error
+	drainedDisconnects   int
+	discardedDisconnects int
+	stopCh               chan struct{}
+	runningCh            chan struct{}
+	stoppedCh            chan struct{}
+	stopOnce             sync.Once
+	finalizeOnce         sync.Once
+	emergencyStop        atomic.Bool
 }
 
 func New(opts Options, bus *events.Bus) *Game {
@@ -110,8 +120,9 @@ func New(opts Options, bus *events.Bus) *Game {
 		tickSystems: []tickSystem{
 			movementSys,
 		},
-		inbox:     newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize),
+		inbox:     newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		stopCh:    make(chan struct{}),
+		runningCh: make(chan struct{}),
 		stoppedCh: make(chan struct{}),
 	}
 	g.router = &router{
@@ -225,6 +236,7 @@ func (g *Game) Run(ctx context.Context) error {
 		return errors.New("game: already running or stopped")
 	}
 	g.state = gameStateRunning
+	close(g.runningCh)
 	g.mu.Unlock()
 
 	defer g.finalizeRun()
@@ -245,10 +257,10 @@ func (g *Game) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			g.logger.Info("Game simulation stopping")
-			return nil
+			return g.getFatalErr()
 		case <-g.stopCh:
 			g.logger.Info("Game simulation stopping")
-			return nil
+			return g.getFatalErr()
 		case <-ticker.C:
 			start := time.Now()
 			g.step(dt)
@@ -262,18 +274,38 @@ func (g *Game) Run(ctx context.Context) error {
 	}
 }
 
+// Stop gracefully stops the simulation and drains pending disconnect handlers.
+// Callers must ensure Network has quiesced before calling Stop.
 func (g *Game) Stop(ctx context.Context) error {
+	return g.stop(ctx, false)
+}
+
+// EmergencyStop halts the simulation and discards pending inbox items without
+// running normal disconnect drain. Used when Network failed to reach quiescence.
+func (g *Game) EmergencyStop(ctx context.Context) error {
+	return g.stop(ctx, true)
+}
+
+func (g *Game) stop(ctx context.Context, emergency bool) error {
+	if emergency {
+		g.emergencyStop.Store(true)
+	}
 	g.requestStop()
 
 	g.mu.Lock()
 	if g.state == gameStateIdle || g.state == gameStateStarted {
 		g.state = gameStateStopped
 		g.mu.Unlock()
-		g.finalizeShutdown()
-		close(g.stoppedCh)
+		g.finishShutdownOnce()
 		return nil
 	}
 	g.mu.Unlock()
+
+	select {
+	case <-g.stoppedCh:
+		return nil
+	default:
+	}
 
 	select {
 	case <-g.stoppedCh:
@@ -283,16 +315,70 @@ func (g *Game) Stop(ctx context.Context) error {
 	}
 }
 
-func (g *Game) enqueueLifecycle(kind inboxItemKind, name string, sessionID uuid.UUID, fn func()) {
-	g.inbox.enqueue(inboxItem{
+func (g *Game) failFatal(err error) {
+	g.mu.Lock()
+	if g.fatalErr == nil {
+		g.fatalErr = err
+	}
+	g.mu.Unlock()
+	g.requestStop()
+}
+
+func (g *Game) getFatalErr() error {
+	g.mu.Lock()
+	err := g.fatalErr
+	g.mu.Unlock()
+	return err
+}
+
+func (g *Game) enqueueLifecycle(kind inboxItemKind, name string, sessionID uuid.UUID, fn func()) enqueueResult {
+	out := g.inbox.enqueue(inboxItem{
 		kind:      kind,
 		name:      name,
 		sessionID: sessionID,
 		run:       fn,
 	})
+	switch out.result {
+	case enqueueClosed:
+		g.logger.Warn("Game inbox closed, rejecting lifecycle event",
+			logger.String("event", name),
+			logger.String("session_id", sessionID.String()),
+		)
+	case enqueueFullLifecycle:
+		switch kind {
+		case inboxKindConnect:
+			if out.shouldWarn {
+				g.logger.Warn("Game lifecycle inbox full, rejecting session connect",
+					logger.String("event", name),
+					logger.String("session_id", sessionID.String()),
+					logger.Int("lifecycle_queued", out.lifecycleQueued),
+					logger.Int("lifecycle_capacity", out.lifecycleCapacity),
+					logger.Uint64("dropped_total", out.droppedTotal),
+					logger.Uint64("suppressed", out.suppressed),
+				)
+			}
+			if g.bus != nil {
+				g.bus.Publish(gameevents.ActionRejected{
+					SessionID: sessionID,
+					Code:      gameevents.RejectionServerBusy,
+					Message:   "Server is busy; please reconnect shortly.",
+				})
+			}
+		case inboxKindDisconnect:
+			g.logger.Error("Game lifecycle inbox full, disconnect rejected; triggering fail-closed shutdown",
+				logger.String("event", name),
+				logger.String("session_id", sessionID.String()),
+				logger.Int("lifecycle_queued", out.lifecycleQueued),
+				logger.Int("lifecycle_capacity", out.lifecycleCapacity),
+				logger.Uint64("dropped_total", out.droppedTotal),
+			)
+			g.failFatal(ErrLifecycleOverflow)
+		}
+	}
+	return out.result
 }
 
-func (g *Game) enqueueGameplay(name string, sessionID uuid.UUID, correlationID string, fn func()) {
+func (g *Game) enqueueGameplay(name string, sessionID uuid.UUID, correlationID string, fn func()) enqueueResult {
 	out := g.inbox.enqueue(inboxItem{
 		kind:          inboxKindGameplay,
 		name:          name,
@@ -301,6 +387,12 @@ func (g *Game) enqueueGameplay(name string, sessionID uuid.UUID, correlationID s
 		run:           fn,
 	})
 	switch out.result {
+	case enqueueClosed:
+		g.logger.Debug("Game shutting down, rejecting gameplay request",
+			logger.String("event", name),
+			logger.String("session_id", sessionID.String()),
+			logger.String("correlation_id", correlationID),
+		)
 	case enqueueFullSession:
 		if out.shouldWarn {
 			g.logger.Warn("Game session inbox full, rejecting request",
@@ -342,6 +434,7 @@ func (g *Game) enqueueGameplay(name string, sessionID uuid.UUID, correlationID s
 			})
 		}
 	}
+	return out.result
 }
 
 func (g *Game) requestStop() {
@@ -352,24 +445,52 @@ func (g *Game) requestStop() {
 
 func (g *Game) finalizeRun() {
 	g.requestStop()
-	g.finalizeShutdown()
-
-	g.mu.Lock()
-	g.state = gameStateStopped
-	close(g.stoppedCh)
-	g.mu.Unlock()
+	g.finishShutdownOnce()
 }
 
-func (g *Game) finalizeShutdown() {
+func (g *Game) finishShutdownOnce() {
+	g.finalizeOnce.Do(func() {
+		g.finalizeShutdown(g.emergencyStop.Load())
+		g.mu.Lock()
+		g.state = gameStateStopped
+		close(g.stoppedCh)
+		g.mu.Unlock()
+	})
+}
+
+func (g *Game) finalizeShutdown(emergency bool) {
 	g.unsubscribe()
 	pending := g.inbox.closeAndDrain()
-	// Run pending disconnects only; network has closed client sockets and unsubscribed,
-	// so queued gameplay actions and unstarted connects are skipped.
-	for _, item := range pending {
-		if item.kind == inboxKindDisconnect && item.run != nil {
-			item.run()
+
+	if emergency {
+		discarded := 0
+		for _, item := range pending {
+			if item.kind == inboxKindDisconnect {
+				discarded++
+			}
 		}
+		g.mu.Lock()
+		g.discardedDisconnects = discarded
+		g.mu.Unlock()
+		g.logger.Warn("Game emergency shutdown discarding pending inbox without disconnect drain",
+			logger.Int("pending_items", len(pending)),
+			logger.Int("discarded_disconnects", discarded),
+		)
+	} else {
+		// Normal graceful shutdown drains only pending disconnects; network has quiesced
+		// so queued gameplay actions and unprocessed connects are skipped.
+		drained := 0
+		for _, item := range pending {
+			if item.kind == inboxKindDisconnect && item.run != nil {
+				item.run()
+				drained++
+			}
+		}
+		g.mu.Lock()
+		g.drainedDisconnects = drained
+		g.mu.Unlock()
 	}
+
 	clear(pending)
 	g.events.Close()
 }
@@ -392,9 +513,10 @@ func (g *Game) drainTickBatch() {
 	defer g.inbox.releaseBatch(batch)
 
 	for _, item := range batch {
-		if item.run != nil {
-			item.run()
+		if item.kind == 0 || item.run == nil {
+			continue
 		}
+		item.run()
 	}
 }
 
@@ -559,7 +681,7 @@ func (g *Game) broadcastSnapshots() {
 			StageID:    uuid.UUID(s.ID),
 			Tick:       g.tick,
 			Entities:   buildStageEntities(s),
-			Reliable:   false,
+			Initial:    false,
 		})
 	}
 }

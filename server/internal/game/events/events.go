@@ -49,6 +49,27 @@ const (
 	RejectionServerBusy
 )
 
+type InteractionAction uint8
+
+const (
+	InteractionDoorOpen InteractionAction = iota + 1
+	InteractionDoorClose
+	InteractionNPCTalk
+)
+
+func (a InteractionAction) String() string {
+	switch a {
+	case InteractionDoorOpen:
+		return "door.open"
+	case InteractionDoorClose:
+		return "door.close"
+	case InteractionNPCTalk:
+		return "npc.talk"
+	default:
+		return "unknown"
+	}
+}
+
 // Inbound gameplay requests.
 
 type StageLoadedRequested struct {
@@ -101,7 +122,7 @@ type StageSnapshotUpdated struct {
 	StageID    uuid.UUID
 	Tick       uint64
 	Entities   []EntityView
-	Reliable   bool
+	Initial    bool
 }
 
 type PlayerJoinedStage struct {
@@ -136,7 +157,7 @@ type MoveResolved struct {
 type InteractionResolved struct {
 	SessionID     uuid.UUID
 	CorrelationID string
-	Action        string
+	Action        InteractionAction
 	TargetID      uuid.UUID
 	Success       bool
 	Message       string

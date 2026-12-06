@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"math"
 	"sync"
 	"testing"
@@ -197,8 +198,8 @@ func TestConnectLoadMoveChatAndStageStateGuard(t *testing.T) {
 	townID := stage.StageID(loads[0].StageID)
 
 	snaps1 := rec.drainSnapshots(s1)
-	if len(snaps1) == 0 || !snaps1[0].Reliable {
-		t.Fatalf("expected reliable initial snapshot for s1, got %+v", snaps1)
+	if len(snaps1) == 0 || !snaps1[0].Initial {
+		t.Fatalf("expected initial snapshot for s1, got %+v", snaps1)
 	}
 
 	// Second player joining emits PlayerJoinedStage to s1.
@@ -229,8 +230,8 @@ func TestConnectLoadMoveChatAndStageStateGuard(t *testing.T) {
 	}
 
 	snap, ok := rec.latestSnapshot(s1)
-	if !ok || snap.StageID != uuid.UUID(townID) || snap.Reliable {
-		t.Fatalf("expected latest droppable tick snapshot in town_square, ok=%v snap=%+v", ok, snap)
+	if !ok || snap.StageID != uuid.UUID(townID) || snap.Initial {
+		t.Fatalf("expected latest periodic tick snapshot in town_square, ok=%v snap=%+v", ok, snap)
 	}
 	p1Ent, ok := findEntity(snap, acc1)
 	if !ok {
@@ -260,7 +261,7 @@ func TestPortalTransitionLockedDoorToggleAndNPCTalk(t *testing.T) {
 	bus.Publish(gameevents.DoorOpenRequested{SessionID: s1, CorrelationID: "open-1", TargetID: toggleDoorID})
 	g.step(0.05)
 	openRes := drainMap(&rec.mu, rec.interactions, s1)
-	if len(openRes) != 1 || !openRes[0].Success || openRes[0].Action != stage.ActionDoorOpen {
+	if len(openRes) != 1 || !openRes[0].Success || openRes[0].Action != gameevents.InteractionDoorOpen {
 		t.Fatalf("expected open toggle door to succeed, got %+v", openRes)
 	}
 	doorComp, _ := stage.Get[stage.DoorComponent](town.ECS, toggleDoorID)
@@ -271,7 +272,7 @@ func TestPortalTransitionLockedDoorToggleAndNPCTalk(t *testing.T) {
 	bus.Publish(gameevents.DoorCloseRequested{SessionID: s1, CorrelationID: "close-1", TargetID: toggleDoorID})
 	g.step(0.05)
 	closeRes := drainMap(&rec.mu, rec.interactions, s1)
-	if len(closeRes) != 1 || !closeRes[0].Success || closeRes[0].Action != stage.ActionDoorClose || doorComp.IsOpen {
+	if len(closeRes) != 1 || !closeRes[0].Success || closeRes[0].Action != gameevents.InteractionDoorClose || doorComp.IsOpen {
 		t.Fatalf("expected close toggle door to succeed and IsOpen=false, res=%+v", closeRes)
 	}
 
@@ -324,7 +325,7 @@ func TestPortalTransitionLockedDoorToggleAndNPCTalk(t *testing.T) {
 	bus.Publish(gameevents.NPCTalkRequested{SessionID: s1, CorrelationID: "talk-1", TargetID: innkeeperID})
 	g.step(0.05)
 	talkRes := drainMap(&rec.mu, rec.interactions, s1)
-	if len(talkRes) != 1 || !talkRes[0].Success || talkRes[0].Message == "" || talkRes[0].Action != stage.ActionNPCTalk {
+	if len(talkRes) != 1 || !talkRes[0].Success || talkRes[0].Message == "" || talkRes[0].Action != gameevents.InteractionNPCTalk {
 		t.Fatalf("expected npc.talk greeting, got %+v", talkRes)
 	}
 }
@@ -583,6 +584,13 @@ func TestGameShutdownDrainsDisconnectsSkipsGameplayAndRacesCleanly(t *testing.T)
 			go func() {
 				runErrCh <- g.Run(runCtx)
 			}()
+			<-g.runningCh
+
+			var once sync.Once
+			seenEvent := make(chan struct{})
+			events.On(bus, func(_ gameevents.MoveRequested) {
+				once.Do(func() { close(seenEvent) })
+			})
 
 			stopPub := make(chan struct{})
 			var pubWG sync.WaitGroup
@@ -605,7 +613,7 @@ func TestGameShutdownDrainsDisconnectsSkipsGameplayAndRacesCleanly(t *testing.T)
 				}()
 			}
 
-			time.Sleep(15 * time.Millisecond)
+			<-seenEvent
 
 			stopCtx, cancelStop := context.WithTimeout(context.Background(), 2*time.Second)
 			if err := g.Stop(stopCtx); err != nil {
@@ -623,6 +631,184 @@ func TestGameShutdownDrainsDisconnectsSkipsGameplayAndRacesCleanly(t *testing.T)
 				t.Fatalf("Run failed: %v", err)
 			}
 			bus.Close()
+		}
+	})
+}
+
+func TestGameLifecycleOverflowAndClosedRejection(t *testing.T) {
+	t.Run("connect overflow emits RejectionServerBusy and disconnect overflow fails closed", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		rec := newBusRecorder(bus)
+
+		g := New(Options{
+			TickRateHz:          20,
+			DataDir:             "../../../data",
+			DefaultStage:        "town_square",
+			InboxBufferSize:     4,
+			MaxSessionInboxSize: 2,
+			LifecycleInboxSize:  2, // maxConnects = 1
+			Logger:              logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		sConn1 := netevents.NewSessionID()
+		sConn2 := netevents.NewSessionID()
+		if res := g.enqueueLifecycle(inboxKindConnect, "session.connected", sConn1, func() {}); res != enqueueOK {
+			t.Fatalf("expected 1st connect enqueueOK, got %v", res)
+		}
+		if res := g.enqueueLifecycle(inboxKindConnect, "session.connected", sConn2, func() {}); res != enqueueFullLifecycle {
+			t.Fatalf("expected 2nd connect enqueueFullLifecycle, got %v", res)
+		}
+		rejects := drainMap(&rec.mu, rec.rejections, sConn2)
+		if len(rejects) != 1 || rejects[0].Code != gameevents.RejectionServerBusy {
+			t.Fatalf("expected RejectionServerBusy on connect overflow, got %+v", rejects)
+		}
+
+		runCtx, cancelRun := context.WithCancel(context.Background())
+		defer cancelRun()
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- g.Run(runCtx)
+		}()
+		<-g.runningCh
+
+		// Occupy remaining lifecycle capacity (1 connect + 1 disconnect = 2), then overflow with distinct disconnect -> fail-closed.
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {}); res != enqueueOK {
+			t.Fatalf("expected 1st distinct disconnect enqueueOK, got %v", res)
+		}
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {}); res != enqueueFullLifecycle {
+			t.Fatalf("expected 2nd distinct disconnect enqueueFullLifecycle, got %v", res)
+		}
+
+		select {
+		case err := <-runDone:
+			if !errors.Is(err, ErrLifecycleOverflow) {
+				t.Fatalf("expected Game.Run to exit with ErrLifecycleOverflow, got %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for fail-closed Game.Run exit")
+		}
+	})
+
+	t.Run("post-closure enqueue returns enqueueClosed without publishing", func(t *testing.T) {
+		g, _, rec := newStartedTestGame(t)
+		if err := g.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop failed: %v", err)
+		}
+
+		sid := netevents.NewSessionID()
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", sid, func() {}); res != enqueueClosed {
+			t.Fatalf("expected enqueueClosed for lifecycle after Stop, got %v", res)
+		}
+		if res := g.enqueueGameplay("player.move", sid, "corr-1", func() {}); res != enqueueClosed {
+			t.Fatalf("expected enqueueClosed for gameplay after Stop, got %v", res)
+		}
+		if rejects := drainMap(&rec.mu, rec.rejections, sid); len(rejects) != 0 {
+			t.Fatalf("expected zero rejection events emitted after Stop, got %+v", rejects)
+		}
+		if stats := g.inbox.snapshotStats(); stats.rejectedClosed != 2 {
+			t.Fatalf("expected rejectedClosed=2, got %+v", stats)
+		}
+	})
+}
+
+func TestGameDuplicateDisconnectIsSafe(t *testing.T) {
+	g, bus, rec := newStartedTestGame(t)
+	s1 := netevents.NewSessionID()
+	acc1 := uuid.New()
+	connectAndLoadStage(t, g, bus, rec, s1, acc1, "Aldric")
+
+	bus.Publish(netevents.SessionDisconnected{SessionID: s1, AccountID: acc1})
+	bus.Publish(netevents.SessionDisconnected{SessionID: s1, AccountID: acc1})
+	g.step(0.05)
+
+	// Publish one more disconnect in a subsequent tick after session is already removed.
+	bus.Publish(netevents.SessionDisconnected{SessionID: s1, AccountID: acc1})
+	g.step(0.05)
+
+	if _, ok := g.sessions.getBySession(s1); ok {
+		t.Fatal("expected s1 removed")
+	}
+	if town := g.stages[g.defaultStageID]; town.PlayerCount() != 0 {
+		t.Fatalf("expected empty stage, got %d", town.PlayerCount())
+	}
+}
+
+func TestGameEmergencyStopAndRepeatedStopIdempotency(t *testing.T) {
+	t.Run("EmergencyStop discards disconnects without draining", func(t *testing.T) {
+		g, bus, rec := newStartedTestGame(t)
+		s1 := netevents.NewSessionID()
+		acc1 := uuid.New()
+		connectAndLoadStage(t, g, bus, rec, s1, acc1, "Aldric")
+
+		bus.Publish(netevents.SessionDisconnected{SessionID: s1, AccountID: acc1})
+
+		if err := g.EmergencyStop(context.Background()); err != nil {
+			t.Fatalf("EmergencyStop failed: %v", err)
+		}
+		if g.discardedDisconnects != 1 || g.drainedDisconnects != 0 {
+			t.Fatalf("expected discardedDisconnects=1 drainedDisconnects=0, got discarded=%d drained=%d", g.discardedDisconnects, g.drainedDisconnects)
+		}
+		// Because disconnect drain was skipped under emergency stop, s1 was NOT removed via drain.
+		if _, ok := g.sessions.getBySession(s1); !ok {
+			t.Fatal("expected EmergencyStop to skip normal disconnect drain")
+		}
+	})
+
+	t.Run("concurrent repeated Stop and EmergencyStop never panic or double-finalize", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		g := New(Options{
+			TickRateHz:   20,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		runCtx, cancelRun := context.WithCancel(context.Background())
+		defer cancelRun()
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- g.Run(runCtx)
+		}()
+		<-g.runningCh
+
+		const callers = 8
+		startGate := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(callers)
+		for i := range callers {
+			go func(idx int) {
+				defer wg.Done()
+				<-startGate
+				if idx%2 == 0 {
+					if err := g.Stop(context.Background()); err != nil {
+						t.Errorf("concurrent Stop failed: %v", err)
+					}
+				} else {
+					if err := g.EmergencyStop(context.Background()); err != nil {
+						t.Errorf("concurrent EmergencyStop failed: %v", err)
+					}
+				}
+			}(i)
+		}
+		close(startGate)
+		wg.Wait()
+
+		if err := <-runDone; err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+		// Calling Stop again after already stopped must remain idempotent even with a cancelled context.
+		cancelledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if err := g.Stop(cancelledCtx); err != nil {
+			t.Fatalf("repeated Stop after completion failed: %v", err)
 		}
 	})
 }

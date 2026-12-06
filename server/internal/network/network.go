@@ -24,7 +24,10 @@ const (
 	defaultWebsocketEndpoint = "/ws"
 	defaultReadHeaderTimeout = 5 * time.Second
 	defaultIdleTimeout       = 60 * time.Second
+	defaultMaxConnections    = 512
 )
+
+var ErrShutdownIncomplete = errors.New("network: shutdown incomplete")
 
 type Options struct {
 	Name              string
@@ -39,6 +42,7 @@ type Options struct {
 	WSAuthTimeout     time.Duration
 	WSWriteTimeout    time.Duration
 	WSSendBufferSize  int
+	MaxConnections    int
 	TickRateHz        int
 	Logger            *logger.Logger
 }
@@ -84,6 +88,10 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 	if idleTimeout <= 0 {
 		idleTimeout = defaultIdleTimeout
 	}
+	maxConnections := opts.MaxConnections
+	if maxConnections <= 0 {
+		maxConnections = defaultMaxConnections
+	}
 
 	health := &healthHandler{}
 	info := &infoHandler{
@@ -104,6 +112,7 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 		writeTimeout:   opts.WSWriteTimeout,
 		sendBufferSize: opts.WSSendBufferSize,
 		tickRateHz:     opts.TickRateHz,
+		maxConns:       maxConnections,
 	}, clientHub, bus, adapter, authSvc, log)
 
 	apiPrefix := strings.TrimRight(apiEndpoint, "/")
@@ -190,9 +199,21 @@ func (n *Network) Run(ctx context.Context) error {
 	return nil
 }
 
+// Stop rejects new WebSocket connections, shuts down the HTTP server, waits for
+// active WebSocket handlers (and deferred SessionDisconnected publications) to finish,
+// unsubscribes from the bus, and closes the listener.
+//
+// Returning nil guarantees Network is fully quiescent: no new handlers can be admitted,
+// all tracked handlers have exited, and no further SessionConnected/SessionDisconnected
+// events can be published. Returning ErrShutdownIncomplete means ctx expired before full
+// quiescence; callers must treat graceful disconnect delivery as unguaranteed.
 func (n *Network) Stop(ctx context.Context) error {
-	wsErr := n.ws.closeAndWait(ctx)
+	n.ws.beginShutdown()
 	httpErr := n.httpServer.Shutdown(ctx)
+	if httpErr != nil {
+		_ = n.httpServer.Close()
+	}
+	wsErr := n.ws.waitQuiescent(ctx)
 
 	n.mu.Lock()
 	unsubs := n.unsubs
@@ -207,7 +228,17 @@ func (n *Network) Stop(ctx context.Context) error {
 	if listener != nil {
 		_ = listener.Close()
 	}
-	return errors.Join(wsErr, httpErr)
+
+	if httpErr != nil || wsErr != nil {
+		return fmt.Errorf("%w: %w", ErrShutdownIncomplete, errors.Join(wsErr, httpErr))
+	}
+	return nil
+}
+
+// IsQuiescent reports whether Network has begun shutdown and all tracked
+// WebSocket handlers have exited.
+func (n *Network) IsQuiescent() bool {
+	return n.ws.isQuiescent()
 }
 
 func (n *Network) Addr() string {

@@ -94,23 +94,34 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
    |
    |    ... running until <-ctx.Done() or <-fatalErr ...
    |
-   +--> 5. network.Stop(shutdownCtx)
-   |       - wsHandler.closeAndWait: cancelStop -> hub.CloseAll() -> wg.Wait()
-   |         (waits until every hijacked WS handler's defer publishes SessionDisconnected!)
-   |       - httpServer.Shutdown(ctx) -> unsub gameAdapter -> close listener
+   +--> 5. network.Stop(netStopCtx)         (netBudget = ShutdownTimeout/2)
+   |       - wsHandler.beginShutdown(): reject new WS (503), cancelStop(), hub.CloseAll(), quiesceOnce -> wg.Wait()
+   |       - httpServer.Shutdown(netStopCtx) (if err != nil -> httpServer.Close())
+   |       - wsHandler.waitQuiescent(netStopCtx) (waits for every WS defer to publish SessionDisconnected)
+   |       - unsub gameAdapter -> close listener
+   |       - IsQuiescent() == true only if all handlers exited and stopped publishing
    |
-   +--> 6. game.Stop(shutdownCtx)
-   |       - close stopCh -> Run exits -> finalizeShutdown():
-   |         a) g.unsubscribe()           (detaches from events.Bus)
-   |         b) g.inbox.closeAndDrain()   (atomic lock handoff)
-   |         c) execute inboxKindDisconnect items ONLY
-   |         d) g.events.Close()
-   |       - close(stoppedCh)
+   +--> 6. Game shutdown (gameBudget = max(remaining, ShutdownTimeout - netBudget))
+   |       [IF Network reached quiescence (netQuiescent == true)]:
+   |         - game.Stop(gameStopCtx) -> close stopCh -> finalizeShutdown(emergency=false):
+   |           a) g.unsubscribe()           (detaches from events.Bus)
+   |           b) g.inbox.closeAndDrain()   (atomic lock handoff)
+   |           c) execute inboxKindDisconnect items ONLY (skips gameplay + unprocessed connects)
+   |           d) g.events.Close() -> close(stoppedCh)
+   |       [ELSE Network timed out / failed]:
+   |         - wrap ErrIncompleteNetworkShutdown; do NOT claim graceful disconnect delivery
+   |         - game.EmergencyStop(gameStopCtx) -> finalizeShutdown(emergency=true):
+   |           a) g.unsubscribe() -> g.inbox.closeAndDrain()
+   |           b) DISCARD all pending inbox items (log discarded disconnects; skip drain)
+   |           c) g.events.Close() -> close(stoppedCh)
    |
    +--> 7. bus.Close()
 ```
 
-Note why `App.Run` stops `network` **before** `game`: `http.Server.Shutdown` ignores hijacked WebSocket connections, so [`wsHandler.closeAndWait`](../server/internal/network/ws_handler.go#L113-L133) tracks active WebSocket handlers with a `sync.WaitGroup` and blocks until their deferred `bus.Publish(netevents.SessionDisconnected{...})` calls have returned. Only then does `App.Run` stop `game` and finally close `bus`.
+Note why `App.Run` splits `ShutdownTimeout` and gates normal `game.Stop` on `network.IsQuiescent()`:
+* `http.Server.Shutdown` ignores hijacked WebSocket connections, so [`wsHandler`](../server/internal/network/ws_handler.go) tracks admitted WebSocket handlers with `activeConns` + `wg` and finishes quiescence only after every handler's `defer` has published `SessionDisconnected`.
+* Network receives `netBudget = ShutdownTimeout / 2`. Game receives `max(ShutdownTimeout - elapsed, ShutdownTimeout - netBudget)` so a stalled Network shutdown never starves Game with an already-expired context (maximum total shutdown duration remains bounded by `ShutdownTimeout`).
+* Normal `Game.Stop` only runs if `Network.Stop` returns `nil` and `Network.IsQuiescent()` is `true`; otherwise `App.Run` switches to `Game.EmergencyStop` and returns `ErrIncompleteNetworkShutdown`. All shutdown finalization paths (`finalizeOnce`, `stopOnce`, `quiesceOnce`) are idempotent under repeated or concurrent calls.
 
 ---
 
@@ -129,10 +140,10 @@ Freelands intentionally isolates two separate event scopes plus one translation 
 ### B. Domain-Owned Contracts & `network/game_adapter.go`
 
 * [`server/internal/network/events/events.go`](../server/internal/network/events/events.go): owns `SessionID = uuid.UUID`, `SessionConnected`, and `SessionDisconnected`. `game` understands sessions only as opaque `SessionID`s plus `AccountID` and `Username`.
-* [`server/internal/game/events/events.go`](../server/internal/game/events/events.go): owns all gameplay requests (`StageLoadedRequested`, `MoveRequested`, `ChatRequested`, `DoorOpenRequested`, `DoorCloseRequested`, `NPCTalkRequested`) and gameplay facts (`StageLoadAssigned`, `StageSnapshotUpdated`, `PlayerJoinedStage`, `PlayerLeftStage`, `ChatMessageBroadcast`, `MoveResolved`, `InteractionResolved`, `ActionRejected`). Requests carry an opaque `CorrelationID string` (never tied to WebSocket JSON). Broadcast facts carry explicit `Recipients []uuid.UUID` computed inside `game`.
+* [`server/internal/game/events/events.go`](../server/internal/game/events/events.go): owns all gameplay requests (`StageLoadedRequested`, `MoveRequested`, `ChatRequested`, `DoorOpenRequested`, `DoorCloseRequested`, `NPCTalkRequested`) and gameplay facts (`StageLoadAssigned`, `StageSnapshotUpdated`, `PlayerJoinedStage`, `PlayerLeftStage`, `ChatMessageBroadcast`, `MoveResolved`, `InteractionResolved`, `ActionRejected`), plus domain types `InteractionAction` (`InteractionDoorOpen`, `InteractionDoorClose`, `InteractionNPCTalk`) and `RejectionCode`. Requests carry an opaque `CorrelationID string` (never tied to WebSocket JSON). Broadcast facts carry explicit `Recipients []uuid.UUID` computed inside `game`. `StageSnapshotUpdated.Initial` signals an authoritative stage-entry snapshot vs a periodic tick snapshot; transport delivery (`hub.Send` vs `hub.SendSnapshot`) is decided by `gameAdapter`.
 * [`server/internal/network/game_adapter.go`](../server/internal/network/game_adapter.go): the **only** file allowed to translate between `internal/protocol` wire JSON and `internal/game/events`.
   * **Inbound (`handleInbound`):** checks `msg.Type == MsgRequest`, rejects duplicate `session.handshake` with `ErrAlreadyHandshaked` (`2002`) and unknown actions with `ErrUnknownAction` (`1201`), decodes JSON payloads (`protocol.DecodePayload`), parses UUIDs, and publishes pure `gameevents.*Requested`.
-  * **Outbound (`subscribe`):** translates each `gameevents.*` fact into a `protocol.Message` **once** before iterating over `Recipients`, routing `StageSnapshotUpdated{Reliable: false}` to `hub.SendSnapshot` and all other messages to `hub.Send`.
+  * **Outbound (`subscribe`):** translates each `gameevents.*` fact into a `protocol.Message` **once** before iterating over `Recipients`, routing `StageSnapshotUpdated{Initial: true}` to reliable `hub.Send` and periodic snapshots (`Initial: false`) to droppable latest-wins `hub.SendSnapshot`. `InteractionResolved.Action` is explicitly mapped via `mapInteractionAction`; unsupported `InteractionAction` values log an error and send `ErrInternal` (`5000`) when correlated rather than emitting arbitrary wire action names.
 
 ### C. Game-Scoped Deferred Bus (`internal/game/stage/event_bus.go`)
 
@@ -172,22 +183,26 @@ Freelands intentionally isolates two separate event scopes plus one translation 
 All asynchronous events destined for `Game` enter a single mutex-protected, double-buffered FIFO slice (`items` / `spare`):
 
 1. **Single ordered slice:** Connect, gameplay, and disconnect events preserve strict causal arrival order within a tick (for example, `SessionConnected` -> `StageLoadedRequested` -> `MoveRequested` -> `SessionDisconnected`).
-2. **Lifecycle reliability:** `inboxKindConnect` (`SessionConnected`) and `inboxKindDisconnect` (`SessionDisconnected`) bypass gameplay caps and always append while open.
-3. **Two-tier gameplay backpressure:** Gameplay requests (`inboxKindGameplay`) enforce:
-   * Per-session pending cap: `Options.MaxSessionInboxSize` (default `16`/tick, clamped to `<= InboxBufferSize`) — isolates noisy neighbors so one flooding socket cannot exhaust the shared buffer for other players.
-   * Global pending cap: `Options.InboxBufferSize` (default `256`/tick).
-   * Overflow never blocks WS reader goroutines and never holds `inbox.mu` across `bus.Publish` or logging I/O; `Game.enqueueGameplay` emits `gameevents.ActionRejected` back to the client and rate-limits `Warn` logs to at most once per `1s` (reporting `dropped_total` and `suppressed`).
-4. **Double-buffered tick batches:** `takeBatch()` atomically swaps `items` and `spare` while resetting per-tick counters (`gameplayCount = 0`, `clear(bySession)`). Items arriving while `drainTickBatch()` executes stay buffered for the next tick rather than starving the tick loop. `releaseBatch()` calls `clear(batch)` so stale closures are GC-eligible.
+2. **Exact gameplay accounting (`gameplayCount` and `bySession`):** Counters track **queued gameplay items waiting in `items` for the next tick** (reset on `takeBatch()`, NOT including the currently executing batch). Therefore, across one executing tick batch plus waiting items, uncompleted gameplay work is bounded to `<= 2 * maxGameplay` (`Options.InboxBufferSize`, default `256`). Each session is capped at `Options.MaxSessionInboxSize` queued items waiting for the next tick (default `16`, clamped `<= InboxBufferSize`) to isolate noisy neighbors.
+3. **Bounded lifecycle admission & overload policy:**
+   * Network enforces a concurrent WebSocket admission bound via `Options.MaxConnections` (default `512`, returning HTTP `503` when full).
+   * `gameInbox` enforces an independent bounded lifecycle budget via `Options.LifecycleInboxSize` (default `1024`, reserving `maxConnects = maxLifecycle/2 = 512` for queued connects so pending disconnects are never crowded out by connects). Total live queue entries never exceed `maxGameplay + maxLifecycle`, with slice backing capacity bounded to `<= 2*(maxGameplay + maxLifecycle)`.
+   * **Deduplication & coalescing:** Duplicate disconnects for the same `SessionID` within a tick are idempotently deduplicated; an unconsumed same-tick connect+disconnect pair for the same `SessionID` is coalesced via tombstoning with in-place compaction (`compactLocked`) preserving causal order of remaining entries.
+   * **`SessionConnected` overflow:** returns `enqueueFullLifecycle`, logs a rate-limited `Warn`, and publishes `ActionRejected{RejectionServerBusy}` outside `inbox.mu`.
+   * **`SessionDisconnected` overflow (fail-closed):** cannot be silently dropped or block Network handlers; returns `enqueueFullLifecycle`, logs an `Error`, records `game.ErrLifecycleOverflow`, and triggers `Game` stop so `Game.Run()` exits with an explicit error.
+   * **Post-closure admission (`enqueueClosed`):** both `enqueueLifecycle` and `enqueueGameplay` observe `enqueueClosed` cleanly, increment `rejectedClosed`, never report the event as accepted, never publish rejection events onto a potentially closing/closed bus, and log at `Warn` (lifecycle) or `Debug` (gameplay).
+4. **Gameplay backpressure:** Overflowing gameplay requests never block WS reader goroutines and never publish while holding `inbox.mu`; `Game.enqueueGameplay` emits `gameevents.ActionRejected` (`RejectionRateLimited` -> `1301`, or `RejectionServerBusy` -> `5001`) and rate-limits `Warn` logs to at most once per `1s` (reporting `dropped_total` and `suppressed`).
+5. **Double-buffered tick batches:** `takeBatch()` atomically swaps `items` and `spare` while resetting all queued counters. Items arriving while `drainTickBatch()` executes stay buffered for the next tick rather than starving the tick loop. `releaseBatch()` calls `clear(batch)` so stale closures are GC-eligible.
 
 ### Tick Pipeline (`Game.step(dt)` at `GAME_TICK_RATE_HZ`, default `20 Hz`)
 
-1. **`g.drainTickBatch()`:** runs each queued item in FIFO order:
+1. **`g.drainTickBatch()`:** skips any coalesced tombstones (`kind == 0`) and runs each queued item in FIFO order:
    * `SessionConnected` -> `Game.handleConnect`: allocates `*playerSession` (`sessionStateStageLoading`), evicts any older session for the same player via `sessions.add`, publishes `StageLoadAssigned` for `defaultStage`.
-   * Gameplay requests (`stage.loaded`, `player.move`, `chat.message`, `door.open`, `door.close`, `npc.talk`) -> `router.handle*`: verifies session + `sessionStateStageLoaded` (for in-stage actions), executes systems (`Movement`, `Door`, `Dialogue`), and publishes immediate domain responses/broadcasts (`MoveResolved`, `InteractionResolved`, `ChatMessageBroadcast`, `PlayerJoinedStage`, reliable initial `StageSnapshotUpdated`, or `ActionRejected`).
+   * Gameplay requests (`stage.loaded`, `player.move`, `chat.message`, `door.open`, `door.close`, `npc.talk`) -> `router.handle*`: verifies session + `sessionStateStageLoaded` (for in-stage actions), executes systems (`Movement`, `Door`, `Dialogue`), and publishes immediate domain responses/broadcasts (`MoveResolved`, `InteractionResolved`, `ChatMessageBroadcast`, `PlayerJoinedStage`, initial `StageSnapshotUpdated{Initial: true}`, or `ActionRejected`).
    * `SessionDisconnected` -> `Game.handleDisconnect`: removes session via `sessions.removeBySession`, removes player entity from active `Stage`, and publishes `PlayerLeftStage` to remaining stage players.
 2. **Active stage tick (`g.tickSystems`):** increments `g.tick`, skips stages where `!s.IsActive()` (`len(s.Players) == 0`), and ticks `systems.Movement.Tick(s, dt)` across entities matching `movingQuery` (`MovementComponent` + `Transform`).
 3. **`g.events.Flush()`:** dispatches deferred `stage.EventBus` events emitted during steps 1–2 (for instance `StageTransitionEvent`).
-4. **`g.broadcastSnapshots()`:** for each active stage with loaded sessions, queries all entities having `IdentityComponent` + `Transform` (`buildStageEntities`), projects only client-safe views (`InteractableView`, `DoorView` — keeping `LockComponent`, `PortalComponent`, and `DialogueComponent` server-only), and publishes `StageSnapshotUpdated{Reliable: false}` once per stage.
+4. **`g.broadcastSnapshots()`:** for each active stage with loaded sessions, queries all entities having `IdentityComponent` + `Transform` (`buildStageEntities`), projects only client-safe views (`InteractableView`, `DoorView` — keeping `LockComponent`, `PortalComponent`, and `DialogueComponent` server-only), and publishes `StageSnapshotUpdated{Initial: false}` once per stage.
 
 ---
 
@@ -216,10 +231,10 @@ Client                    authHandler / auth.Service      wsHandler / hub / clie
   |                                                             |-- Publish(StageLoadedReq)--->|-- enqueueGameplay ---------->|
   |                                                             |                              |                    [next tick: handleStageLoaded]
   |                                                             |                              |                    s.AddPlayer -> state = StageLoaded
-  | <== evt: snapshot (Reliable: true) =======================  |<- gameAdapter.subscribe <----|-- Publish(StageSnapshotUpdated{Reliable:true})
+  | <== evt: snapshot (Initial: true, Reliable) ================  |<- gameAdapter.subscribe <----|-- Publish(StageSnapshotUpdated{Initial:true})
   | <== evt: player.joined (to other loaded players in stage) = |<- gameAdapter.subscribe <----|-- Publish(PlayerJoinedStage) |
   |                                                             |                              |
-  | <== evt: snapshot (20 Hz, Latest-wins) ===================  |<- gameAdapter.subscribe <----|-- [step() step 4: broadcastSnapshots]
+  | <== evt: snapshot (20 Hz, Initial: false, Latest-wins) ===  |<- gameAdapter.subscribe <----|-- [step() step 4: broadcastSnapshots]
 ```
 
 Key invariants in this flow:
@@ -271,7 +286,7 @@ Requests can fail or be throttled at four distinct boundaries, each preserving `
    * Runs synchronously on the publisher's goroutine when `events.Bus` invokes `Game`'s handler:
    * If session pending gameplay requests >= `Options.MaxSessionInboxSize` (default `16`): `enqueueFullSession` -> `Game` logs rate-limited `Warn` (`1s`) and publishes `ActionRejected{RejectionRateLimited}` -> `gameAdapter` sends `ErrRateLimited` (`1301`) with matching `request_id`.
    * If total pending gameplay requests >= `Options.InboxBufferSize` (default `256`): `enqueueFullGlobal` -> `Game` logs rate-limited `Warn` (`1s`) and publishes `ActionRejected{RejectionServerBusy}` -> `gameAdapter` sends `ErrServerBusy` (`5001`) with matching `request_id`.
-   * `SessionConnected` and `SessionDisconnected` skip gameplay caps and are never dropped while `gameInbox` is open.
+   * `SessionConnected` and `SessionDisconnected` use `Options.LifecycleInboxSize` (default `1024`) instead of gameplay capacity, deduplicate/coalesce safely, and never drop disconnects silently (`SessionConnected` overflow -> `ActionRejected{RejectionServerBusy}`; `SessionDisconnected` overflow -> fail-closed `ErrLifecycleOverflow`).
 3. **Domain Guards & Gameplay Failures (`router` & `systems`):**
    * `router.requireActiveStage`: session still in `sessionStateStageLoading` -> `RejectionInvalidStageState` (`3001`); missing stage -> `RejectionStageNotFound` (`3002`).
    * `router.rejectDomainErr`: maps typed stage errors (`ErrCannotMove` -> `4101`, `ErrEntityNotFound` -> `3101`, `ErrNotInteractable` -> `4201`, `ErrOutOfRange` -> `4202`, unexpected -> `ErrInternal` `5000`).
@@ -302,21 +317,31 @@ Requests can fail or be throttled at four distinct boundaries, each preserving `
   POST /api/auth/logout -> auth.Service.Logout(token) -> hub.DisconnectAccount(accID)
                         -> c.closeWith(1000, "logged out") -> WS closes -> SessionDisconnected
 
-  Case C: Process Shutdown (SIGINT / SIGTERM)
-  -------------------------------------------
-  App.Run -> network.Stop:
-    1. wsHandler.closeAndWait: sets h.closed=true, cancelStop() cancels all connCtxs,
-       hub.CloseAll() closes sockets, h.wg.Wait() blocks until ALL WS defers publish
-       SessionDisconnected{...} -> enqueued into gameInbox (still open!)
-    2. httpServer.Shutdown -> unsubscribe gameAdapter -> close listener
-  App.Run -> game.Stop:
-    1. close stopCh -> Run exits -> finalizeShutdown():
-    2. g.unsubscribe() (no new Publish snapshots can attach)
-    3. pending := g.inbox.closeAndDrain() (atomic mutex barrier against any in-flight Publish)
-    4. executes ONLY inboxKindDisconnect items from pending (removes players; runs future disconnect saves;
-       skips queued gameplay moves/chats and unprocessed SessionConnected events)
-    5. g.events.Close() -> close(stoppedCh)
+  Case C: Graceful Shutdown (SIGINT / SIGTERM, Network Quiescent)
+  ----------------------------------------------------------------
+  App.Run -> network.Stop(netStopCtx):
+    1. wsHandler.beginShutdown(): sets h.closed=true, cancelStop() cancels all connCtxs,
+       hub.CloseAll() closes sockets, quiesceOnce starts wg.Wait() -> close(quiescedCh)
+    2. httpServer.Shutdown(netStopCtx) (on err -> httpServer.Close())
+    3. wsHandler.waitQuiescent(netStopCtx): blocks until ALL WS defers publish
+       SessionDisconnected{...} into gameInbox -> unsub gameAdapter -> close listener
+  App.Run (verified netQuiescent == true) -> game.Stop(gameStopCtx):
+    1. close stopCh -> Run exits -> finishShutdownOnce():
+    2. g.unsubscribe() -> pending := g.inbox.closeAndDrain()
+    3. executes ONLY inboxKindDisconnect items from pending (removes players; runs future disconnect
+       saves; skips queued gameplay moves/chats and unprocessed SessionConnected events)
+    4. g.events.Close() -> close(stoppedCh)
   App.Run -> bus.Close()
+
+  Case D: Emergency Shutdown (Network Shutdown Timed Out / Failed)
+  ----------------------------------------------------------------
+  App.Run -> network.Stop(netStopCtx) returns ErrShutdownIncomplete (or !IsQuiescent()):
+    1. App.Run does NOT treat Network as quiescent and logs Error
+    2. Calls game.EmergencyStop(gameStopCtx) (guaranteed >= ShutdownTimeout/2 budget):
+       - g.unsubscribe() -> g.inbox.closeAndDrain()
+       - Discards ALL pending inbox items WITHOUT running disconnect drain (logs counts)
+       - g.events.Close() -> close(stoppedCh)
+    3. App.Run -> bus.Close() -> returns ErrIncompleteNetworkShutdown
 ```
 
 ---
@@ -335,6 +360,7 @@ Keep these invariants intact on every change:
 3. **Lock-ordering / no-I/O-under-lock rules:**
    * Never call `events.Bus.Publish` while holding `gameInbox.mu`, `hub.mu`, or `events.Bus.mu`.
    * Never perform WebSocket/network writes (`ws.Conn.Write`, `ws.Conn.Close`) while holding `hub.mu` or `client.mu`.
+   * Never call `wg.Wait()` while holding `wsHandler.mu` (would deadlock `defer h.releaseConn()`). Instead set `h.closed = true` under `h.mu` before `quiesceOnce` spawns `wg.Wait()`.
    * Never check `stopCh` inside `gameInbox.enqueue` — `gameInbox.mu` (`enqueue` vs `closeAndDrain`) is the sole atomic shutdown barrier after `g.unsubscribe()`.
 4. **Sealed intra-game subscriptions:** Register all `stage.On(...)` handlers before `Game.Start()` seals `g.events`.
 5. **Protocol client/server parity:** Any change to `internal/protocol` must be reflected in [`client/src/lib/protocol/index.ts`](../client/src/lib/protocol/index.ts), [`docs/NETWORK_PROTOCOL.md`](NETWORK_PROTOCOL.md), and protocol fixture/unit tests.

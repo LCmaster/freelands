@@ -14,9 +14,11 @@ import (
 )
 
 var (
-	ErrInvalidOptions    = errors.New("app: invalid options")
-	ErrMissingDependency = errors.New("app: missing required dependency")
-	ErrAlreadyRunning    = errors.New("app: already running")
+	ErrInvalidOptions            = errors.New("app: invalid options")
+	ErrMissingDependency         = errors.New("app: missing required dependency")
+	ErrAlreadyRunning            = errors.New("app: already running")
+	ErrIncompleteNetworkShutdown = errors.New("app: network shutdown incomplete; graceful disconnect delivery not guaranteed")
+	ErrIncompleteGameShutdown    = errors.New("app: game shutdown incomplete")
 )
 
 type Options struct {
@@ -123,11 +125,16 @@ func (a *App) Run(ctx context.Context) error {
 		a.logger.Error("Module terminated with fatal error", logger.Err(runErr))
 	}
 
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), a.shutdownTimeout)
-	defer cancelShutdown()
+	shutdownStart := time.Now()
+	netBudget := a.shutdownTimeout / 2
+	if netBudget <= 0 {
+		netBudget = a.shutdownTimeout
+	}
+	netStopCtx, cancelNetStop := context.WithTimeout(context.Background(), netBudget)
+	defer cancelNetStop()
 
 	a.logger.Info("Stopping network")
-	netStopErr := a.network.Stop(shutdownCtx)
+	netStopErr := a.network.Stop(netStopCtx)
 	if netStopErr != nil {
 		netStopErr = fmt.Errorf("stop network: %w", netStopErr)
 	}
@@ -136,26 +143,61 @@ func (a *App) Run(ctx context.Context) error {
 	var netWaitErr error
 	select {
 	case <-netDone:
-	case <-shutdownCtx.Done():
-		netWaitErr = fmt.Errorf("wait network shutdown: %w", shutdownCtx.Err())
+	default:
+		select {
+		case <-netDone:
+		case <-netStopCtx.Done():
+			netWaitErr = fmt.Errorf("wait network shutdown: %w", netStopCtx.Err())
+		}
 	}
 
-	// Stop game only after network closes active clients and publishes final SessionDisconnected events.
-	a.logger.Info("Stopping game")
-	gameStopErr := a.game.Stop(shutdownCtx)
-	if gameStopErr != nil {
-		gameStopErr = fmt.Errorf("stop game: %w", gameStopErr)
+	netQuiescent := netStopErr == nil && netWaitErr == nil && a.network.IsQuiescent()
+
+	minGameBudget := a.shutdownTimeout - netBudget
+	if minGameBudget <= 0 {
+		minGameBudget = a.shutdownTimeout
+	}
+	gameBudget := a.shutdownTimeout - time.Since(shutdownStart)
+	if gameBudget < minGameBudget {
+		gameBudget = minGameBudget
+	}
+	gameStopCtx, cancelGameStop := context.WithTimeout(context.Background(), gameBudget)
+	defer cancelGameStop()
+
+	var netPhaseErr error
+	var gameStopErr error
+	if netQuiescent {
+		// Game normal stop runs only after Network has quiesced and delivered all SessionDisconnected events.
+		a.logger.Info("Network quiescent; stopping game gracefully")
+		gameStopErr = a.game.Stop(gameStopCtx)
+	} else {
+		if inner := errors.Join(netStopErr, netWaitErr); inner != nil {
+			netPhaseErr = fmt.Errorf("%w: %w", ErrIncompleteNetworkShutdown, inner)
+		} else {
+			netPhaseErr = ErrIncompleteNetworkShutdown
+		}
+		a.logger.Error("Network failed to reach quiescence before deadline; entering emergency game shutdown", logger.Err(netPhaseErr))
+		gameStopErr = a.game.EmergencyStop(gameStopCtx)
 	}
 	cancelGame()
 
 	var gameWaitErr error
 	select {
 	case <-gameDone:
-	case <-shutdownCtx.Done():
-		gameWaitErr = fmt.Errorf("wait game shutdown: %w", shutdownCtx.Err())
+	default:
+		select {
+		case <-gameDone:
+		case <-gameStopCtx.Done():
+			gameWaitErr = fmt.Errorf("wait game shutdown: %w", gameStopCtx.Err())
+		}
+	}
+
+	var gamePhaseErr error
+	if gameStopErr != nil || gameWaitErr != nil {
+		gamePhaseErr = fmt.Errorf("%w: %w", ErrIncompleteGameShutdown, errors.Join(gameStopErr, gameWaitErr))
 	}
 
 	a.bus.Close()
 
-	return errors.Join(runErr, netStopErr, netWaitErr, gameStopErr, gameWaitErr)
+	return errors.Join(runErr, netPhaseErr, gamePhaseErr)
 }

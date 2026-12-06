@@ -8,6 +8,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,8 +17,10 @@ import (
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game"
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
 )
@@ -340,4 +344,249 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 	if err != nil || chatBody.Text != "Hello Freelands" || chatBody.PlayerName != "Aldric" {
 		t.Fatalf("unexpected chat broadcast: %+v (%+v) err=%v", chatEvt, chatBody, err)
 	}
+}
+
+func dialAndEnterStage(t *testing.T, baseURL, addr, username string) *ws.Conn {
+	t.Helper()
+	creds, _ := json.Marshal(network.AuthCredentialsRequest{
+		Username: username,
+		Password: "secretpass1",
+	})
+	regResp, err := newTestHTTPClient().Post(baseURL+"/api/auth/register", "application/json", bytes.NewReader(creds))
+	if err != nil {
+		t.Fatalf("register %s failed: %v", username, err)
+	}
+	_, _ = io.Copy(io.Discard, regResp.Body)
+	regResp.Body.Close()
+	if regResp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 on register, got %d", regResp.StatusCode)
+	}
+
+	loginResp, err := newTestHTTPClient().Post(baseURL+"/api/auth/login", "application/json", bytes.NewReader(creds))
+	if err != nil {
+		t.Fatalf("login %s failed: %v", username, err)
+	}
+	var login network.LoginResponse
+	err = json.NewDecoder(loginResp.Body).Decode(&login)
+	_, _ = io.Copy(io.Discard, loginResp.Body)
+	loginResp.Body.Close()
+	if err != nil || loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 login, got %d err=%v", loginResp.StatusCode, err)
+	}
+
+	reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	conn, _, err := ws.Dial(reqCtx, "ws://"+addr+"/ws", nil)
+	if err != nil {
+		t.Fatalf("ws.Dial failed: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+
+	hsPayload, _ := json.Marshal(protocol.HandshakeRequestPayload{
+		ProtocolVersion: protocol.ProtocolVersion,
+		ClientVersion:   "0.1.0",
+		Token:           login.Token,
+	})
+	hsReq, _ := (protocol.Message{
+		Type:      protocol.MsgRequest,
+		Action:    protocol.ActionHandshake,
+		RequestID: "hs-" + username,
+		Payload:   hsPayload,
+	}).Marshal()
+	if err := conn.Write(reqCtx, ws.MessageText, hsReq); err != nil {
+		t.Fatalf("write handshake: %v", err)
+	}
+
+	// Read handshake response, stage.load, send stage.loaded, read initial snapshot.
+	for {
+		_, raw, err := conn.Read(reqCtx)
+		if err != nil {
+			t.Fatalf("read during stage entry: %v", err)
+		}
+		msg, err := protocol.Decode(raw)
+		if err != nil {
+			t.Fatalf("decode during stage entry: %v", err)
+		}
+		switch msg.Action {
+		case protocol.ActionStageLoad:
+			loadPayload, err := protocol.DecodePayload[protocol.LoadStagePayload](msg)
+			if err != nil {
+				t.Fatalf("decode stage.load: %v", err)
+			}
+			loadedPayload, _ := json.Marshal(protocol.StageLoadedPayload{StageID: loadPayload.StageID})
+			loadedReq, _ := (protocol.Message{
+				Type:      protocol.MsgRequest,
+				Action:    protocol.ActionStageLoaded,
+				RequestID: "loaded-" + username,
+				Payload:   loadedPayload,
+			}).Marshal()
+			if err := conn.Write(reqCtx, ws.MessageText, loadedReq); err != nil {
+				t.Fatalf("write stage.loaded: %v", err)
+			}
+		case protocol.ActionSnapshot:
+			return conn
+		}
+	}
+}
+
+func TestAppShutdownOrderingQuiescenceAndBusLifecycle(t *testing.T) {
+	bus, netMod, gameMod := newTestModules(t, 0, "../../../data")
+	a, err := app.New(app.Options{ShutdownTimeout: 2 * time.Second, Logger: logger.Nop()}, bus, netMod, gameMod)
+	if err != nil {
+		t.Fatalf("app.New failed: %v", err)
+	}
+
+	var (
+		mu                   sync.Mutex
+		discCount            int
+		quiescentDuringDisc  bool
+		busOpenDuringDisc    bool
+		postCloseEventsCount atomic.Int32
+	)
+
+	events.On(bus, func(_ netevents.SessionDisconnected) {
+		mu.Lock()
+		discCount++
+		quiescentDuringDisc = netMod.IsQuiescent()
+		mu.Unlock()
+		// While Network handler publishes SessionDisconnected, bus must still accept StageLoad/events.
+		bus.Publish(gameevents.MoveResolved{SessionID: netevents.NewSessionID(), CorrelationID: "probe", Success: true})
+	})
+	events.On(bus, func(evt gameevents.MoveResolved) {
+		if evt.CorrelationID == "probe" {
+			mu.Lock()
+			busOpenDuringDisc = true
+			mu.Unlock()
+		}
+		if evt.CorrelationID == "after-close" {
+			postCloseEventsCount.Add(1)
+		}
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- a.Run(ctx)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for netMod.Addr() == "" {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("timed out waiting for network listener")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	_ = dialAndEnterStage(t, "http://"+netMod.Addr(), netMod.Addr(), "Aldric")
+
+	cancel()
+	if err := <-runDone; err != nil {
+		t.Fatalf("App.Run returned error: %v", err)
+	}
+
+	if !netMod.IsQuiescent() {
+		t.Fatal("expected Network to be quiescent after App.Run shutdown")
+	}
+
+	mu.Lock()
+	gotDisc := discCount
+	gotQuiescentDuringDisc := quiescentDuringDisc
+	gotBusOpenDuringDisc := busOpenDuringDisc
+	mu.Unlock()
+
+	if gotDisc != 1 {
+		t.Fatalf("expected 1 SessionDisconnected during shutdown, got %d", gotDisc)
+	}
+	if gotQuiescentDuringDisc {
+		t.Fatal("expected Network NOT to report quiescent before SessionDisconnected publication returned")
+	}
+	if !gotBusOpenDuringDisc {
+		t.Fatal("expected shared bus to remain open during SessionDisconnected publication")
+	}
+
+	// Verify shared bus was closed only after modules stopped.
+	bus.Publish(gameevents.MoveResolved{SessionID: netevents.NewSessionID(), CorrelationID: "after-close", Success: true})
+	if got := postCloseEventsCount.Load(); got != 0 {
+		t.Fatalf("expected closed bus to drop post-shutdown events, got %d", got)
+	}
+
+	// Repeated Stop calls after App.Run shutdown remain idempotent and safe.
+	if err := netMod.Stop(context.Background()); err != nil {
+		t.Fatalf("repeated network.Stop failed: %v", err)
+	}
+	if err := gameMod.Stop(context.Background()); err != nil {
+		t.Fatalf("repeated game.Stop failed: %v", err)
+	}
+}
+
+func TestAppEmergencyShutdownWhenNetworkTimesOut(t *testing.T) {
+	bus, netMod, gameMod := newTestModules(t, 0, "../../../data")
+	const shutdownBudget = 80 * time.Millisecond
+	a, err := app.New(app.Options{ShutdownTimeout: shutdownBudget, Logger: logger.Nop()}, bus, netMod, gameMod)
+	if err != nil {
+		t.Fatalf("app.New failed: %v", err)
+	}
+
+	discEntered := make(chan struct{})
+	releaseDisc := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() { close(releaseDisc) })
+	}
+	t.Cleanup(release)
+
+	var discWG sync.WaitGroup
+	discWG.Add(1)
+	events.On(bus, func(_ netevents.SessionDisconnected) {
+		close(discEntered)
+		<-releaseDisc
+		discWG.Done()
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- a.Run(ctx)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for netMod.Addr() == "" {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("timed out waiting for network listener")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	_ = dialAndEnterStage(t, "http://"+netMod.Addr(), netMod.Addr(), "Aldric")
+
+	start := time.Now()
+	cancel()
+
+	var runErr error
+	select {
+	case runErr = <-runDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("App.Run hung instead of entering bounded emergency shutdown")
+	}
+	elapsed := time.Since(start)
+
+	if !errors.Is(runErr, app.ErrIncompleteNetworkShutdown) {
+		t.Fatalf("expected ErrIncompleteNetworkShutdown on network quiescence timeout, got %v", runErr)
+	}
+	if errors.Is(runErr, app.ErrIncompleteGameShutdown) {
+		t.Fatalf("expected Game EmergencyStop to complete cleanly within its reserved half-budget, got %v", runErr)
+	}
+	if netMod.IsQuiescent() {
+		t.Fatal("expected Network NOT to falsely report quiescence while disconnect handler is blocked")
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("expected bounded shutdown near %s, took %s", shutdownBudget, elapsed)
+	}
+
+	<-discEntered
+	release()
+	discWG.Wait()
 }

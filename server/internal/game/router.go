@@ -51,7 +51,7 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 		StageID:    uuid.UUID(s.ID),
 		Tick:       *r.tick,
 		Entities:   buildStageEntities(s),
-		Reliable:   true,
+		Initial:    true,
 	})
 
 	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
@@ -122,7 +122,7 @@ func (r *router) handleDoorOpen(evt gameevents.DoorOpenRequested) {
 			r.bus.Publish(gameevents.InteractionResolved{
 				SessionID:     sess.sessionID,
 				CorrelationID: evt.CorrelationID,
-				Action:        stage.ActionDoorOpen,
+				Action:        gameevents.InteractionDoorOpen,
 				TargetID:      evt.TargetID,
 				Success:       false,
 				Message:       lockedErr.Message,
@@ -136,7 +136,7 @@ func (r *router) handleDoorOpen(evt gameevents.DoorOpenRequested) {
 	r.bus.Publish(gameevents.InteractionResolved{
 		SessionID:     sess.sessionID,
 		CorrelationID: evt.CorrelationID,
-		Action:        stage.ActionDoorOpen,
+		Action:        gameevents.InteractionDoorOpen,
 		TargetID:      evt.TargetID,
 		Success:       true,
 	})
@@ -156,7 +156,7 @@ func (r *router) handleDoorClose(evt gameevents.DoorCloseRequested) {
 	r.bus.Publish(gameevents.InteractionResolved{
 		SessionID:     sess.sessionID,
 		CorrelationID: evt.CorrelationID,
-		Action:        stage.ActionDoorClose,
+		Action:        gameevents.InteractionDoorClose,
 		TargetID:      evt.TargetID,
 		Success:       true,
 	})
@@ -177,7 +177,7 @@ func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
 	r.bus.Publish(gameevents.InteractionResolved{
 		SessionID:     sess.sessionID,
 		CorrelationID: evt.CorrelationID,
-		Action:        stage.ActionNPCTalk,
+		Action:        gameevents.InteractionNPCTalk,
 		TargetID:      evt.TargetID,
 		Success:       true,
 		Message:       greeting,
