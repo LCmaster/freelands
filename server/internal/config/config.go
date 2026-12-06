@@ -71,6 +71,7 @@ func Load() (Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
 	}
+
 	return cfg, nil
 }
 

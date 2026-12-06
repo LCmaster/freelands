@@ -11,7 +11,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/config"
 	"github.com/LCmaster/freelands/server/internal/ecs"
 	"github.com/LCmaster/freelands/server/internal/event"
-	"github.com/LCmaster/freelands/server/internal/protocol"
+	"github.com/LCmaster/freelands/server/internal/network/protocol"
 )
 
 const (

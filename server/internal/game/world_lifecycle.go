@@ -5,7 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/LCmaster/freelands/server/internal/command"
-	"github.com/LCmaster/freelands/server/internal/protocol"
+	"github.com/LCmaster/freelands/server/internal/network/protocol"
 	"github.com/google/uuid"
 )
 

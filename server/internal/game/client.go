@@ -1,7 +1,7 @@
 package game
 
 import (
-	"github.com/LCmaster/freelands/server/internal/protocol"
+	"github.com/LCmaster/freelands/server/internal/network/protocol"
 	"github.com/google/uuid"
 )
 

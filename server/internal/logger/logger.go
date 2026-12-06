@@ -13,9 +13,9 @@ import (
 
 type ctxKey struct{}
 
-func Init(cfg config.LogConfig, debug bool) {
+func Init(cfg config.Config) {
 	var level slog.Level
-	switch strings.ToLower(strings.TrimSpace(cfg.Level)) {
+	switch strings.ToLower(strings.TrimSpace(cfg.LogConfig.Level)) {
 	case "debug":
 		level = slog.LevelDebug
 	case "info":
@@ -28,10 +28,10 @@ func Init(cfg config.LogConfig, debug bool) {
 		level = slog.LevelInfo
 	}
 
-	format := strings.ToLower(strings.TrimSpace(cfg.Format))
+	format := strings.ToLower(strings.TrimSpace(cfg.LogConfig.Format))
 	opts := &slog.HandlerOptions{
 		Level:     level,
-		AddSource: debug || level == slog.LevelDebug,
+		AddSource: cfg.Debug || level == slog.LevelDebug,
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 			if a.Key == slog.TimeKey && format != "json" {
 				return slog.String(slog.TimeKey, a.Value.Time().Format("15:04:05.000"))
@@ -56,6 +56,10 @@ func Init(cfg config.LogConfig, debug bool) {
 	}
 
 	slog.SetDefault(slog.New(handler))
+	slog.Info("Configuration loaded",
+		slog.String("env", string(cfg.Env)),
+		slog.Bool("debug", cfg.Debug),
+	)
 }
 
 func WithContext(ctx context.Context, l *slog.Logger) context.Context {
@@ -67,4 +71,8 @@ func FromContext(ctx context.Context) *slog.Logger {
 		return l
 	}
 	return slog.Default()
+}
+
+func Error(msg string, err any) {
+	slog.Error(msg, slog.Any("error", err))
 }
