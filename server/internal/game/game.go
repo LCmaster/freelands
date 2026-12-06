@@ -70,6 +70,7 @@ type Game struct {
 
 	mu                   sync.Mutex
 	state                gameState
+	runCalled            bool
 	unsubs               []func()
 	fatalErr             error
 	drainedDisconnects   int
@@ -234,16 +235,28 @@ func (g *Game) subscribeLocked() {
 func (g *Game) Run(ctx context.Context) error {
 	g.mu.Lock()
 	state := g.state
-	if state != gameStateStarted {
+	switch state {
+	case gameStateIdle:
 		g.mu.Unlock()
-		if state == gameStateIdle {
-			return errors.New("game: must be started before Run")
+		return errors.New("game: must be started before Run")
+	case gameStateStarted:
+		g.state = gameStateRunning
+		g.runCalled = true
+		close(g.runningCh)
+		g.mu.Unlock()
+	case gameStateStopped:
+		if !g.runCalled {
+			g.runCalled = true
+			err := g.fatalErr
+			g.mu.Unlock()
+			return err
 		}
+		g.mu.Unlock()
+		return errors.New("game: already running or stopped")
+	default:
+		g.mu.Unlock()
 		return errors.New("game: already running or stopped")
 	}
-	g.state = gameStateRunning
-	close(g.runningCh)
-	g.mu.Unlock()
 
 	defer g.finalizeRun()
 
@@ -311,6 +324,7 @@ func (g *Game) EmergencyStop(ctx context.Context) error {
 }
 
 func (g *Game) stop(ctx context.Context, emergency bool) error {
+	g.inbox.enterStopping(emergency)
 	if emergency {
 		g.emergencyStop.Store(true)
 	}
@@ -401,6 +415,11 @@ func (g *Game) enqueueLifecycle(kind inboxItemKind, name string, sessionID uuid.
 			logger.String("event", name),
 			logger.String("session_id", sessionID.String()),
 		)
+	case enqueueStopping:
+		g.logger.Warn("Game stopping, rejecting lifecycle event",
+			logger.String("event", name),
+			logger.String("session_id", sessionID.String()),
+		)
 	case enqueueFaulted:
 		if out.shouldWarn {
 			g.logger.Warn("Game faulted, rejecting session connect",
@@ -462,6 +481,12 @@ func (g *Game) enqueueGameplay(name string, sessionID uuid.UUID, correlationID s
 	switch out.result {
 	case enqueueClosed:
 		g.logger.Debug("Game shutting down, rejecting gameplay request",
+			logger.String("event", name),
+			logger.String("session_id", sessionID.String()),
+			logger.String("correlation_id", correlationID),
+		)
+	case enqueueStopping:
+		g.logger.Debug("Game stopping, rejecting gameplay request",
 			logger.String("event", name),
 			logger.String("session_id", sessionID.String()),
 			logger.String("correlation_id", correlationID),
@@ -614,10 +639,17 @@ func (g *Game) drainDisconnectsOnly() {
 	}
 	defer g.inbox.releaseBatch(batch)
 
+	drained := 0
 	for _, item := range batch {
 		if item.kind == inboxKindDisconnect && item.run != nil {
 			item.run()
+			drained++
 		}
+	}
+	if drained > 0 {
+		g.mu.Lock()
+		g.drainedDisconnects += drained
+		g.mu.Unlock()
 	}
 }
 
@@ -636,6 +668,11 @@ func (g *Game) step(dt float64) {
 	g.drainTickBatch()
 	if g.faulted.Load() {
 		return
+	}
+	select {
+	case <-g.stopCh:
+		return
+	default:
 	}
 	g.tick++
 

@@ -361,7 +361,28 @@ func TestKickOldLateDisconnectDoesNotEvictReplacementSession(t *testing.T) {
 func TestGameRunAndStopLifecycleConcurrency(t *testing.T) {
 	bus := events.NewBus()
 	defer bus.Close()
-	rec := newBusRecorder(bus)
+
+	sid := netevents.NewSessionID()
+	accountID := uuid.New()
+	stageLoadCh := make(chan uuid.UUID, 1)
+	firstSnapCh := make(chan struct{})
+	var snapOnce sync.Once
+
+	events.On(bus, func(evt gameevents.StageLoadAssigned) {
+		if evt.SessionID == sid {
+			select {
+			case stageLoadCh <- evt.StageID:
+			default:
+			}
+		}
+	})
+	events.On(bus, func(evt gameevents.StageSnapshotUpdated) {
+		for _, r := range evt.Recipients {
+			if r == sid {
+				snapOnce.Do(func() { close(firstSnapCh) })
+			}
+		}
+	})
 
 	g := New(Options{
 		TickRateHz:   50,
@@ -380,22 +401,12 @@ func TestGameRunAndStopLifecycleConcurrency(t *testing.T) {
 		runDone <- g.Run(runCtx)
 	}()
 
-	sid := netevents.NewSessionID()
-	accountID := uuid.New()
 	bus.Publish(netevents.SessionConnected{SessionID: sid, AccountID: accountID, Username: "Aldric"})
 
-	deadline := time.Now().Add(time.Second)
 	var stageID uuid.UUID
-	for time.Now().Before(deadline) {
-		for _, m := range rec.drainStageLoads(sid) {
-			stageID = m.StageID
-		}
-		if stageID != uuid.Nil {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if stageID == uuid.Nil {
+	select {
+	case stageID = <-stageLoadCh:
+	case <-time.After(2 * time.Second):
 		cancelRun()
 		t.Fatal("timed out waiting for StageLoadAssigned from Game.Run loop")
 	}
@@ -406,14 +417,9 @@ func TestGameRunAndStopLifecycleConcurrency(t *testing.T) {
 		StageID:       stageID,
 	})
 
-	deadline = time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if rec.snapshotCount(sid) > 0 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if rec.snapshotCount(sid) == 0 {
+	select {
+	case <-firstSnapCh:
+	case <-time.After(2 * time.Second):
 		cancelRun()
 		t.Fatal("timed out waiting for simulation snapshots")
 	}
@@ -914,4 +920,227 @@ func TestGameStopTimeoutReturnsDeadlineExceeded(t *testing.T) {
 	if err := <-runDone; err != nil {
 		t.Fatalf("Run failed: %v", err)
 	}
+}
+
+func TestGameStoppingAdmissionDuringMidTickDrain(t *testing.T) {
+	t.Run("graceful Stop rejects gameplay and connects during mid-tick drain and skips snapshots", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		rec := newBusRecorder(bus)
+
+		g := New(Options{
+			TickRateHz:   200,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		// Connect a player on synchronous step so broadcasts would fire if step continued after stopCh.
+		sLoaded := netevents.NewSessionID()
+		accLoaded := uuid.New()
+		connectAndLoadStage(t, g, bus, rec, sLoaded, accLoaded, "Aldric")
+		_ = rec.drainSnapshots(sLoaded)
+
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- g.Run(context.Background())
+		}()
+		<-g.runningCh
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var relOnce sync.Once
+		unblock := func() { relOnce.Do(func() { close(release) }) }
+		t.Cleanup(unblock)
+
+		// Queue gameplay barrier and wait until Game.Run is deterministically inside drainTickBatch.
+		if res := g.enqueueGameplay("barrier", sLoaded, "c1", func() {
+			close(entered)
+			<-release
+		}); res != enqueueOK {
+			t.Fatalf("expected barrier enqueueOK, got %v", res)
+		}
+		<-entered
+
+		// Enqueue connect + disconnect immediately before Stop while batch 1 is blocked.
+		beforeDiscRan := make(chan struct{})
+		beforeConnRan := false
+		if res := g.enqueueLifecycle(inboxKindConnect, "session.connected", netevents.NewSessionID(), func() {
+			beforeConnRan = true
+		}); res != enqueueOK {
+			t.Fatalf("expected pre-stop connect enqueueOK, got %v", res)
+		}
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {
+			close(beforeDiscRan)
+		}); res != enqueueOK {
+			t.Fatalf("expected pre-stop disconnect enqueueOK, got %v", res)
+		}
+
+		stopDone := make(chan error, 1)
+		go func() {
+			stopDone <- g.Stop(context.Background())
+		}()
+
+		select {
+		case <-g.stopCh:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for stopCh to close")
+		}
+
+		// While stopping mid-tick: new gameplay and connects return enqueueStopping without publishing ActionRejected.
+		lateSID := netevents.NewSessionID()
+		if res := g.enqueueGameplay("player.move", lateSID, "c-stop", func() {}); res != enqueueStopping {
+			t.Fatalf("expected enqueueStopping for gameplay during Stop, got %v", res)
+		}
+		if res := g.enqueueLifecycle(inboxKindConnect, "session.connected", lateSID, func() {}); res != enqueueStopping {
+			t.Fatalf("expected enqueueStopping for connect during Stop, got %v", res)
+		}
+		if rejects := drainMap(&rec.mu, rec.rejections, lateSID); len(rejects) != 0 {
+			t.Fatalf("expected no ActionRejected emitted during stopping, got %+v", rejects)
+		}
+
+		// Releases barrier -> step skips tick/snapshots -> finalizeShutdown drains pre-stop disconnect.
+		unblock()
+
+		select {
+		case err := <-stopDone:
+			if err != nil {
+				t.Fatalf("Stop failed: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for Stop")
+		}
+		if err := <-runDone; err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+		select {
+		case <-beforeDiscRan:
+		default:
+			t.Fatal("expected disconnect admitted immediately before Stop to drain")
+		}
+		if beforeConnRan {
+			t.Fatal("expected pre-stop connect still queued in batch? wait: batch already held it or skipped")
+		}
+		if snaps := rec.drainSnapshots(sLoaded); len(snaps) != 0 {
+			t.Fatalf("expected step to skip broadcastSnapshots after stopCh closed mid-batch, got %d", len(snaps))
+		}
+	})
+
+	t.Run("emergency Stop rejects even disconnects during mid-tick drain", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+
+		g := New(Options{
+			TickRateHz:   200,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- g.Run(context.Background())
+		}()
+		<-g.runningCh
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var relOnce sync.Once
+		unblock := func() { relOnce.Do(func() { close(release) }) }
+		t.Cleanup(unblock)
+
+		g.enqueueGameplay("barrier", netevents.NewSessionID(), "c1", func() {
+			close(entered)
+			<-release
+		})
+		<-entered
+
+		stopDone := make(chan error, 1)
+		go func() {
+			stopDone <- g.EmergencyStop(context.Background())
+		}()
+		<-g.stopCh
+
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {}); res != enqueueStopping {
+			t.Fatalf("expected enqueueStopping for disconnect during EmergencyStop, got %v", res)
+		}
+
+		unblock()
+		if err := <-stopDone; err != nil {
+			t.Fatalf("EmergencyStop failed: %v", err)
+		}
+		if err := <-runDone; err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+	})
+}
+
+func TestGameStopBeforeRunRaceAndFaultedBeforeRun(t *testing.T) {
+	t.Run("Stop before Run returns nil from both Stop and delayed Run", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+
+		g := New(Options{
+			TickRateHz:   20,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		if err := g.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop before Run failed: %v", err)
+		}
+		if err := g.Run(context.Background()); err != nil {
+			t.Fatalf("delayed first Run after Stop expected nil, got %v", err)
+		}
+		if err := g.Run(context.Background()); err == nil {
+			t.Fatal("expected second Run after stopped to return error")
+		}
+	})
+
+	t.Run("Faulted before Run drains disconnect on Stop and preserves FatalErr on delayed Run", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+
+		g := New(Options{
+			TickRateHz:         20,
+			DataDir:            "../../../data",
+			DefaultStage:       "town_square",
+			LifecycleInboxSize: 2,
+			Logger:             logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		discDrained := false
+		g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {
+			discDrained = true
+		})
+		g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {})
+		g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {})
+
+		if !g.IsFaulted() || !errors.Is(g.FatalErr(), ErrLifecycleOverflow) {
+			t.Fatalf("expected faulted ErrLifecycleOverflow before Run, faulted=%v err=%v", g.IsFaulted(), g.FatalErr())
+		}
+
+		if err := g.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop failed: %v", err)
+		}
+		if !discDrained {
+			t.Fatal("expected queued disconnect to drain on Stop")
+		}
+		if err := g.Run(context.Background()); !errors.Is(err, ErrLifecycleOverflow) {
+			t.Fatalf("expected delayed Run to return ErrLifecycleOverflow, got %v", err)
+		}
+	})
 }

@@ -324,6 +324,9 @@ func TestInboxFaultedStateRejectsGameplayAndConnectsAcceptsDisconnects(t *testin
 	if out := q.enqueue(inboxItem{kind: inboxKindGameplay, sessionID: s1}); out.result != enqueueOK {
 		t.Fatalf("expected pre-fault gameplay OK, got %+v", out)
 	}
+	if out := q.enqueue(inboxItem{kind: inboxKindConnect, sessionID: s2}); out.result != enqueueOK {
+		t.Fatalf("expected pre-fault connect OK, got %+v", out)
+	}
 
 	q.enterFaulted()
 
@@ -347,10 +350,112 @@ func TestInboxFaultedStateRejectsGameplayAndConnectsAcceptsDisconnects(t *testin
 	}
 
 	pending := q.closeAndDrain()
-	if len(pending) != 2 {
-		t.Fatalf("expected pre-fault gameplay + faulted disconnect in pending, got %d", len(pending))
+	if len(pending) != 1 || pending[0].kind != inboxKindDisconnect || pending[0].sessionID != s1 {
+		t.Fatalf("expected enterFaulted to purge gameplay+connect leaving only disconnect, got %+v", pending)
 	}
 	if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: s2}); out.result != enqueueClosed {
 		t.Fatalf("expected enqueueClosed after closeAndDrain, got %+v", out)
 	}
+}
+
+func TestInboxFaultedPurgesConnectsToReclaimDisconnectCapacity(t *testing.T) {
+	q := newGameInbox(4, 2, 4) // maxConnects = 2, maxLifecycle = 4
+
+	for range 2 {
+		if out := q.enqueue(inboxItem{kind: inboxKindConnect, sessionID: uuid.New()}); out.result != enqueueOK {
+			t.Fatalf("expected connect OK, got %+v", out)
+		}
+	}
+	if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: uuid.New()}); out.result != enqueueOK {
+		t.Fatalf("expected pre-fault disconnect #1 OK, got %+v", out)
+	}
+	if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: uuid.New()}); out.result != enqueueOK {
+		t.Fatalf("expected pre-fault disconnect #2 OK, got %+v", out)
+	}
+	// Lifecycle queue is at maxLifecycle (2 connects + 2 disconnects = 4).
+	if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: uuid.New()}); out.result != enqueueFullLifecycle {
+		t.Fatalf("expected enqueueFullLifecycle before fault purge, got %+v", out)
+	}
+
+	q.enterFaulted()
+
+	q.mu.Lock()
+	connCount := q.connectCount
+	gpCount := q.gameplayCount
+	discCount := q.disconnectCount
+	q.mu.Unlock()
+	if connCount != 0 || gpCount != 0 || discCount != 2 {
+		t.Fatalf("expected fault purge to drop connects/gameplay and keep 2 disconnects, got conn=%d gp=%d disc=%d", connCount, gpCount, discCount)
+	}
+
+	// The 2 connect slots were reclaimed and can now hold 2 more distinct disconnects.
+	for i := range 2 {
+		if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: uuid.New()}); out.result != enqueueOK {
+			t.Fatalf("expected reclaimed slot disconnect #%d OK, got %+v", i+1, out)
+		}
+	}
+	if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: uuid.New()}); out.result != enqueueFullLifecycle {
+		t.Fatalf("expected 5th disconnect to hit maxLifecycle=4, got %+v", out)
+	}
+}
+
+func TestInboxStoppingAndEmergencyStoppingAdmissionPolicy(t *testing.T) {
+	t.Run("graceful stopping purges non-disconnects and admits disconnects", func(t *testing.T) {
+		q := newGameInbox(4, 2, 4)
+		s1 := uuid.New()
+		s2 := uuid.New()
+		s3 := uuid.New()
+
+		q.enqueue(inboxItem{kind: inboxKindGameplay, sessionID: s1})
+		q.enqueue(inboxItem{kind: inboxKindConnect, sessionID: s2})
+		q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: s1})
+
+		q.enterStopping(false)
+
+		if out := q.enqueue(inboxItem{kind: inboxKindGameplay, sessionID: s1}); out.result != enqueueStopping {
+			t.Fatalf("expected enqueueStopping for gameplay during graceful stop, got %+v", out)
+		}
+		if out := q.enqueue(inboxItem{kind: inboxKindConnect, sessionID: s3}); out.result != enqueueStopping {
+			t.Fatalf("expected enqueueStopping for connect during graceful stop, got %+v", out)
+		}
+		if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: s2}); out.result != enqueueOK {
+			t.Fatalf("expected disconnect admitted during graceful stop, got %+v", out)
+		}
+
+		// Calling enterStopping(false) never clears disconnects queued earlier.
+		pending := q.closeAndDrain()
+		if len(pending) != 2 || pending[0].sessionID != s1 || pending[1].sessionID != s2 {
+			t.Fatalf("expected only disconnects s1 and s2 preserved, got %+v", pending)
+		}
+		if stats := q.snapshotStats(); stats.rejectedStopping != 2 {
+			t.Fatalf("expected rejectedStopping=2, got %+v", stats)
+		}
+	})
+
+	t.Run("emergency stopping rejects disconnects too and preserves existing queued items for discard count", func(t *testing.T) {
+		q := newGameInbox(4, 2, 4)
+		s1 := uuid.New()
+		s2 := uuid.New()
+
+		q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: s1})
+		q.enterStopping(true)
+
+		// Monotone check: subsequent enterStopping(false) must not downgrade emergencyStopping.
+		q.enterStopping(false)
+
+		if out := q.enqueue(inboxItem{kind: inboxKindGameplay, sessionID: s1}); out.result != enqueueStopping {
+			t.Fatalf("expected enqueueStopping for gameplay in emergency stop, got %+v", out)
+		}
+		if out := q.enqueue(inboxItem{kind: inboxKindConnect, sessionID: s2}); out.result != enqueueStopping {
+			t.Fatalf("expected enqueueStopping for connect in emergency stop, got %+v", out)
+		}
+		if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: s2}); out.result != enqueueStopping {
+			t.Fatalf("expected enqueueStopping for new disconnect in emergency stop, got %+v", out)
+		}
+
+		pending := q.closeAndDrain()
+		if len(pending) != 1 || pending[0].sessionID != s1 || pending[0].kind != inboxKindDisconnect {
+			t.Fatalf("expected pre-emergency disconnect s1 preserved for discard accounting, got %+v", pending)
+		}
+	})
 }
