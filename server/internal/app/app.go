@@ -18,6 +18,7 @@ var (
 	ErrMissingDependency         = errors.New("app: missing required dependency")
 	ErrAlreadyRunning            = errors.New("app: already running")
 	ErrIncompleteNetworkShutdown = errors.New("app: network shutdown incomplete; graceful disconnect delivery not guaranteed")
+	ErrNetworkShutdownTimeout    = errors.New("app: network shutdown timed out")
 	ErrIncompleteGameShutdown    = errors.New("app: game shutdown incomplete")
 )
 
@@ -165,7 +166,8 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}
 
-	netQuiescent := netStopErr == nil && netWaitErr == nil && a.network.IsQuiescent()
+	netStatus := a.network.ShutdownStatus()
+	netQuiescent := netStopErr == nil && netWaitErr == nil && netStatus.Quiescent
 
 	minGameBudget := a.shutdownTimeout - netBudget
 	if minGameBudget <= 0 {
@@ -185,12 +187,35 @@ func (a *App) Run(ctx context.Context) error {
 		a.logger.Info("Network quiescent; stopping game gracefully")
 		gameStopErr = a.game.Stop(gameStopCtx)
 	} else {
-		if inner := errors.Join(netStopErr, netWaitErr); inner != nil {
+		netTimedOut := errors.Is(netStopErr, network.ErrShutdownTimeout) ||
+			errors.Is(netStopErr, context.DeadlineExceeded) ||
+			errors.Is(netWaitErr, context.DeadlineExceeded)
+		inner := errors.Join(netStopErr, netWaitErr)
+		switch {
+		case netTimedOut && inner != nil:
+			netPhaseErr = fmt.Errorf("%w: %w: %w", ErrIncompleteNetworkShutdown, ErrNetworkShutdownTimeout, inner)
+		case netTimedOut:
+			netPhaseErr = fmt.Errorf("%w: %w", ErrIncompleteNetworkShutdown, ErrNetworkShutdownTimeout)
+		case inner != nil:
 			netPhaseErr = fmt.Errorf("%w: %w", ErrIncompleteNetworkShutdown, inner)
-		} else {
+		default:
 			netPhaseErr = ErrIncompleteNetworkShutdown
 		}
-		a.logger.Error("Network failed to reach quiescence before deadline; entering emergency game shutdown", logger.Err(netPhaseErr))
+		reason := "unwinding"
+		if netTimedOut {
+			reason = "timeout"
+		} else if inner != nil {
+			reason = "failure"
+		}
+		a.logger.Error("Network failed to reach quiescence before deadline; entering emergency game shutdown",
+			logger.String("reason", reason),
+			logger.Bool("unwinding", !netStatus.Quiescent),
+			logger.Bool("http_quiesced", netStatus.HTTPQuiesced),
+			logger.Bool("ws_quiesced", netStatus.WSQuiesced),
+			logger.Int("active_ws_conns", netStatus.ActiveWSConns),
+			logger.Int("active_http_requests", netStatus.ActiveHTTPRequests),
+			logger.Err(netPhaseErr),
+		)
 		gameStopErr = a.game.EmergencyStop(gameStopCtx)
 	}
 	cancelGame()

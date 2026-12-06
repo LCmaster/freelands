@@ -186,6 +186,13 @@ func (h *wsHandler) isQuiescent() bool {
 	}
 }
 
+func (h *wsHandler) activeCount() int {
+	h.mu.RLock()
+	n := h.activeConns
+	h.mu.RUnlock()
+	return n
+}
+
 func buildAcceptOptions(allowedOrigins []string) *ws.AcceptOptions {
 	var patterns []string
 	for _, raw := range allowedOrigins {
@@ -252,7 +259,7 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = wsConn.Close(ws.StatusInternalError, "handshake response failed")
 		return
 	}
-	if connCtx.Err() != nil {
+	if connCtx.Err() != nil || h.stopCtx.Err() != nil {
 		h.hub.Remove(c.id)
 		_ = wsConn.Close(ws.StatusGoingAway, "server shutting down")
 		return

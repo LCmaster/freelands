@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -111,9 +112,12 @@ func startTestAppWithOptions(t *testing.T, opts network.Options) (*network.Netwo
 		runDone <- application.Run(ctx)
 	}()
 
-	waitUntil(t, 2*time.Second, func() bool {
-		return netMod.Addr() != ""
-	}, "network listener ready")
+	select {
+	case <-netMod.Ready():
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("timed out waiting for network listener ready")
+	}
 
 	return netMod, netBus, obs, cancel, runDone
 }
@@ -1043,11 +1047,28 @@ func TestNetworkIsQuiescentFalseWhenHTTPShutdownTimesOut(t *testing.T) {
 
 	shortCtx, cancelShort := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancelShort()
-	if err := netMod.Stop(shortCtx); !errors.Is(err, network.ErrShutdownIncomplete) {
-		t.Fatalf("expected ErrShutdownIncomplete on HTTP shutdown timeout, got %v", err)
+	stopErr := netMod.Stop(shortCtx)
+	if !errors.Is(stopErr, network.ErrShutdownIncomplete) || !errors.Is(stopErr, network.ErrShutdownTimeout) {
+		t.Fatalf("expected ErrShutdownIncomplete + ErrShutdownTimeout on HTTP shutdown timeout, got %v", stopErr)
 	}
 	if netMod.IsQuiescent() {
 		t.Fatal("IsQuiescent must be false when HTTP Shutdown timed out")
+	}
+	status := netMod.ShutdownStatus()
+	if !status.ShuttingDown || status.Quiescent || status.HTTPQuiesced || status.ActiveHTTPRequests != 1 {
+		t.Fatalf("unexpected ShutdownStatus during blocked HTTP request: %+v", status)
+	}
+
+	// Calling Stop a second time while the HTTP handler is still blocked must NOT false-positive
+	// httpQuiesced after httpServer.Close() already closed net/http's listener.
+	shortCtx2, cancelShort2 := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancelShort2()
+	stopErr2 := netMod.Stop(shortCtx2)
+	if !errors.Is(stopErr2, network.ErrShutdownIncomplete) || !errors.Is(stopErr2, network.ErrShutdownTimeout) {
+		t.Fatalf("expected second Stop while HTTP handler still blocked to return ErrShutdownIncomplete + ErrShutdownTimeout, got %v", stopErr2)
+	}
+	if netMod.IsQuiescent() {
+		t.Fatal("IsQuiescent must remain false on second Stop while HTTP handler is still blocked")
 	}
 
 	unblock()
@@ -1062,4 +1083,81 @@ func TestNetworkIsQuiescentFalseWhenHTTPShutdownTimesOut(t *testing.T) {
 	if !netMod.IsQuiescent() {
 		t.Fatal("expected IsQuiescent=true after recovery Stop")
 	}
+}
+
+type failingCloseListener struct {
+	net.Listener
+	closeErr error
+	once     sync.Once
+}
+
+func (l *failingCloseListener) Close() error {
+	l.once.Do(func() {
+		_ = l.Listener.Close()
+	})
+	return l.closeErr
+}
+
+func TestNetworkStopNonTimeoutFailureAndStopBeforeRun(t *testing.T) {
+	t.Run("non-timeout listener close failure does not report ErrShutdownTimeout", func(t *testing.T) {
+		rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen failed: %v", err)
+		}
+		errCloseFail := errors.New("boom closing listener")
+		fl := &failingCloseListener{Listener: rawLn, closeErr: errCloseFail}
+
+		bus := events.NewBus()
+		defer bus.Close()
+		netMod := network.New(network.Options{
+			Host:     "127.0.0.1",
+			Port:     0,
+			Listener: fl,
+			Logger:   logger.Nop(),
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+
+		if err := netMod.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- netMod.Run(context.Background())
+		}()
+		<-netMod.Ready()
+
+		stopErr := netMod.Stop(context.Background())
+		if !errors.Is(stopErr, network.ErrShutdownIncomplete) || !errors.Is(stopErr, errCloseFail) {
+			t.Fatalf("expected ErrShutdownIncomplete wrapping errCloseFail, got %v", stopErr)
+		}
+		if errors.Is(stopErr, network.ErrShutdownTimeout) {
+			t.Fatalf("non-timeout listener error must not wrap ErrShutdownTimeout: %v", stopErr)
+		}
+		if netMod.IsQuiescent() {
+			t.Fatal("IsQuiescent must be false when listener close fails")
+		}
+		_ = <-runDone
+	})
+
+	t.Run("Stop before Run returns nil from delayed Run", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		netMod := network.New(network.Options{
+			Host:   "127.0.0.1",
+			Port:   0,
+			Logger: logger.Nop(),
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+
+		if err := netMod.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		if err := netMod.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop before Run failed: %v", err)
+		}
+		if err := netMod.Run(context.Background()); err != nil {
+			t.Fatalf("delayed Run after Stop expected nil, got %v", err)
+		}
+		if !netMod.IsQuiescent() {
+			t.Fatal("expected IsQuiescent=true after Stop before Run")
+		}
+	})
 }

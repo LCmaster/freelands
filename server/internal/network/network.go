@@ -28,13 +28,27 @@ const (
 	defaultMaxConnections    = 512
 )
 
-var ErrShutdownIncomplete = errors.New("network: shutdown incomplete")
+var (
+	ErrShutdownIncomplete = errors.New("network: shutdown incomplete")
+	ErrShutdownTimeout    = errors.New("network: shutdown timed out")
+)
+
+type ShutdownStatus struct {
+	ShuttingDown       bool
+	Quiescent          bool
+	HTTPQuiesced       bool
+	WSQuiesced         bool
+	Unsubscribed       bool
+	ActiveWSConns      int
+	ActiveHTTPRequests int
+}
 
 type Options struct {
 	Name              string
 	Version           string
 	Host              string
 	Port              int
+	Listener          net.Listener
 	AllowedOrigins    []string
 	APIEndpoint       string
 	WebsocketEndpoint string
@@ -49,20 +63,32 @@ type Options struct {
 }
 
 type Network struct {
-	host       string
-	port       int
-	logger     *logger.Logger
-	health     *healthHandler
-	info       *infoHandler
-	hub        *hub
-	ws         *wsHandler
-	httpServer *http.Server
+	host           string
+	port           int
+	logger         *logger.Logger
+	health         *healthHandler
+	info           *infoHandler
+	hub            *hub
+	ws             *wsHandler
+	httpServer     *http.Server
+	customListener net.Listener
+	readyCh        chan struct{}
+	readyOnce      sync.Once
 
 	mu           sync.Mutex
 	listener     net.Listener
 	unsubs       []func()
+	started      bool
+	stopped      bool
 	httpQuiesced atomic.Bool
 	unsubbed     atomic.Bool
+
+	httpMu          sync.RWMutex
+	httpClosed      bool
+	activeHTTP      int
+	httpWG          sync.WaitGroup
+	httpQuiescedCh  chan struct{}
+	httpQuiesceOnce sync.Once
 }
 
 func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
@@ -127,22 +153,26 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 	mux.Handle("POST "+apiPrefix+"/auth/logout", loggingMiddleware(log, http.HandlerFunc(authH.handleLogout)))
 	mux.Handle("GET "+wsEndpoint, wsH)
 
-	return &Network{
-		host:   opts.Host,
-		port:   opts.Port,
-		logger: log,
-		health: health,
-		info:   info,
-		hub:    clientHub,
-		ws:     wsH,
-		unsubs: adapter.subscribe(),
-		httpServer: &http.Server{
-			Addr:              fmt.Sprintf("%s:%d", opts.Host, opts.Port),
-			Handler:           corsMiddleware(opts.AllowedOrigins, mux),
-			ReadHeaderTimeout: readHeaderTimeout,
-			IdleTimeout:       idleTimeout,
-		},
+	n := &Network{
+		host:           opts.Host,
+		port:           opts.Port,
+		logger:         log,
+		health:         health,
+		info:           info,
+		hub:            clientHub,
+		ws:             wsH,
+		customListener: opts.Listener,
+		readyCh:        make(chan struct{}),
+		httpQuiescedCh: make(chan struct{}),
+		unsubs:         adapter.subscribe(),
 	}
+	n.httpServer = &http.Server{
+		Addr:              fmt.Sprintf("%s:%d", opts.Host, opts.Port),
+		Handler:           n.trackHTTP(corsMiddleware(opts.AllowedOrigins, mux)),
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+	return n
 }
 
 func normalizePath(raw, fallback string) string {
@@ -162,6 +192,11 @@ func normalizePath(raw, fallback string) string {
 	return p
 }
 
+// Ready returns a channel closed once Start has bound the listener and Network is ready.
+func (n *Network) Ready() <-chan struct{} {
+	return n.readyCh
+}
+
 func (n *Network) SetAuthTimeout(d time.Duration) {
 	n.ws.SetAuthTimeout(d)
 }
@@ -173,25 +208,36 @@ func (n *Network) Start(ctx context.Context) error {
 		logger.Int("port", n.port),
 	)
 
-	listener, err := net.Listen("tcp", n.httpServer.Addr)
-	if err != nil {
-		return err
+	listener := n.customListener
+	if listener == nil {
+		var err error
+		listener, err = net.Listen("tcp", n.httpServer.Addr)
+		if err != nil {
+			return err
+		}
 	}
 
 	n.mu.Lock()
 	n.listener = listener
+	n.started = true
 	n.mu.Unlock()
 
+	n.readyOnce.Do(func() { close(n.readyCh) })
 	n.health.SetStartTime(time.Now())
 	return nil
 }
 
 func (n *Network) Run(ctx context.Context) error {
 	n.mu.Lock()
+	started := n.started
+	stopped := n.stopped
 	listener := n.listener
 	n.mu.Unlock()
-	if listener == nil {
+	if !started {
 		return errors.New("network: server not started")
+	}
+	if stopped || listener == nil {
+		return nil
 	}
 
 	n.logger.Info("HTTP server listening", logger.String("addr", listener.Addr().String()))
@@ -202,25 +248,26 @@ func (n *Network) Run(ctx context.Context) error {
 	return nil
 }
 
-// Stop rejects new WebSocket connections, shuts down the HTTP server, waits for
-// active WebSocket handlers (and deferred SessionDisconnected publications) to finish,
-// unsubscribes from the bus, and closes the listener.
+// Stop rejects new HTTP and WebSocket connections, shuts down the HTTP server, waits for
+// active HTTP requests and WebSocket handlers (including deferred SessionDisconnected
+// publications) to finish, unsubscribes from the bus, and closes the listener.
 //
 // Returning nil guarantees Network is fully quiescent: no new handlers can be admitted,
-// all tracked handlers have exited, and no further SessionConnected/SessionDisconnected
-// events can be published. Returning ErrShutdownIncomplete means ctx expired before full
-// quiescence; callers must treat graceful disconnect delivery as unguaranteed.
+// all tracked HTTP and WS handlers have exited, and no further SessionConnected/SessionDisconnected
+// events can be published. Returning ErrShutdownIncomplete (wrapping ErrShutdownTimeout when
+// triggered by ctx expiration) means handlers may still be unwinding or listener cleanup failed.
 func (n *Network) Stop(ctx context.Context) error {
+	n.beginHTTPShutdown()
 	n.ws.beginShutdown()
 	httpErr := n.httpServer.Shutdown(ctx)
-	if httpErr == nil {
-		n.httpQuiesced.Store(true)
-	} else {
+	if httpErr != nil {
 		_ = n.httpServer.Close()
 	}
 	wsErr := n.ws.waitQuiescent(ctx)
+	httpDrainErr := n.waitHTTPQuiescent(ctx)
 
 	n.mu.Lock()
+	n.stopped = true
 	unsubs := n.unsubs
 	n.unsubs = nil
 	listener := n.listener
@@ -231,21 +278,132 @@ func (n *Network) Stop(ctx context.Context) error {
 		unsub()
 	}
 	n.unsubbed.Store(true)
+	var closeErr error
 	if listener != nil {
-		_ = listener.Close()
+		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			closeErr = err
+		}
+	}
+	if httpErr == nil && httpDrainErr == nil && closeErr == nil {
+		n.httpQuiesced.Store(true)
 	}
 
-	if httpErr != nil || wsErr != nil {
-		return fmt.Errorf("%w: %w", ErrShutdownIncomplete, errors.Join(wsErr, httpErr))
+	if httpErr != nil || wsErr != nil || httpDrainErr != nil || closeErr != nil {
+		joined := errors.Join(wsErr, httpErr, httpDrainErr, closeErr)
+		timedOut := errors.Is(httpErr, context.DeadlineExceeded) ||
+			errors.Is(wsErr, context.DeadlineExceeded) ||
+			errors.Is(httpDrainErr, context.DeadlineExceeded) ||
+			errors.Is(httpErr, context.Canceled) ||
+			errors.Is(wsErr, context.Canceled) ||
+			errors.Is(httpDrainErr, context.Canceled)
+		if timedOut {
+			return fmt.Errorf("%w: %w: %w", ErrShutdownIncomplete, ErrShutdownTimeout, joined)
+		}
+		return fmt.Errorf("%w: %w", ErrShutdownIncomplete, joined)
 	}
 	return nil
 }
 
-// IsQuiescent reports whether Network has rejected new WS admissions,
-// shut down its HTTP server cleanly, drained all tracked WS handlers, and
-// detached its bus subscriptions.
+// ShutdownStatus returns a point-in-time snapshot of Network shutdown and quiescence state.
+func (n *Network) ShutdownStatus() ShutdownStatus {
+	n.httpMu.RLock()
+	httpClosed := n.httpClosed
+	activeHTTP := n.activeHTTP
+	n.httpMu.RUnlock()
+
+	wsActive := n.ws.activeCount()
+	nonWSHTTP := activeHTTP - wsActive
+	if nonWSHTTP < 0 {
+		nonWSHTTP = 0
+	}
+	httpQuiesced := n.httpQuiesced.Load() && n.isHTTPDrained()
+	wsQuiesced := n.ws.isQuiescent()
+	unsubbed := n.unsubbed.Load()
+
+	return ShutdownStatus{
+		ShuttingDown:       httpClosed,
+		Quiescent:          wsQuiesced && httpQuiesced && unsubbed,
+		HTTPQuiesced:       httpQuiesced,
+		WSQuiesced:         wsQuiesced,
+		Unsubscribed:       unsubbed,
+		ActiveWSConns:      wsActive,
+		ActiveHTTPRequests: nonWSHTTP,
+	}
+}
+
+// IsQuiescent reports whether Network has rejected new HTTP/WS admissions,
+// shut down its HTTP server cleanly, drained all tracked HTTP and WS handlers,
+// and detached its bus subscriptions.
 func (n *Network) IsQuiescent() bool {
-	return n.ws.isQuiescent() && n.httpQuiesced.Load() && n.unsubbed.Load()
+	return n.ShutdownStatus().Quiescent
+}
+
+func (n *Network) trackHTTP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.httpMu.Lock()
+		if n.httpClosed {
+			n.httpMu.Unlock()
+			http.Error(w, "server shutting down", http.StatusServiceUnavailable)
+			return
+		}
+		n.activeHTTP++
+		n.httpWG.Add(1)
+		n.httpMu.Unlock()
+
+		defer func() {
+			n.httpMu.Lock()
+			if n.activeHTTP > 0 {
+				n.activeHTTP--
+			}
+			n.httpMu.Unlock()
+			n.httpWG.Done()
+		}()
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (n *Network) beginHTTPShutdown() {
+	n.httpMu.Lock()
+	n.httpClosed = true
+	n.httpMu.Unlock()
+
+	n.httpQuiesceOnce.Do(func() {
+		go func() {
+			n.httpWG.Wait()
+			close(n.httpQuiescedCh)
+		}()
+	})
+}
+
+func (n *Network) waitHTTPQuiescent(ctx context.Context) error {
+	select {
+	case <-n.httpQuiescedCh:
+		return nil
+	default:
+	}
+
+	select {
+	case <-n.httpQuiescedCh:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (n *Network) isHTTPDrained() bool {
+	n.httpMu.RLock()
+	closed := n.httpClosed
+	n.httpMu.RUnlock()
+	if !closed {
+		return false
+	}
+	select {
+	case <-n.httpQuiescedCh:
+		return true
+	default:
+		return false
+	}
 }
 
 func (n *Network) Addr() string {

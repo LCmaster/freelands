@@ -51,6 +51,18 @@ func newTestHTTPClient() *http.Client {
 	}
 }
 
+func waitNetworkReady(t *testing.T, netMod *network.Network, cancel context.CancelFunc) {
+	t.Helper()
+	select {
+	case <-netMod.Ready():
+	case <-time.After(2 * time.Second):
+		if cancel != nil {
+			cancel()
+		}
+		t.Fatal("timed out waiting for network listener")
+	}
+}
+
 func TestNewValidationErrors(t *testing.T) {
 	bus, netMod, gameMod := newTestModules(t, 0, "../../../data")
 
@@ -81,14 +93,7 @@ func TestRunLifecycleAndDuplicateRun(t *testing.T) {
 		runDone <- a.Run(ctx)
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for netMod.Addr() == "" {
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("timed out waiting for network listener")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitNetworkReady(t, netMod, cancel)
 
 	resp, err := newTestHTTPClient().Get("http://" + netMod.Addr() + "/api/health")
 	if err != nil {
@@ -187,13 +192,7 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 		}
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for netMod.Addr() == "" {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for network listener")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitNetworkReady(t, netMod, cancel)
 
 	baseURL := "http://" + netMod.Addr()
 	creds, _ := json.Marshal(network.AuthCredentialsRequest{
@@ -471,14 +470,7 @@ func TestAppShutdownOrderingQuiescenceAndBusLifecycle(t *testing.T) {
 		runDone <- a.Run(ctx)
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for netMod.Addr() == "" {
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("timed out waiting for network listener")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitNetworkReady(t, netMod, cancel)
 
 	_ = dialAndEnterStage(t, "http://"+netMod.Addr(), netMod.Addr(), "Aldric")
 
@@ -546,20 +538,20 @@ func TestAppEmergencyShutdownWhenNetworkTimesOut(t *testing.T) {
 		discWG.Done()
 	})
 
+	var postCloseEventsCount atomic.Int32
+	events.On(bus, func(evt gameevents.MoveResolved) {
+		if evt.CorrelationID == "after-emergency-close" {
+			postCloseEventsCount.Add(1)
+		}
+	})
+
 	ctx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- a.Run(ctx)
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for netMod.Addr() == "" {
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("timed out waiting for network listener")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitNetworkReady(t, netMod, cancel)
 
 	_ = dialAndEnterStage(t, "http://"+netMod.Addr(), netMod.Addr(), "Aldric")
 
@@ -574,17 +566,23 @@ func TestAppEmergencyShutdownWhenNetworkTimesOut(t *testing.T) {
 	}
 	elapsed := time.Since(start)
 
-	if !errors.Is(runErr, app.ErrIncompleteNetworkShutdown) {
-		t.Fatalf("expected ErrIncompleteNetworkShutdown on network quiescence timeout, got %v", runErr)
+	if !errors.Is(runErr, app.ErrIncompleteNetworkShutdown) || !errors.Is(runErr, app.ErrNetworkShutdownTimeout) {
+		t.Fatalf("expected ErrIncompleteNetworkShutdown + ErrNetworkShutdownTimeout on network quiescence timeout, got %v", runErr)
 	}
 	if errors.Is(runErr, app.ErrIncompleteGameShutdown) {
 		t.Fatalf("expected Game EmergencyStop to complete cleanly within its reserved half-budget, got %v", runErr)
 	}
-	if netMod.IsQuiescent() {
-		t.Fatal("expected Network NOT to falsely report quiescence while disconnect handler is blocked")
+	status := netMod.ShutdownStatus()
+	if netMod.IsQuiescent() || status.Quiescent || status.WSQuiesced || status.ActiveWSConns != 1 {
+		t.Fatalf("expected Network unwinding with 1 active WS conn, got %+v", status)
 	}
 	if elapsed > 500*time.Millisecond {
 		t.Fatalf("expected bounded shutdown near %s, took %s", shutdownBudget, elapsed)
+	}
+
+	bus.Publish(gameevents.MoveResolved{SessionID: netevents.NewSessionID(), CorrelationID: "after-emergency-close", Success: true})
+	if got := postCloseEventsCount.Load(); got != 0 {
+		t.Fatalf("expected shared bus closed after App.Run emergency exit, got %d", got)
 	}
 
 	<-discEntered
@@ -665,13 +663,7 @@ func TestAppGameFatalOverflowCoordinatesNetworkBeforeGameShutdown(t *testing.T) 
 		runDone <- a.Run(ctx)
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for netMod.Addr() == "" {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for network listener")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitNetworkReady(t, netMod, cancel)
 
 	_ = dialAndEnterStage(t, "http://"+netMod.Addr(), netMod.Addr(), "Aldric")
 	<-aldricConnected
@@ -778,14 +770,7 @@ func TestAppConcurrentSignalAndGameFatalPreservesFatalError(t *testing.T) {
 		runDone <- a.Run(ctx)
 	}()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for netMod.Addr() == "" {
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("timed out waiting for network listener")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitNetworkReady(t, netMod, cancel)
 
 	_ = dialAndEnterStage(t, "http://"+netMod.Addr(), netMod.Addr(), "Aldric")
 
@@ -822,5 +807,176 @@ func TestAppConcurrentSignalAndGameFatalPreservesFatalError(t *testing.T) {
 	}
 	if !netMod.IsQuiescent() {
 		t.Fatal("expected Network quiescent")
+	}
+}
+
+type stubFailListener struct {
+	net.Listener
+	acceptTrigger chan error
+	closeErr      error
+	closeOnce     sync.Once
+}
+
+func (l *stubFailListener) Accept() (net.Conn, error) {
+	type res struct {
+		c   net.Conn
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		c, err := l.Listener.Accept()
+		ch <- res{c: c, err: err}
+	}()
+	select {
+	case r := <-ch:
+		return r.c, r.err
+	case err := <-l.acceptTrigger:
+		return nil, err
+	}
+}
+
+func (l *stubFailListener) Close() error {
+	l.closeOnce.Do(func() {
+		_ = l.Listener.Close()
+	})
+	return l.closeErr
+}
+
+func TestAppNetworkShutdownNonTimeoutFailureAndFatalAccept(t *testing.T) {
+	t.Run("non-timeout Network.Stop failure enters emergency stop without ErrNetworkShutdownTimeout", func(t *testing.T) {
+		rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen failed: %v", err)
+		}
+		errCloseFail := errors.New("listener close failure")
+		fl := &stubFailListener{Listener: rawLn, closeErr: errCloseFail}
+
+		bus := events.NewBus()
+		var postCloseCount atomic.Int32
+		events.On(bus, func(_ gameevents.MoveResolved) {
+			postCloseCount.Add(1)
+		})
+
+		authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+		netMod := network.New(network.Options{
+			Host:           "127.0.0.1",
+			Port:           0,
+			Listener:       fl,
+			AllowedOrigins: []string{"*"},
+			Logger:         logger.Nop(),
+		}, bus, authSvc)
+		gameMod := game.New(game.Options{
+			TickRateHz:   20,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		a, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, bus, netMod, gameMod)
+		if err != nil {
+			t.Fatalf("app.New failed: %v", err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- a.Run(ctx)
+		}()
+		waitNetworkReady(t, netMod, cancel)
+		cancel()
+
+		runErr := <-runDone
+		if !errors.Is(runErr, app.ErrIncompleteNetworkShutdown) || !errors.Is(runErr, errCloseFail) {
+			t.Fatalf("expected ErrIncompleteNetworkShutdown wrapping errCloseFail, got %v", runErr)
+		}
+		if errors.Is(runErr, app.ErrNetworkShutdownTimeout) {
+			t.Fatalf("non-timeout failure must not wrap ErrNetworkShutdownTimeout, got %v", runErr)
+		}
+		bus.Publish(gameevents.MoveResolved{SessionID: netevents.NewSessionID(), CorrelationID: "after", Success: true})
+		if postCloseCount.Load() != 0 {
+			t.Fatalf("expected bus closed strictly last, got %d deliveries", postCloseCount.Load())
+		}
+	})
+
+	t.Run("Network.Run fatal error coordinates clean shutdown and closes bus last", func(t *testing.T) {
+		rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen failed: %v", err)
+		}
+		errAcceptFatal := errors.New("fatal accept error")
+		fl := &stubFailListener{Listener: rawLn, acceptTrigger: make(chan error, 1)}
+
+		bus := events.NewBus()
+		var postCloseCount atomic.Int32
+		events.On(bus, func(_ gameevents.MoveResolved) {
+			postCloseCount.Add(1)
+		})
+
+		authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+		netMod := network.New(network.Options{
+			Host:           "127.0.0.1",
+			Port:           0,
+			Listener:       fl,
+			AllowedOrigins: []string{"*"},
+			Logger:         logger.Nop(),
+		}, bus, authSvc)
+		gameMod := game.New(game.Options{
+			TickRateHz:   20,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		a, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, bus, netMod, gameMod)
+		if err != nil {
+			t.Fatalf("app.New failed: %v", err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- a.Run(ctx)
+		}()
+		waitNetworkReady(t, netMod, cancel)
+
+		fl.acceptTrigger <- errAcceptFatal
+
+		var runErr error
+		select {
+		case runErr = <-runDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for App.Run after fatal Accept error")
+		}
+		if !errors.Is(runErr, errAcceptFatal) {
+			t.Fatalf("expected fatal accept error preserved, got %v", runErr)
+		}
+		if errors.Is(runErr, app.ErrIncompleteNetworkShutdown) || errors.Is(runErr, app.ErrIncompleteGameShutdown) {
+			t.Fatalf("unexpected incomplete shutdown error on clean teardown, got %v", runErr)
+		}
+		if !netMod.IsQuiescent() {
+			t.Fatal("expected Network quiescent")
+		}
+		bus.Publish(gameevents.MoveResolved{SessionID: netevents.NewSessionID(), CorrelationID: "after", Success: true})
+		if postCloseCount.Load() != 0 {
+			t.Fatalf("expected bus closed after fatal network teardown")
+		}
+	})
+}
+
+func TestAppImmediateCancelStartupShutdownRace(t *testing.T) {
+	for range 10 {
+		bus, netMod, gameMod := newTestModules(t, 0, "../../../data")
+		a, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, bus, netMod, gameMod)
+		if err != nil {
+			t.Fatalf("app.New failed: %v", err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		if err := a.Run(ctx); err != nil {
+			t.Fatalf("expected immediate cancelled Run to shut down cleanly with nil, got %v", err)
+		}
+		if !netMod.IsQuiescent() {
+			t.Fatal("expected Network quiescent after immediate cancel")
+		}
 	}
 }
