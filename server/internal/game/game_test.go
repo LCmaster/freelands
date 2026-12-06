@@ -642,7 +642,7 @@ func TestGameLifecycleOverflowAndClosedRejection(t *testing.T) {
 		rec := newBusRecorder(bus)
 
 		g := New(Options{
-			TickRateHz:          20,
+			TickRateHz:          1, // keep ticker from racing initial overflow setup
 			DataDir:             "../../../data",
 			DefaultStage:        "town_square",
 			InboxBufferSize:     4,
@@ -654,9 +654,10 @@ func TestGameLifecycleOverflowAndClosedRejection(t *testing.T) {
 			t.Fatalf("Start failed: %v", err)
 		}
 
+		connectRan := false
 		sConn1 := netevents.NewSessionID()
 		sConn2 := netevents.NewSessionID()
-		if res := g.enqueueLifecycle(inboxKindConnect, "session.connected", sConn1, func() {}); res != enqueueOK {
+		if res := g.enqueueLifecycle(inboxKindConnect, "session.connected", sConn1, func() { connectRan = true }); res != enqueueOK {
 			t.Fatalf("expected 1st connect enqueueOK, got %v", res)
 		}
 		if res := g.enqueueLifecycle(inboxKindConnect, "session.connected", sConn2, func() {}); res != enqueueFullLifecycle {
@@ -675,8 +676,9 @@ func TestGameLifecycleOverflowAndClosedRejection(t *testing.T) {
 		}()
 		<-g.runningCh
 
-		// Occupy remaining lifecycle capacity (1 connect + 1 disconnect = 2), then overflow with distinct disconnect -> fail-closed.
-		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {}); res != enqueueOK {
+		// Occupy remaining lifecycle capacity (1 connect + 1 disconnect = 2), then overflow with distinct disconnect -> faulted state (not self-closing inbox).
+		firstDiscDone := make(chan struct{})
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() { close(firstDiscDone) }); res != enqueueOK {
 			t.Fatalf("expected 1st distinct disconnect enqueueOK, got %v", res)
 		}
 		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {}); res != enqueueFullLifecycle {
@@ -684,12 +686,62 @@ func TestGameLifecycleOverflowAndClosedRejection(t *testing.T) {
 		}
 
 		select {
+		case <-g.Fatal():
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for g.Fatal() on disconnect overflow")
+		}
+		if !g.IsFaulted() || !errors.Is(g.FatalErr(), ErrLifecycleOverflow) {
+			t.Fatalf("expected faulted state with ErrLifecycleOverflow, isFaulted=%v err=%v", g.IsFaulted(), g.FatalErr())
+		}
+
+		// Game.Run must NOT finalize/exit before coordinator stops it, and must still drain disconnects.
+		select {
+		case <-firstDiscDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for faulted Run loop to drain queued disconnect")
+		}
+		select {
+		case err := <-runDone:
+			t.Fatalf("Game.Run exited prematurely without coordinator Stop: %v", err)
+		default:
+		}
+		if connectRan {
+			t.Fatal("expected pending connect to be skipped while faulted")
+		}
+
+		// While faulted: gameplay & new connects get enqueueFaulted + RejectionServerBusy, disconnects still accepted & drained.
+		lateSID := netevents.NewSessionID()
+		if res := g.enqueueGameplay("player.move", lateSID, "corr-faulted", func() {}); res != enqueueFaulted {
+			t.Fatalf("expected gameplay enqueueFaulted while faulted, got %v", res)
+		}
+		if res := g.enqueueLifecycle(inboxKindConnect, "session.connected", lateSID, func() {}); res != enqueueFaulted {
+			t.Fatalf("expected connect enqueueFaulted while faulted, got %v", res)
+		}
+		if rejects := drainMap(&rec.mu, rec.rejections, lateSID); len(rejects) != 2 || rejects[0].Code != gameevents.RejectionServerBusy || rejects[1].Code != gameevents.RejectionServerBusy {
+			t.Fatalf("expected 2 RejectionServerBusy rejections while faulted, got %+v", rejects)
+		}
+
+		lateDiscDone := make(chan struct{})
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() { close(lateDiscDone) }); res != enqueueOK {
+			t.Fatalf("expected late disconnect accepted while faulted, got %v", res)
+		}
+		select {
+		case <-lateDiscDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for late disconnect to drain while faulted")
+		}
+
+		// Coordinator triggers Stop -> Run exits returning ErrLifecycleOverflow.
+		if err := g.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop failed: %v", err)
+		}
+		select {
 		case err := <-runDone:
 			if !errors.Is(err, ErrLifecycleOverflow) {
-				t.Fatalf("expected Game.Run to exit with ErrLifecycleOverflow, got %v", err)
+				t.Fatalf("expected Game.Run to return ErrLifecycleOverflow, got %v", err)
 			}
 		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for fail-closed Game.Run exit")
+			t.Fatal("timed out waiting for Game.Run exit after Stop")
 		}
 	})
 
@@ -811,4 +863,55 @@ func TestGameEmergencyStopAndRepeatedStopIdempotency(t *testing.T) {
 			t.Fatalf("repeated Stop after completion failed: %v", err)
 		}
 	})
+}
+
+func TestGameStopTimeoutReturnsDeadlineExceeded(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	g := New(Options{
+		TickRateHz:   1,
+		DataDir:      "../../../data",
+		DefaultStage: "town_square",
+		Logger:       logger.Nop(),
+	}, bus)
+	if err := g.Start(context.Background()); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- g.Run(context.Background())
+	}()
+	<-g.runningCh
+
+	// Enqueue a disconnect callback that blocks until released, forcing Stop(shortCtx) to time out.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {
+		close(entered)
+		<-release
+	})
+
+	shortCtx, cancelShort := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancelShort()
+
+	stopErr := g.Stop(shortCtx)
+	if !errors.Is(stopErr, context.DeadlineExceeded) {
+		t.Fatalf("expected context.DeadlineExceeded when Stop times out on drain, got %v", stopErr)
+	}
+
+	<-entered
+	unblock()
+
+	if err := g.Stop(context.Background()); err != nil {
+		t.Fatalf("second Stop after release failed: %v", err)
+	}
+	if err := <-runDone; err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
 }

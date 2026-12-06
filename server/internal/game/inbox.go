@@ -27,6 +27,7 @@ type enqueueResult uint8
 const (
 	enqueueOK enqueueResult = iota
 	enqueueClosed
+	enqueueFaulted
 	enqueueFullSession
 	enqueueFullGlobal
 	enqueueFullLifecycle
@@ -42,6 +43,7 @@ type inboxItem struct {
 
 type inboxStats struct {
 	rejectedClosed              uint64
+	rejectedFaulted             uint64
 	rejectedGameplaySession     uint64
 	rejectedGameplayGlobal      uint64
 	rejectedConnectLifecycle    uint64
@@ -75,6 +77,7 @@ type enqueueOutcome struct {
 type gameInbox struct {
 	mu                 sync.Mutex
 	closed             bool
+	faulted            bool
 	maxGameplay        int
 	maxPerSession      int
 	maxLifecycle       int
@@ -129,6 +132,12 @@ func newGameInbox(maxGameplay, maxPerSession, maxLifecycle int) *gameInbox {
 	}
 }
 
+func (q *gameInbox) enterFaulted() {
+	q.mu.Lock()
+	q.faulted = true
+	q.mu.Unlock()
+}
+
 func (q *gameInbox) enqueue(item inboxItem) enqueueOutcome {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -140,6 +149,10 @@ func (q *gameInbox) enqueue(item inboxItem) enqueueOutcome {
 
 	switch item.kind {
 	case inboxKindGameplay:
+		if q.faulted {
+			q.stats.rejectedFaulted++
+			return q.recordDropLocked(enqueueFaulted, item.sessionID)
+		}
 		if q.maxPerSession > 0 && q.bySession[item.sessionID] >= q.maxPerSession {
 			q.stats.rejectedGameplaySession++
 			return q.recordDropLocked(enqueueFullSession, item.sessionID)
@@ -156,6 +169,10 @@ func (q *gameInbox) enqueue(item inboxItem) enqueueOutcome {
 		q.items = append(q.items, item)
 
 	case inboxKindConnect:
+		if q.faulted {
+			q.stats.rejectedFaulted++
+			return q.recordDropLocked(enqueueFaulted, item.sessionID)
+		}
 		if _, dup := q.pendingConnects[item.sessionID]; dup {
 			return q.okOutcomeLocked(item.sessionID, false, false)
 		}

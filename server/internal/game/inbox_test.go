@@ -265,14 +265,17 @@ func TestInboxConcurrentEnqueueCloseAndDrainRace(t *testing.T) {
 			go func(worker int) {
 				defer wg.Done()
 				<-startGate
-				sid := uuid.New()
+				gameplaySID := uuid.New()
 				for i := range perWorker {
 					id := worker*perWorker + i
+					sid := gameplaySID
 					kind := inboxKindGameplay
 					if i%7 == 0 {
 						kind = inboxKindDisconnect
+						sid = uuid.New()
 					} else if i%11 == 0 {
 						kind = inboxKindConnect
+						sid = uuid.New()
 					}
 					out := q.enqueue(inboxItem{
 						kind:      kind,
@@ -310,5 +313,44 @@ func TestInboxConcurrentEnqueueCloseAndDrainRace(t *testing.T) {
 		if stats := q.snapshotStats(); stats.rejectedClosed == 0 {
 			t.Fatalf("expected rejectedClosed stat incremented, got %+v", stats)
 		}
+	}
+}
+
+func TestInboxFaultedStateRejectsGameplayAndConnectsAcceptsDisconnects(t *testing.T) {
+	q := newGameInbox(4, 2, 4)
+	s1 := uuid.New()
+	s2 := uuid.New()
+
+	if out := q.enqueue(inboxItem{kind: inboxKindGameplay, sessionID: s1}); out.result != enqueueOK {
+		t.Fatalf("expected pre-fault gameplay OK, got %+v", out)
+	}
+
+	q.enterFaulted()
+
+	if out := q.enqueue(inboxItem{kind: inboxKindGameplay, sessionID: s1}); out.result != enqueueFaulted {
+		t.Fatalf("expected gameplay rejected with enqueueFaulted, got %+v", out)
+	}
+	if out := q.enqueue(inboxItem{kind: inboxKindConnect, sessionID: s2}); out.result != enqueueFaulted {
+		t.Fatalf("expected connect rejected with enqueueFaulted, got %+v", out)
+	}
+	if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: s1}); out.result != enqueueOK {
+		t.Fatalf("expected disconnect still accepted while faulted, got %+v", out)
+	}
+	// Duplicate disconnect remains safe while faulted.
+	if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: s1}); out.result != enqueueOK || !out.deduplicated {
+		t.Fatalf("expected duplicate disconnect deduplicated while faulted, got %+v", out)
+	}
+
+	stats := q.snapshotStats()
+	if stats.rejectedFaulted != 2 || stats.deduplicatedDisconnects != 1 {
+		t.Fatalf("unexpected faulted stats: %+v", stats)
+	}
+
+	pending := q.closeAndDrain()
+	if len(pending) != 2 {
+		t.Fatalf("expected pre-fault gameplay + faulted disconnect in pending, got %d", len(pending))
+	}
+	if out := q.enqueue(inboxItem{kind: inboxKindDisconnect, sessionID: s2}); out.result != enqueueClosed {
+		t.Fatalf("expected enqueueClosed after closeAndDrain, got %+v", out)
 	}
 }

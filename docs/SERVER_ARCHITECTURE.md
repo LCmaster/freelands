@@ -88,40 +88,41 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
    +--> 2. go game.Run(gameCtx)          (20 Hz ticker loop)
    |
    +--> 3. network.Start(ctx)            (net.Listen TCP + record uptime)
-   |       [on failure: game.Stop(rollbackCtx) -> cancelGame -> <-gameDone -> bus.Close()]
+   |       [on failure: network.Stop(rollbackCtx) -> game.Stop(rollbackCtx) -> cancelGame -> wait gameDone -> bus.Close()]
    |
    +--> 4. go network.Run(netCtx)        (httpServer.Serve)
    |
-   |    ... running until <-ctx.Done() or <-fatalErr ...
+   |    ... running until <-ctx.Done(), <-fatalErr, or <-game.Fatal() ...
    |
    +--> 5. network.Stop(netStopCtx)         (netBudget = ShutdownTimeout/2)
    |       - wsHandler.beginShutdown(): reject new WS (503), cancelStop(), hub.CloseAll(), quiesceOnce -> wg.Wait()
-   |       - httpServer.Shutdown(netStopCtx) (if err != nil -> httpServer.Close())
+   |       - httpServer.Shutdown(netStopCtx) -> sets httpQuiesced=true on nil (else httpServer.Close())
    |       - wsHandler.waitQuiescent(netStopCtx) (waits for every WS defer to publish SessionDisconnected)
-   |       - unsub gameAdapter -> close listener
-   |       - IsQuiescent() == true only if all handlers exited and stopped publishing
+   |       - detach & call unsubs (sets unsubbed=true) -> close listener
+   |       - IsQuiescent() == true only when ws.isQuiescent() && httpQuiesced && unsubbed
    |
    +--> 6. Game shutdown (gameBudget = max(remaining, ShutdownTimeout - netBudget))
    |       [IF Network reached quiescence (netQuiescent == true)]:
-   |         - game.Stop(gameStopCtx) -> close stopCh -> finalizeShutdown(emergency=false):
+   |         - game.Stop(gameStopCtx) -> close stopCh -> finishShutdownOnce():
    |           a) g.unsubscribe()           (detaches from events.Bus)
    |           b) g.inbox.closeAndDrain()   (atomic lock handoff)
    |           c) execute inboxKindDisconnect items ONLY (skips gameplay + unprocessed connects)
    |           d) g.events.Close() -> close(stoppedCh)
    |       [ELSE Network timed out / failed]:
    |         - wrap ErrIncompleteNetworkShutdown; do NOT claim graceful disconnect delivery
-   |         - game.EmergencyStop(gameStopCtx) -> finalizeShutdown(emergency=true):
+   |         - game.EmergencyStop(gameStopCtx) -> finishShutdownOnce():
    |           a) g.unsubscribe() -> g.inbox.closeAndDrain()
    |           b) DISCARD all pending inbox items (log discarded disconnects; skip drain)
    |           c) g.events.Close() -> close(stoppedCh)
    |
-   +--> 7. bus.Close()
+   +--> 7. bus.Close() -> drain extra fatalErr / Game.FatalErr() -> errors.Join(...)
 ```
 
-Note why `App.Run` splits `ShutdownTimeout` and gates normal `game.Stop` on `network.IsQuiescent()`:
-* `http.Server.Shutdown` ignores hijacked WebSocket connections, so [`wsHandler`](../server/internal/network/ws_handler.go) tracks admitted WebSocket handlers with `activeConns` + `wg` and finishes quiescence only after every handler's `defer` has published `SessionDisconnected`.
-* Network receives `netBudget = ShutdownTimeout / 2`. Game receives `max(ShutdownTimeout - elapsed, ShutdownTimeout - netBudget)` so a stalled Network shutdown never starves Game with an already-expired context (maximum total shutdown duration remains bounded by `ShutdownTimeout`).
-* Normal `Game.Stop` only runs if `Network.Stop` returns `nil` and `Network.IsQuiescent()` is `true`; otherwise `App.Run` switches to `Game.EmergencyStop` and returns `ErrIncompleteNetworkShutdown`. All shutdown finalization paths (`finalizeOnce`, `stopOnce`, `quiesceOnce`) are idempotent under repeated or concurrent calls.
+Note why `App.Run` coordinates all triggers through this single shutdown path and gates normal `game.Stop` on `network.IsQuiescent()`:
+* `http.Server.Shutdown` ignores hijacked WebSocket connections, so [`wsHandler`](../server/internal/network/ws_handler.go) tracks admitted WebSocket handlers with `activeConns` + `wg` and finishes quiescence only after every handler's `defer` has published `SessionDisconnected`. `Network.IsQuiescent()` requires WS quiescence, clean `httpServer.Shutdown`, and bus unsubscription completion.
+* **Fatal Game conditions stay coordinator-driven:** `Game.failFatal(err)` does **not** self-close `gameInbox` or prematurely exit `Game.Run`. Instead it sets `Game.faulted`, transitions `gameInbox` to faulted mode, and closes `Game.Fatal()`. While `App` stops `Network`, `Game.Run` halts gameplay simulation and continuously drains incoming disconnects (`drainDisconnectsOnly()`). Only after `Network` stops (or times out) does `App` call `Game.Stop` or `Game.EmergencyStop` to close `gameInbox` and finalize `Game`.
+* Network receives `netBudget = ShutdownTimeout / 2`. Game receives `max(ShutdownTimeout - elapsed, ShutdownTimeout - netBudget)` so a stalled Network shutdown never starves Game with an already-expired context.
+* Normal `Game.Stop` only runs if `Network.Stop` returns `nil` and `Network.IsQuiescent()` is `true`; otherwise `App.Run` enters `Game.EmergencyStop` and returns `ErrIncompleteNetworkShutdown`. Timed-out components return deadline/incomplete errors without misreporting completion (though an externally blocked bus subscriber or slow handler that outlives its context deadline may still be unwinding concurrently while callers receive timeout errors). All shutdown finalization paths (`finalizeOnce`, `stopOnce`, `quiesceOnce`) are idempotent under repeated or concurrent calls.
 
 ---
 
@@ -189,8 +190,8 @@ All asynchronous events destined for `Game` enter a single mutex-protected, doub
    * `gameInbox` enforces an independent bounded lifecycle budget via `Options.LifecycleInboxSize` (default `1024`, reserving `maxConnects = maxLifecycle/2 = 512` for queued connects so pending disconnects are never crowded out by connects). Total live queue entries never exceed `maxGameplay + maxLifecycle`, with slice backing capacity bounded to `<= 2*(maxGameplay + maxLifecycle)`.
    * **Deduplication & coalescing:** Duplicate disconnects for the same `SessionID` within a tick are idempotently deduplicated; an unconsumed same-tick connect+disconnect pair for the same `SessionID` is coalesced via tombstoning with in-place compaction (`compactLocked`) preserving causal order of remaining entries.
    * **`SessionConnected` overflow:** returns `enqueueFullLifecycle`, logs a rate-limited `Warn`, and publishes `ActionRejected{RejectionServerBusy}` outside `inbox.mu`.
-   * **`SessionDisconnected` overflow (fail-closed):** cannot be silently dropped or block Network handlers; returns `enqueueFullLifecycle`, logs an `Error`, records `game.ErrLifecycleOverflow`, and triggers `Game` stop so `Game.Run()` exits with an explicit error.
-   * **Post-closure admission (`enqueueClosed`):** both `enqueueLifecycle` and `enqueueGameplay` observe `enqueueClosed` cleanly, increment `rejectedClosed`, never report the event as accepted, never publish rejection events onto a potentially closing/closed bus, and log at `Warn` (lifecycle) or `Debug` (gameplay).
+   * **`SessionDisconnected` overflow (fail-closed, coordinator-driven):** cannot be silently dropped or block Network handlers; returns `enqueueFullLifecycle`, logs an `Error`, and calls `failFatal(ErrLifecycleOverflow)`. `Game` enters faulted mode (`faulted = true`, rejecting new gameplay & connects with `enqueueFaulted` -> `ActionRejected{RejectionServerBusy}`, halting simulation ticks) and closes `Game.Fatal()` so `App` initiates coordinated `Network -> Game -> Bus` shutdown while `Game.Run` drains disconnects (`drainDisconnectsOnly()`).
+   * **Faulted & post-closure semantics (`enqueueFaulted`, `enqueueClosed`):** Being accepted into `gameInbox` means an event entered the queue before closure, not that gameplay execution is guaranteed if `Game` subsequently faults or stops before the next tick runs (on graceful stop, queued gameplay and unstarted connects are skipped while pending disconnects are drained; on emergency stop, all pending items are discarded). Post-closure admissions return `enqueueClosed`, increment `rejectedClosed`, never publish onto a closing/closed bus, and log at `Warn` (lifecycle) or `Debug` (gameplay).
 4. **Gameplay backpressure:** Overflowing gameplay requests never block WS reader goroutines and never publish while holding `inbox.mu`; `Game.enqueueGameplay` emits `gameevents.ActionRejected` (`RejectionRateLimited` -> `1301`, or `RejectionServerBusy` -> `5001`) and rate-limits `Warn` logs to at most once per `1s` (reporting `dropped_total` and `suppressed`).
 5. **Double-buffered tick batches:** `takeBatch()` atomically swaps `items` and `spare` while resetting all queued counters. Items arriving while `drainTickBatch()` executes stay buffered for the next tick rather than starving the tick loop. `releaseBatch()` calls `clear(batch)` so stale closures are GC-eligible.
 
@@ -342,6 +343,19 @@ Requests can fail or be throttled at four distinct boundaries, each preserving `
        - Discards ALL pending inbox items WITHOUT running disconnect drain (logs counts)
        - g.events.Close() -> close(stoppedCh)
     3. App.Run -> bus.Close() -> returns ErrIncompleteNetworkShutdown
+
+  Case E: Fatal Game Condition (e.g. ErrLifecycleOverflow)
+  -------------------------------------------------------
+  1. Disconnect overflow in Game.enqueueLifecycle -> Game.failFatal(ErrLifecycleOverflow):
+     - records fatalErr under Game.mu, calls inbox.enterFaulted(), sets faulted=true,
+       closes Game.Fatal(), nudges faultedWakeCh (does NOT call requestStop or close inbox!).
+  2. Game.Run wakes on <-Fatal() / <-faultedWakeCh -> halts gameplay ticks & drains
+     disconnects only (drainDisconnectsOnly); new gameplay & connects return enqueueFaulted
+     -> ActionRejected{RejectionServerBusy}.
+  3. App.Run wakes on <-game.Fatal() -> enters the SAME coordinated shutdown sequence:
+     - Network.Stop(netStopCtx) closes WS connections -> handlers publish final disconnects
+     - Verified netQuiescent -> Game.Stop(gameStopCtx) finalizes inbox & drains remaining disconnects
+     - bus.Close() -> App.Run returns joined error preserving ErrLifecycleOverflow.
 ```
 
 ---

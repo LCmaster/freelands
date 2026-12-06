@@ -982,3 +982,84 @@ func TestNetworkStopQuiescenceTimeoutAndRecovery(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+type blockingAuthService struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingAuthService) Register(_ context.Context, _, _ string) (auth.Identity, error) {
+	return auth.Identity{}, auth.ErrInvalidCredentials
+}
+
+func (b *blockingAuthService) Login(_ context.Context, _, _ string) (auth.Session, error) {
+	close(b.entered)
+	<-b.release
+	return auth.Session{}, auth.ErrInvalidCredentials
+}
+
+func (b *blockingAuthService) Logout(_ context.Context, _ string) (auth.Identity, error) {
+	return auth.Identity{}, auth.ErrInvalidToken
+}
+
+func (b *blockingAuthService) ValidateToken(_ context.Context, _ string) (auth.Identity, error) {
+	return auth.Identity{}, auth.ErrInvalidToken
+}
+
+func TestNetworkIsQuiescentFalseWhenHTTPShutdownTimesOut(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	netMod := network.New(network.Options{
+		Host:   "127.0.0.1",
+		Port:   0,
+		Logger: logger.Nop(),
+	}, bus, &blockingAuthService{entered: entered, release: release})
+
+	if err := netMod.Start(context.Background()); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- netMod.Run(context.Background())
+	}()
+
+	reqDone := make(chan struct{})
+	go func() {
+		defer close(reqDone)
+		resp, err := newTestHTTPClient().Post("http://"+netMod.Addr()+"/api/auth/login", "application/json", strings.NewReader(`{"username":"a","password":"b"}`))
+		if err == nil {
+			closeResponse(resp)
+		}
+	}()
+
+	<-entered
+
+	shortCtx, cancelShort := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancelShort()
+	if err := netMod.Stop(shortCtx); !errors.Is(err, network.ErrShutdownIncomplete) {
+		t.Fatalf("expected ErrShutdownIncomplete on HTTP shutdown timeout, got %v", err)
+	}
+	if netMod.IsQuiescent() {
+		t.Fatal("IsQuiescent must be false when HTTP Shutdown timed out")
+	}
+
+	unblock()
+	<-reqDone
+	if err := <-runDone; err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+
+	if err := netMod.Stop(context.Background()); err != nil {
+		t.Fatalf("recovery Stop after HTTP request finished failed: %v", err)
+	}
+	if !netMod.IsQuiescent() {
+		t.Fatal("expected IsQuiescent=true after recovery Stop")
+	}
+}

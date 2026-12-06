@@ -77,9 +77,13 @@ type Game struct {
 	stopCh               chan struct{}
 	runningCh            chan struct{}
 	stoppedCh            chan struct{}
+	fatalCh              chan struct{}
+	faultedWakeCh        chan struct{}
 	stopOnce             sync.Once
 	finalizeOnce         sync.Once
+	fatalOnce            sync.Once
 	emergencyStop        atomic.Bool
+	faulted              atomic.Bool
 }
 
 func New(opts Options, bus *events.Bus) *Game {
@@ -120,10 +124,12 @@ func New(opts Options, bus *events.Bus) *Game {
 		tickSystems: []tickSystem{
 			movementSys,
 		},
-		inbox:     newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
-		stopCh:    make(chan struct{}),
-		runningCh: make(chan struct{}),
-		stoppedCh: make(chan struct{}),
+		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
+		stopCh:        make(chan struct{}),
+		runningCh:     make(chan struct{}),
+		stoppedCh:     make(chan struct{}),
+		fatalCh:       make(chan struct{}),
+		faultedWakeCh: make(chan struct{}, 1),
 	}
 	g.router = &router{
 		bus:      bus,
@@ -253,15 +259,33 @@ func (g *Game) Run(ctx context.Context) error {
 		logger.Int("stages", len(g.stages)),
 	)
 
+	faultedCh := g.fatalCh
+	if g.faulted.Load() {
+		faultedCh = nil
+		g.drainDisconnectsOnly()
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			g.logger.Info("Game simulation stopping")
-			return g.getFatalErr()
+			return g.FatalErr()
 		case <-g.stopCh:
 			g.logger.Info("Game simulation stopping")
-			return g.getFatalErr()
+			return g.FatalErr()
+		case <-faultedCh:
+			faultedCh = nil
+			g.logger.Warn("Game entered faulted state; halting gameplay and draining disconnects until coordinator stops")
+			g.drainDisconnectsOnly()
+		case <-g.faultedWakeCh:
+			if g.faulted.Load() {
+				g.drainDisconnectsOnly()
+			}
 		case <-ticker.C:
+			if g.faulted.Load() {
+				g.drainDisconnectsOnly()
+				continue
+			}
 			start := time.Now()
 			g.step(dt)
 			if elapsed := time.Since(start); elapsed > lagThreshold {
@@ -315,20 +339,49 @@ func (g *Game) stop(ctx context.Context, emergency bool) error {
 	}
 }
 
+// Fatal returns a channel that is closed when Game enters a non-operational
+// faulted state. The coordinator (App) must stop Network before stopping Game
+// so in-flight disconnects are published before inbox closure.
+func (g *Game) Fatal() <-chan struct{} {
+	return g.fatalCh
+}
+
+// FatalErr returns the first fatal runtime error recorded by Game, if any.
+func (g *Game) FatalErr() error {
+	g.mu.Lock()
+	err := g.fatalErr
+	g.mu.Unlock()
+	return err
+}
+
+// IsFaulted reports whether Game has entered a non-operational faulted state.
+func (g *Game) IsFaulted() bool {
+	return g.faulted.Load()
+}
+
+// failFatal transitions Game to faulted mode: gameplay/connect admissions halt
+// and gameplay ticking stops, while inbox stays open for Disconnects until
+// the coordinator calls Stop or EmergencyStop after Network quiesces.
 func (g *Game) failFatal(err error) {
 	g.mu.Lock()
 	if g.fatalErr == nil {
 		g.fatalErr = err
 	}
 	g.mu.Unlock()
-	g.requestStop()
+
+	g.inbox.enterFaulted()
+	g.faulted.Store(true)
+	g.fatalOnce.Do(func() {
+		close(g.fatalCh)
+	})
+	g.nudgeFaultedWake()
 }
 
-func (g *Game) getFatalErr() error {
-	g.mu.Lock()
-	err := g.fatalErr
-	g.mu.Unlock()
-	return err
+func (g *Game) nudgeFaultedWake() {
+	select {
+	case g.faultedWakeCh <- struct{}{}:
+	default:
+	}
 }
 
 func (g *Game) enqueueLifecycle(kind inboxItemKind, name string, sessionID uuid.UUID, fn func()) enqueueResult {
@@ -339,11 +392,31 @@ func (g *Game) enqueueLifecycle(kind inboxItemKind, name string, sessionID uuid.
 		run:       fn,
 	})
 	switch out.result {
+	case enqueueOK:
+		if kind == inboxKindDisconnect && g.faulted.Load() {
+			g.nudgeFaultedWake()
+		}
 	case enqueueClosed:
 		g.logger.Warn("Game inbox closed, rejecting lifecycle event",
 			logger.String("event", name),
 			logger.String("session_id", sessionID.String()),
 		)
+	case enqueueFaulted:
+		if out.shouldWarn {
+			g.logger.Warn("Game faulted, rejecting session connect",
+				logger.String("event", name),
+				logger.String("session_id", sessionID.String()),
+				logger.Uint64("dropped_total", out.droppedTotal),
+				logger.Uint64("suppressed", out.suppressed),
+			)
+		}
+		if g.bus != nil {
+			g.bus.Publish(gameevents.ActionRejected{
+				SessionID: sessionID,
+				Code:      gameevents.RejectionServerBusy,
+				Message:   "Server is shutting down.",
+			})
+		}
 	case enqueueFullLifecycle:
 		switch kind {
 		case inboxKindConnect:
@@ -365,7 +438,7 @@ func (g *Game) enqueueLifecycle(kind inboxItemKind, name string, sessionID uuid.
 				})
 			}
 		case inboxKindDisconnect:
-			g.logger.Error("Game lifecycle inbox full, disconnect rejected; triggering fail-closed shutdown",
+			g.logger.Error("Game lifecycle inbox full, disconnect rejected; entering faulted state",
 				logger.String("event", name),
 				logger.String("session_id", sessionID.String()),
 				logger.Int("lifecycle_queued", out.lifecycleQueued),
@@ -393,6 +466,20 @@ func (g *Game) enqueueGameplay(name string, sessionID uuid.UUID, correlationID s
 			logger.String("session_id", sessionID.String()),
 			logger.String("correlation_id", correlationID),
 		)
+	case enqueueFaulted:
+		g.logger.Debug("Game faulted, rejecting gameplay request",
+			logger.String("event", name),
+			logger.String("session_id", sessionID.String()),
+			logger.String("correlation_id", correlationID),
+		)
+		if g.bus != nil {
+			g.bus.Publish(gameevents.ActionRejected{
+				SessionID:     sessionID,
+				CorrelationID: correlationID,
+				Code:          gameevents.RejectionServerBusy,
+				Message:       "Server is shutting down.",
+			})
+		}
 	case enqueueFullSession:
 		if out.shouldWarn {
 			g.logger.Warn("Game session inbox full, rejecting request",
@@ -520,6 +607,20 @@ func (g *Game) drainTickBatch() {
 	}
 }
 
+func (g *Game) drainDisconnectsOnly() {
+	batch := g.inbox.takeBatch()
+	if batch == nil {
+		return
+	}
+	defer g.inbox.releaseBatch(batch)
+
+	for _, item := range batch {
+		if item.kind == inboxKindDisconnect && item.run != nil {
+			item.run()
+		}
+	}
+}
+
 func (g *Game) step(dt float64) {
 	select {
 	case <-g.stopCh:
@@ -527,7 +628,15 @@ func (g *Game) step(dt float64) {
 	default:
 	}
 
+	if g.faulted.Load() {
+		g.drainDisconnectsOnly()
+		return
+	}
+
 	g.drainTickBatch()
+	if g.faulted.Load() {
+		return
+	}
 	g.tick++
 
 	for _, s := range g.stages {

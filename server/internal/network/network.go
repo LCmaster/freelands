@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
@@ -57,9 +58,11 @@ type Network struct {
 	ws         *wsHandler
 	httpServer *http.Server
 
-	mu       sync.Mutex
-	listener net.Listener
-	unsubs   []func()
+	mu           sync.Mutex
+	listener     net.Listener
+	unsubs       []func()
+	httpQuiesced atomic.Bool
+	unsubbed     atomic.Bool
 }
 
 func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
@@ -210,7 +213,9 @@ func (n *Network) Run(ctx context.Context) error {
 func (n *Network) Stop(ctx context.Context) error {
 	n.ws.beginShutdown()
 	httpErr := n.httpServer.Shutdown(ctx)
-	if httpErr != nil {
+	if httpErr == nil {
+		n.httpQuiesced.Store(true)
+	} else {
 		_ = n.httpServer.Close()
 	}
 	wsErr := n.ws.waitQuiescent(ctx)
@@ -225,6 +230,7 @@ func (n *Network) Stop(ctx context.Context) error {
 	for _, unsub := range unsubs {
 		unsub()
 	}
+	n.unsubbed.Store(true)
 	if listener != nil {
 		_ = listener.Close()
 	}
@@ -235,10 +241,11 @@ func (n *Network) Stop(ctx context.Context) error {
 	return nil
 }
 
-// IsQuiescent reports whether Network has begun shutdown and all tracked
-// WebSocket handlers have exited.
+// IsQuiescent reports whether Network has rejected new WS admissions,
+// shut down its HTTP server cleanly, drained all tracked WS handlers, and
+// detached its bus subscriptions.
 func (n *Network) IsQuiescent() bool {
-	return n.ws.isQuiescent()
+	return n.ws.isQuiescent() && n.httpQuiesced.Load() && n.unsubbed.Load()
 }
 
 func (n *Network) Addr() string {

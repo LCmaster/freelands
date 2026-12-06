@@ -93,14 +93,21 @@ func (a *App) Run(ctx context.Context) error {
 	if err := a.network.Start(ctx); err != nil {
 		rollbackCtx, cancelRollback := context.WithTimeout(context.Background(), a.shutdownTimeout)
 		defer cancelRollback()
+		stopNetErr := a.network.Stop(rollbackCtx)
 		stopGameErr := a.game.Stop(rollbackCtx)
 		cancelGame()
+		var gameWaitErr error
 		select {
 		case <-gameDone:
-		case <-rollbackCtx.Done():
+		default:
+			select {
+			case <-gameDone:
+			case <-rollbackCtx.Done():
+				gameWaitErr = fmt.Errorf("wait game rollback shutdown: %w", rollbackCtx.Err())
+			}
 		}
 		a.bus.Close()
-		return errors.Join(fmt.Errorf("start network: %w", err), stopGameErr)
+		return errors.Join(fmt.Errorf("start network: %w", err), stopNetErr, stopGameErr, gameWaitErr)
 	}
 
 	netCtx, cancelNet := context.WithCancel(context.Background())
@@ -118,11 +125,18 @@ func (a *App) Run(ctx context.Context) error {
 	}()
 
 	var runErr error
+	var gameFatalRecorded bool
 	select {
 	case <-ctx.Done():
 		a.logger.Info("Shutdown signal received")
 	case runErr = <-fatalErr:
 		a.logger.Error("Module terminated with fatal error", logger.Err(runErr))
+	case <-a.game.Fatal():
+		if gf := a.game.FatalErr(); gf != nil {
+			runErr = fmt.Errorf("run game: %w", gf)
+			gameFatalRecorded = true
+			a.logger.Error("Game entered fatal state; starting coordinated shutdown", logger.Err(runErr))
+		}
 	}
 
 	shutdownStart := time.Now()
@@ -199,5 +213,34 @@ func (a *App) Run(ctx context.Context) error {
 
 	a.bus.Close()
 
-	return errors.Join(runErr, netPhaseErr, gamePhaseErr)
+	errs := make([]error, 0, 5)
+	if runErr != nil {
+		errs = append(errs, runErr)
+	}
+drainFatal:
+	for {
+		select {
+		case extraErr := <-fatalErr:
+			if gf := a.game.FatalErr(); gf != nil && errors.Is(extraErr, gf) {
+				if gameFatalRecorded {
+					continue
+				}
+				gameFatalRecorded = true
+			}
+			errs = append(errs, extraErr)
+		default:
+			break drainFatal
+		}
+	}
+	if gf := a.game.FatalErr(); gf != nil && !gameFatalRecorded {
+		errs = append(errs, fmt.Errorf("run game: %w", gf))
+	}
+	if netPhaseErr != nil {
+		errs = append(errs, netPhaseErr)
+	}
+	if gamePhaseErr != nil {
+		errs = append(errs, gamePhaseErr)
+	}
+
+	return errors.Join(errs...)
 }

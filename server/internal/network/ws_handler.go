@@ -252,6 +252,12 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = wsConn.Close(ws.StatusInternalError, "handshake response failed")
 		return
 	}
+	if connCtx.Err() != nil {
+		h.hub.Remove(c.id)
+		_ = wsConn.Close(ws.StatusGoingAway, "server shutting down")
+		return
+	}
+
 	c.send(resp)
 
 	h.bus.Publish(netevents.SessionConnected{

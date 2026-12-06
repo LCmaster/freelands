@@ -23,6 +23,7 @@ import (
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
+	"github.com/google/uuid"
 )
 
 func newTestModules(t *testing.T, port int, dataDir string) (*events.Bus, *network.Network, *game.Game) {
@@ -589,4 +590,237 @@ func TestAppEmergencyShutdownWhenNetworkTimesOut(t *testing.T) {
 	<-discEntered
 	release()
 	discWG.Wait()
+}
+
+func TestAppGameFatalOverflowCoordinatesNetworkBeforeGameShutdown(t *testing.T) {
+	bus := events.NewBus()
+	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	netMod := network.New(network.Options{
+		Host:           "127.0.0.1",
+		Port:           0,
+		AllowedOrigins: []string{"*"},
+		Logger:         logger.Nop(),
+	}, bus, authSvc)
+	// TickRateHz=1 guarantees 3 synchronous disconnect publishes overflow LifecycleInboxSize=2 before tick runs.
+	gameMod := game.New(game.Options{
+		TickRateHz:         1,
+		DataDir:            "../../../data",
+		DefaultStage:       "town_square",
+		LifecycleInboxSize: 2,
+		Logger:             logger.Nop(),
+	}, bus)
+	a, err := app.New(app.Options{ShutdownTimeout: 2 * time.Second, Logger: logger.Nop()}, bus, netMod, gameMod)
+	if err != nil {
+		t.Fatalf("app.New failed: %v", err)
+	}
+
+	var (
+		mu              sync.Mutex
+		aldricSID       netevents.SessionID
+		aldricDiscCount int
+	)
+	aldricConnected := make(chan struct{})
+	aldricDiscEntered := make(chan struct{})
+	releaseAldricDisc := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseDisc := func() { releaseOnce.Do(func() { close(releaseAldricDisc) }) }
+	t.Cleanup(releaseDisc)
+
+	var discCompleted atomic.Bool
+	faultedRejectionCh := make(chan gameevents.ActionRejected, 1)
+
+	events.On(bus, func(evt netevents.SessionConnected) {
+		mu.Lock()
+		aldricSID = evt.SessionID
+		mu.Unlock()
+		close(aldricConnected)
+	})
+	events.On(bus, func(evt netevents.SessionDisconnected) {
+		mu.Lock()
+		isAldric := evt.SessionID == aldricSID
+		if isAldric {
+			aldricDiscCount++
+		}
+		mu.Unlock()
+		if !isAldric {
+			return
+		}
+		close(aldricDiscEntered)
+		<-releaseAldricDisc
+		discCompleted.Store(true)
+	})
+	events.On(bus, func(evt gameevents.ActionRejected) {
+		if evt.CorrelationID == "probe-while-faulted" {
+			select {
+			case faultedRejectionCh <- evt:
+			default:
+			}
+		}
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- a.Run(ctx)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for netMod.Addr() == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for network listener")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	_ = dialAndEnterStage(t, "http://"+netMod.Addr(), netMod.Addr(), "Aldric")
+	<-aldricConnected
+
+	// Trigger lifecycle overflow deterministically via 3 synthetic distinct SessionDisconnected events.
+	for range 3 {
+		bus.Publish(netevents.SessionDisconnected{SessionID: netevents.NewSessionID(), AccountID: uuid.New()})
+	}
+
+	select {
+	case <-gameMod.Fatal():
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Game.Fatal()")
+	}
+	if !gameMod.IsFaulted() || !errors.Is(gameMod.FatalErr(), game.ErrLifecycleOverflow) {
+		t.Fatalf("expected faulted Game with ErrLifecycleOverflow, faulted=%v err=%v", gameMod.IsFaulted(), gameMod.FatalErr())
+	}
+
+	// App must stop Network first, which closes Aldric's WS handler and triggers Aldric's SessionDisconnected.
+	select {
+	case <-aldricDiscEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("App did not initiate Network shutdown after Game.Fatal()")
+	}
+
+	// While Aldric's WS handler is kept alive at the barrier, Network is not quiescent and Game inbox must remain open.
+	if netMod.IsQuiescent() {
+		t.Fatal("Network reported quiescent prematurely while WS handler still in SessionDisconnected")
+	}
+	select {
+	case err := <-runDone:
+		t.Fatalf("App.Run exited prematurely before Network quiesced: %v", err)
+	default:
+	}
+
+	// Game is still subscribed & faulted (not closed): a gameplay probe returns ActionRejected{RejectionServerBusy} over open bus.
+	mu.Lock()
+	sidCopy := aldricSID
+	mu.Unlock()
+	bus.Publish(gameevents.MoveRequested{SessionID: sidCopy, CorrelationID: "probe-while-faulted", X: 21, Z: 20})
+	select {
+	case rej := <-faultedRejectionCh:
+		if rej.Code != gameevents.RejectionServerBusy {
+			t.Fatalf("expected RejectionServerBusy while faulted, got %+v", rej)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected Game to remain subscribed (faulted, not closed) while Network shuts down")
+	}
+
+	// Release Aldric's WS handler -> Network finishes quiescence -> Game completes shutdown -> App returns original fatal error.
+	releaseDisc()
+
+	var runErr error
+	select {
+	case runErr = <-runDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for App.Run completion after releasing handler")
+	}
+
+	if !errors.Is(runErr, game.ErrLifecycleOverflow) {
+		t.Fatalf("expected App.Run to return game.ErrLifecycleOverflow, got %v", runErr)
+	}
+	if errors.Is(runErr, app.ErrIncompleteNetworkShutdown) || errors.Is(runErr, app.ErrIncompleteGameShutdown) {
+		t.Fatalf("did not expect incomplete shutdown errors, got %v", runErr)
+	}
+	if !netMod.IsQuiescent() {
+		t.Fatal("expected Network quiescent after App.Run finished")
+	}
+	if !discCompleted.Load() {
+		t.Fatal("expected Aldric disconnect publication to finish before App shutdown returned")
+	}
+	mu.Lock()
+	gotCount := aldricDiscCount
+	mu.Unlock()
+	if gotCount != 1 {
+		t.Fatalf("expected 1 SessionDisconnected for Aldric, got %d", gotCount)
+	}
+}
+
+func TestAppConcurrentSignalAndGameFatalPreservesFatalError(t *testing.T) {
+	bus := events.NewBus()
+	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	netMod := network.New(network.Options{
+		Host:           "127.0.0.1",
+		Port:           0,
+		AllowedOrigins: []string{"*"},
+		Logger:         logger.Nop(),
+	}, bus, authSvc)
+	gameMod := game.New(game.Options{
+		TickRateHz:         1,
+		DataDir:            "../../../data",
+		DefaultStage:       "town_square",
+		LifecycleInboxSize: 2,
+		Logger:             logger.Nop(),
+	}, bus)
+	a, err := app.New(app.Options{ShutdownTimeout: 2 * time.Second, Logger: logger.Nop()}, bus, netMod, gameMod)
+	if err != nil {
+		t.Fatalf("app.New failed: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- a.Run(ctx)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for netMod.Addr() == "" {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("timed out waiting for network listener")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	_ = dialAndEnterStage(t, "http://"+netMod.Addr(), netMod.Addr(), "Aldric")
+
+	startGate := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-startGate
+		for range 3 {
+			bus.Publish(netevents.SessionDisconnected{SessionID: netevents.NewSessionID(), AccountID: uuid.New()})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		<-startGate
+		cancel()
+	}()
+	close(startGate)
+	wg.Wait()
+
+	var runErr error
+	select {
+	case runErr = <-runDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for App.Run completion under concurrent triggers")
+	}
+
+	if !errors.Is(runErr, game.ErrLifecycleOverflow) {
+		t.Fatalf("expected App.Run to preserve game.ErrLifecycleOverflow when signal and fatal race, got %v", runErr)
+	}
+	if errors.Is(runErr, app.ErrIncompleteNetworkShutdown) || errors.Is(runErr, app.ErrIncompleteGameShutdown) {
+		t.Fatalf("did not expect incomplete shutdown error, got %v", runErr)
+	}
+	if !netMod.IsQuiescent() {
+		t.Fatal("expected Network quiescent")
+	}
 }
