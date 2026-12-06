@@ -1,0 +1,141 @@
+# Freelands — Architecture Overview
+
+This document explains how the Freelands server is put together, what each major part owns, how those parts talk to one another, and why the boundaries exist.
+
+If you want to walk through the code file by file starting from `main()`, read the [Guided Code Tour](../getting-started/code-tour.md) next.
+
+---
+
+## 1. Repository at a Glance
+
+The repository is split into four top-level folders:
+
+```text
+freelands/
+├── client/   # SvelteKit + TypeScript + Three.js / Threlte 3D browser client
+├── data/     # Shared archetype and stage JSON world definitions
+├── docs/     # Design doc, network wire spec, and architecture guides
+└── server/   # Authoritative Go game server (the focus of this document)
+```
+
+Why "authoritative server"? The browser client sends player *requests* ("move to X, Z", "open this door", "send this chat message"). The Go server validates every rule, updates the world state, and broadcasts what actually happened back to connected players.
+
+---
+
+## 2. Major Parts of the Server
+
+Inside [`server/`](../../server/), the application is organized around a small set of focused internal modules:
+
+| Component | Path | What it is responsible for |
+|---|---|---|
+| **Composition Root** | [`cmd/server/main.go`](../../server/cmd/server/main.go) | Loads configuration, builds every module, wires them together, listens for `SIGINT`/`SIGTERM`, and calls `App.Run`. |
+| **Config & Logger** | [`internal/config`](../../server/internal/config/config.go), [`internal/logger`](../../server/internal/logger/logger.go) | Loads `.env` / environment / CLI settings into typed structs; wraps Go's `slog` logger with explicit `Options` injection. |
+| **Application** | [`internal/app`](../../server/internal/app/app.go) | Owns the server startup sequence (`Game` -> `Network`), handles fatal errors, and coordinates ordered shutdown (`Network` -> `Game` -> shared `events.Bus`). |
+| **Authentication** | [`internal/auth`](../../server/internal/auth/service.go) | Registers accounts, verifies passwords, issues and revokes session tokens. Knows nothing about HTTP or WebSockets. |
+| **Network** | [`internal/network`](../../server/internal/network/network.go) | Runs the HTTP REST endpoints (`/api/info`, `/api/health`, `/api/auth/*`), upgrades WebSocket connections (`/ws`), gates every socket on a 5-second handshake, tracks active clients, and translates wire JSON. |
+| **Protocol** | [`internal/protocol`](../../server/internal/protocol/protocol.go) | Defines the JSON message envelope (`request` / `response` / `event`), action names, payload structs, and 4-digit error codes shared with the TypeScript client. |
+| **Shared Event Bus** | [`internal/events`](../../server/internal/events/bus.go) | Synchronous in-process pub/sub bus connecting `Network` and `Game` without importing each other's implementation packages. |
+| **Game Simulation** | [`internal/game`](../../server/internal/game/game.go) | Runs the fixed-rate simulation loop (`20 Hz` by default), protects its state behind an internal inbox queue (`gameInbox`), tracks active player sessions, routes gameplay requests, ticks systems, and builds snapshots. |
+
+Notice also three small *domain contract* subpackages:
+* [`internal/network/events`](../../server/internal/network/events/events.go) — defines transport session events (`SessionConnected`, `SessionDisconnected`).
+* [`internal/game/events`](../../server/internal/game/events/events.go) — defines gameplay requests (`MoveRequested`, `DoorOpenRequested`, etc.) and gameplay outcomes (`MoveResolved`, `StageSnapshotUpdated`, `ActionRejected`, etc.).
+* [`internal/game/stage`](../../server/internal/game/stage/stage.go) — defines stage data, the Entity Component System (`Store` and `Query`), and the game-internal `stage.EventBus` (plus `stage.StageTransitionEvent`, `DoorOpenedEvent`, etc.).
+
+---
+
+## 3. Component Diagram
+
+```mermaid
+flowchart TD
+    Main["cmd/server/main.go (Composition Root)"] --> Config["internal/config"]
+    Main --> App["internal/app (App.Run)"]
+
+    App --> Network["internal/network (HTTP, WS, hub, client)"]
+    App --> Game["internal/game (Game Loop + gameInbox)"]
+    App --> Bus["internal/events (App-Scoped Bus)"]
+
+    Network -->|"Calls AuthService interface"| Auth["internal/auth (Accounts & Tokens)"]
+    Network -->|"Translates wire JSON in game_adapter.go"| Protocol["internal/protocol (Wire Contract)"]
+
+    Network <-->|"Publishes & subscribes via"| Bus
+    Game <-->|"Publishes & subscribes via"| Bus
+
+    Network -.->|"Owns"| NetEvents["internal/network/events"]
+    Game -.->|"Owns"| GameEvents["internal/game/events"]
+
+    Game --> Stage["internal/game/stage (Stages, ECS, stage.EventBus)"]
+    Game --> Systems["internal/game/systems (Movement, Door, Dialogue)"]
+    Systems --> Stage
+    Data["data/ (archetypes.json, stages/*.json)"] -->|"Loaded at Game.Start"| Stage
+```
+
+---
+
+## 4. How the Parts Communicate
+
+Instead of letting every package call methods on every other package directly, Freelands uses three explicit communication paths:
+
+### 1) Direct method calls across a narrow interface (`Network` -> `Auth`)
+When a player registers, logs in, logs out, or presents a handshake token, `Network` needs an immediate synchronous answer. [`internal/network/auth_handler.go`](../../server/internal/network/auth_handler.go) defines a 4-method `AuthService` interface (`Register`, `Login`, `Logout`, `ValidateToken`), and `main.go` passes `*auth.Service` to `network.New(...)`. `Network` never depends on how accounts or tokens are stored internally.
+
+### 2) Cross-module pub/sub on `events.Bus` (`Network` <-> `Game`)
+`Network` and `Game` must **not** import each other's implementation packages (if they did, you would get tight coupling or circular imports). Instead:
+* Both receive the same `*events.Bus` instance constructed in `main.go`.
+* [`internal/events/bus.go`](../../server/internal/events/bus.go) delivers published events synchronously on the caller's goroutine (under a read-lock snapshot, invoking handlers outside the lock so nested `Publish` and `unsubscribe` calls cannot deadlock).
+* Neither module owns raw WebSocket frames inside `Game`: [`internal/network/game_adapter.go`](../../server/internal/network/game_adapter.go) is the **sole** place in the server that reads `internal/protocol` envelopes, turns valid requests into pure `game/events` structs, and encodes outgoing `game/events` facts back into WebSocket frames.
+
+**Why are there three packages named `events`?** Each one sits at a different architectural layer:
+1. `internal/events` is the generic delivery bus itself (it knows nothing about sessions or gameplay).
+2. `internal/network/events` defines network-owned session events (`SessionConnected`, `SessionDisconnected`).
+3. `internal/game/events` defines game-owned requests and gameplay facts (`MoveRequested`, `StageLoadAssigned`, `ActionRejected`, etc.).
+
+### 3) Tick-deferred gameplay events inside `Game` (`stage.EventBus`)
+Some gameplay actions trigger follow-up domain reactions inside the simulation — for example, opening a portal door moves a player into a different stage. Rather than modifying stage player maps in the middle of a system call, systems emit domain events onto `s.Events` ([`internal/game/stage/event_bus.go`](../../server/internal/game/stage/event_bus.go)). Those events sit queued until step 3 of the simulation tick (`g.events.Flush()`), when `Game.handleStageTransition` executes safely on the simulation goroutine.
+
+---
+
+## 5. Data Ownership
+
+One rule keeps concurrency manageable in the Go server: **mutable state has a single owner.**
+
+| Data | Owner | How other code interacts with it |
+|---|---|---|
+| Accounts & Bearer session tokens | [`auth.Service`](../../server/internal/auth/service.go) (`MemoryAccountStore`, `MemoryTokenStore`) | Accessed via `AuthService` methods (thread-safe via store mutexes). |
+| Active HTTP server & WebSocket connections | [`network.Network`](../../server/internal/network/network.go), `hub`, `wsHandler`, `client` | `client` goroutines own socket I/O; `hub.mu` coordinates active connection lookup/removal. |
+| Pending events waiting for a simulation tick | [`gameInbox`](../../server/internal/game/inbox.go) | Producers call `enqueue` from `events.Bus` callbacks; `Game.Run` takes batches once per tick under `inbox.mu`. |
+| World stages, entities, components, player sessions, tick count | [`game.Game`](../../server/internal/game/game.go) | Mutated **only** by the single `Game.Run` goroutine (and `Game`'s shutdown finalizer after `Run` exits). Zero locks inside ECS stores or gameplay systems. |
+| World templates & stage definitions on disk | [`data/`](../../data/archetypes.json) JSON files | Read once at startup in `Game.Start()` via [`stage.LoadCatalog`](../../server/internal/game/stage/loader.go). |
+
+Because `Game.Run` is the only goroutine allowed to read or write ECS components and stage maps, gameplay systems (`Movement`, `Door`, `Dialogue`) can be written as straightforward, single-threaded Go code without worrying about locks or data races.
+
+---
+
+## 6. Why the Major Boundaries Are Structured This Way
+
+* **Configuration stops at `main.go`:** Only `cmd/server/main.go` imports `internal/config`. Every internal package takes its own plain `Options` struct (`auth.Options`, `network.Options`, `game.Options`, `app.Options`, `logger.Options`), making modules easy to reuse and test in isolation.
+* **The simulation sits behind `gameInbox`:** WebSocket connections each run in their own goroutines. Letting socket goroutines mutate ECS entities directly would require fine-grained locking everywhere. Instead, inbound events enter `gameInbox` atomically and run in causal FIFO order on the single simulation goroutine, with per-session and global gameplay limits (`MaxSessionInboxSize` = `16`, `InboxBufferSize` = `256` by default) and an explicit lifecycle bound (`LifecycleInboxSize` = `1024`).
+* **Protocol isolation enables fast unit tests:** Because `internal/game` never imports `internal/protocol`, `internal/game` tests can test movement, portals, locked doors, NPC dialogue, backpressure, and shutdown ordering directly against Go structs without spinning up HTTP servers or encoding JSON.
+* **`App` owns the lifecycle ordering (`Network` -> `Game` -> `Bus`):** On shutdown — even if `Game` hits a fatal condition such as disconnect queue overflow — `Game` enters a non-operational *faulted* mode instead of prematurely closing its inbox. `App` stops `Network` first and waits for active WebSocket handlers to publish their final `SessionDisconnected` events before letting `Game` close `gameInbox` and finalize, closing `events.Bus` strictly last.
+
+---
+
+## 7. Current Behavior vs. Future Possibilities
+
+To avoid mistaking planned features for current guarantees, here is what exists **right now**:
+
+| Area | Implemented Today | Future Direction (Not Yet Built) |
+|---|---|---|
+| **Accounts & tokens** | In-memory maps (`auth.NewInMemory`) behind `AccountStore` / `TokenStore` interfaces; accounts vanish when the process stops. | Persistent database storage (e.g., SQLite) implementing the same store interfaces. |
+| **Player identity** | One player per account: `stage.PlayerID` equals `AccountID` (`Game.handleConnect`). | Persistent character records separated from account credentials. |
+| **Wire format** | UTF-8 JSON envelopes (`internal/protocol`) over HTTP/1.1 + WebSocket. | Binary wire codec behind the same `game_adapter.go` boundary. |
+| **World & topology** | Single server process loading all JSON stages from `data/` into memory at startup. | Persistent world state, combat/inventory systems, additional stages. |
+| **Queue & connection limits** | `Network.Options.MaxConnections` (`512`), `Game.Options.MaxSessionInboxSize` (`16`), `Game.Options.LifecycleInboxSize` (`1024`) use constructor defaults (`cmd/server/main.go` currently passes `InboxBufferSize` from config, not the newer bounds). | Exposing additional tuning flags in `internal/config` if operators need to override defaults via `.env` / CLI. |
+
+---
+
+## Further Reading
+
+* **Next recommended read:** [Guided Code Tour](../getting-started/code-tour.md) — walk through the real files in execution order.
+* **Deep technical reference:** [docs/SERVER_ARCHITECTURE.md](../SERVER_ARCHITECTURE.md) — full lock-order tables, shutdown edge cases, and checklist for adding a new action.
+* **Wire protocol specification:** [docs/NETWORK_PROTOCOL.md](../NETWORK_PROTOCOL.md) — REST endpoints, JSON envelopes, and CSNN error codes.
