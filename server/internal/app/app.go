@@ -140,7 +140,7 @@ func (a *App) Run(ctx context.Context) error {
 		netWaitErr = fmt.Errorf("wait network shutdown: %w", shutdownCtx.Err())
 	}
 
-	// Stop game only after network closes active clients and publishes final ClientDisconnected events.
+	// Stop game only after network closes active clients and publishes final SessionDisconnected events.
 	a.logger.Info("Stopping game")
 	gameStopErr := a.game.Stop(shutdownCtx)
 	if gameStopErr != nil {

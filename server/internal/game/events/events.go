@@ -45,6 +45,8 @@ const (
 	RejectionNotInteractable
 	RejectionOutOfRange
 	RejectionInternal
+	RejectionRateLimited
+	RejectionServerBusy
 )
 
 // Inbound gameplay requests.

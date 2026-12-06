@@ -436,4 +436,193 @@ func TestGameRunAndStopLifecycleConcurrency(t *testing.T) {
 		t.Fatal("timed out waiting for Run to exit after Stop")
 	}
 	cancelRun()
+
+	if len(g.sessions.bySession) != 0 || len(g.sessions.byPlayer) != 0 {
+		t.Fatalf("expected all sessions cleaned up on shutdown, got bySession=%d byPlayer=%d", len(g.sessions.bySession), len(g.sessions.byPlayer))
+	}
+	if town := g.stages[g.defaultStageID]; town.PlayerCount() != 0 {
+		t.Fatalf("expected default stage empty after disconnect drain, got %d players", town.PlayerCount())
+	}
+}
+
+func TestGameDoesNotSubscribeBeforeStart(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	g := New(Options{
+		TickRateHz:   20,
+		DataDir:      "./nonexistent-data-dir",
+		DefaultStage: "town_square",
+		Logger:       logger.Nop(),
+	}, bus)
+
+	bus.Publish(netevents.SessionConnected{SessionID: netevents.NewSessionID(), AccountID: uuid.New(), Username: "Early"})
+	if items := g.inbox.takeBatch(); len(items) != 0 {
+		t.Fatalf("expected zero queued items before Start, got %d", len(items))
+	}
+
+	if err := g.Start(context.Background()); err == nil {
+		t.Fatal("expected Start to fail with nonexistent data dir")
+	}
+	bus.Publish(netevents.SessionConnected{SessionID: netevents.NewSessionID(), AccountID: uuid.New(), Username: "AfterFail"})
+	if items := g.inbox.takeBatch(); len(items) != 0 {
+		t.Fatalf("expected failed Start to leave zero bus subscriptions, got %d items", len(items))
+	}
+}
+
+func TestGameInboxOverflowRejectsClientAndPreservesDisconnect(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+	rec := newBusRecorder(bus)
+
+	g := New(Options{
+		TickRateHz:          20,
+		DataDir:             "../../../data",
+		DefaultStage:        "town_square",
+		InboxBufferSize:     3,
+		MaxSessionInboxSize: 2,
+		Logger:              logger.Nop(),
+	}, bus)
+	if err := g.Start(context.Background()); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = g.Stop(context.Background())
+	})
+
+	s1 := netevents.NewSessionID()
+	acc1 := uuid.New()
+	s2 := netevents.NewSessionID()
+	acc2 := uuid.New()
+
+	connectAndLoadStage(t, g, bus, rec, s1, acc1, "Aldric")
+	connectAndLoadStage(t, g, bus, rec, s2, acc2, "Lyra")
+
+	// Session 1 floods beyond its per-session cap (2): 3rd request rejected with RejectionRateLimited.
+	bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "s1-1", X: 21, Z: 20})
+	bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "s1-2", X: 22, Z: 20})
+	bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "s1-3", X: 23, Z: 20})
+
+	s1Rejects := drainMap(&rec.mu, rec.rejections, s1)
+	if len(s1Rejects) != 1 || s1Rejects[0].Code != gameevents.RejectionRateLimited || s1Rejects[0].CorrelationID != "s1-3" {
+		t.Fatalf("expected RejectionRateLimited for s1-3, got %+v", s1Rejects)
+	}
+
+	// Session 2 can still consume the 3rd global slot; 4th request (StageLoadedRequested) hits global cap -> RejectionServerBusy.
+	bus.Publish(gameevents.MoveRequested{SessionID: s2, CorrelationID: "s2-1", X: 21, Z: 20})
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: s2, CorrelationID: "s2-load-busy", StageID: uuid.UUID(g.defaultStageID)})
+
+	s2Rejects := drainMap(&rec.mu, rec.rejections, s2)
+	if len(s2Rejects) != 1 || s2Rejects[0].Code != gameevents.RejectionServerBusy || s2Rejects[0].CorrelationID != "s2-load-busy" {
+		t.Fatalf("expected RejectionServerBusy for s2-load-busy, got %+v", s2Rejects)
+	}
+
+	// Even with global gameplay buffer full, SessionDisconnected for s1 is never dropped.
+	bus.Publish(netevents.SessionDisconnected{SessionID: s1, AccountID: acc1})
+	g.step(0.05)
+
+	if _, ok := g.sessions.getBySession(s1); ok {
+		t.Fatal("expected s1 to be disconnected even when gameplay inbox was saturated")
+	}
+	if _, ok := g.sessions.getBySession(s2); !ok {
+		t.Fatal("expected s2 to remain connected")
+	}
+	if mv := drainMap(&rec.mu, rec.moves, s2); len(mv) != 1 || mv[0].CorrelationID != "s2-1" || !mv[0].Success {
+		t.Fatalf("expected s2-1 move to complete, got %+v", mv)
+	}
+}
+
+func TestGameShutdownDrainsDisconnectsSkipsGameplayAndRacesCleanly(t *testing.T) {
+	t.Run("drains disconnect only", func(t *testing.T) {
+		g, bus, rec := newStartedTestGame(t)
+		s1 := netevents.NewSessionID()
+		acc1 := uuid.New()
+		connectAndLoadStage(t, g, bus, rec, s1, acc1, "Aldric")
+
+		s2 := netevents.NewSessionID()
+		acc2 := uuid.New()
+		bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "mv-before-stop", X: 25, Z: 20})
+		bus.Publish(netevents.SessionConnected{SessionID: s2, AccountID: acc2, Username: "Unprocessed"})
+		bus.Publish(netevents.SessionDisconnected{SessionID: s1, AccountID: acc1})
+
+		if err := g.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop failed: %v", err)
+		}
+
+		if mv := drainMap(&rec.mu, rec.moves, s1); len(mv) != 0 {
+			t.Fatalf("expected queued gameplay request skipped on Stop, got %+v", mv)
+		}
+		if _, ok := g.sessions.getBySession(s2); ok {
+			t.Fatal("expected queued SessionConnected skipped on Stop")
+		}
+		if _, ok := g.sessions.getBySession(s1); ok {
+			t.Fatal("expected queued SessionDisconnected drained on Stop")
+		}
+		if town := g.stages[g.defaultStageID]; town.PlayerCount() != 0 {
+			t.Fatalf("expected stage cleaned up by disconnect drain, got %d players", town.PlayerCount())
+		}
+	})
+
+	t.Run("concurrent publishers Run and Stop", func(t *testing.T) {
+		for range 5 {
+			bus := events.NewBus()
+			g := New(Options{
+				TickRateHz:          100,
+				DataDir:             "../../../data",
+				DefaultStage:        "town_square",
+				InboxBufferSize:     16,
+				MaxSessionInboxSize: 4,
+				Logger:              logger.Nop(),
+			}, bus)
+			if err := g.Start(context.Background()); err != nil {
+				t.Fatalf("Start failed: %v", err)
+			}
+
+			runCtx, cancelRun := context.WithCancel(context.Background())
+			runErrCh := make(chan error, 1)
+			go func() {
+				runErrCh <- g.Run(runCtx)
+			}()
+
+			stopPub := make(chan struct{})
+			var pubWG sync.WaitGroup
+			for range 4 {
+				pubWG.Add(1)
+				go func() {
+					defer pubWG.Done()
+					sid := netevents.NewSessionID()
+					acc := uuid.New()
+					for {
+						select {
+						case <-stopPub:
+							return
+						default:
+							bus.Publish(netevents.SessionConnected{SessionID: sid, AccountID: acc, Username: "Stress"})
+							bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "c", X: 21, Z: 20})
+							bus.Publish(netevents.SessionDisconnected{SessionID: sid, AccountID: acc})
+						}
+					}
+				}()
+			}
+
+			time.Sleep(15 * time.Millisecond)
+
+			stopCtx, cancelStop := context.WithTimeout(context.Background(), 2*time.Second)
+			if err := g.Stop(stopCtx); err != nil {
+				cancelStop()
+				cancelRun()
+				t.Fatalf("Stop failed: %v", err)
+			}
+			cancelStop()
+
+			close(stopPub)
+			pubWG.Wait()
+			cancelRun()
+
+			if err := <-runErrCh; err != nil {
+				t.Fatalf("Run failed: %v", err)
+			}
+			bus.Close()
+		}
+	})
 }

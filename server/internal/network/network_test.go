@@ -774,3 +774,73 @@ func TestCustomEndpointsAndAppInfo(t *testing.T) {
 		t.Fatalf("expected TickRateHz=30 in handshake response, got %+v err=%v", hsPayload, err)
 	}
 }
+
+func TestGameAdapterMapsRateLimitedAndServerBusyRejections(t *testing.T) {
+	netMod, bus, obs, cancel, runDone := startTestApp(t, []string{"*"})
+	defer func() {
+		cancel()
+		if err := <-runDone; err != nil {
+			t.Fatalf("app.Run returned error: %v", err)
+		}
+	}()
+
+	baseURL := "http://" + netMod.Addr()
+	wsURL := "ws://" + netMod.Addr() + "/ws"
+	login := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+
+	ctx, reqCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer reqCancel()
+
+	conn, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login.Token)
+	defer conn.CloseNow()
+
+	waitUntil(t, time.Second, func() bool {
+		c, _, _ := obs.counts()
+		return c == 1
+	}, "session connected")
+
+	obs.mu.Lock()
+	sid := obs.connected[0].SessionID
+	obs.mu.Unlock()
+
+	bus.Publish(gameevents.ActionRejected{
+		SessionID:     sid,
+		CorrelationID: "req-rate",
+		Code:          gameevents.RejectionRateLimited,
+		Message:       "Slow down.",
+	})
+	bus.Publish(gameevents.ActionRejected{
+		SessionID:     sid,
+		CorrelationID: "req-busy",
+		Code:          gameevents.RejectionServerBusy,
+		Message:       "Busy.",
+	})
+
+	readErr := func(wantReqID string, wantCode protocol.ErrorCode) {
+		t.Helper()
+		for {
+			_, raw, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("read error frame %s: %v", wantReqID, err)
+			}
+			msg, err := protocol.Decode(raw)
+			if err != nil {
+				t.Fatalf("decode frame %s: %v", wantReqID, err)
+			}
+			if msg.Action == protocol.ActionStageLoad {
+				continue
+			}
+			if msg.Action != protocol.ActionError || msg.RequestID != wantReqID {
+				t.Fatalf("expected error for %s, got %+v", wantReqID, msg)
+			}
+			payload, err := protocol.DecodePayload[protocol.ErrorPayload](msg)
+			if err != nil || payload.Code != wantCode {
+				t.Fatalf("expected code %d for %s, got %+v err=%v", wantCode, wantReqID, payload, err)
+			}
+			return
+		}
+	}
+
+	readErr("req-rate", protocol.ErrRateLimited)
+	readErr("req-busy", protocol.ErrServerBusy)
+}

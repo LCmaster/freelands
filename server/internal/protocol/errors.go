@@ -41,7 +41,8 @@ const (
 	ErrOutOfRange      ErrorCode = 4202
 
 	// 5xxx Server / Internal
-	ErrInternal ErrorCode = 5000
+	ErrInternal   ErrorCode = 5000
+	ErrServerBusy ErrorCode = 5001
 )
 
 type ProtocolError struct {

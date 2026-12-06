@@ -61,7 +61,8 @@ export const ErrorCode = {
 	OutOfRange: 4202,
 
 	// 5xxx Server / Internal
-	Internal: 5000
+	Internal: 5000,
+	ServerBusy: 5001
 } as const;
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode];

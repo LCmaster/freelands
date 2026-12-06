@@ -165,3 +165,4 @@ Error codes follow a 4-digit `CSNN` structure used exclusively on `action: "erro
 | `4201` | `ErrNotInteractable` | Target is not interactable or does not support action |
 | `4202` | `ErrOutOfRange` | Interaction target is farther than `interactable.range` |
 | `5000` | `ErrInternal` | Unexpected internal server error |
+| `5001` | `ErrServerBusy` | Server simulation queue is temporarily saturated; retry shortly |

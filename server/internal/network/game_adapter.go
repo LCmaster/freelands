@@ -278,6 +278,10 @@ func mapRejectionCode(code gameevents.RejectionCode) protocol.ErrorCode {
 		return protocol.ErrNotInteractable
 	case gameevents.RejectionOutOfRange:
 		return protocol.ErrOutOfRange
+	case gameevents.RejectionRateLimited:
+		return protocol.ErrRateLimited
+	case gameevents.RejectionServerBusy:
+		return protocol.ErrServerBusy
 	default:
 		return protocol.ErrInternal
 	}

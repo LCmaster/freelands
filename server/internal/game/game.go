@@ -24,12 +24,13 @@ const (
 )
 
 type Options struct {
-	TickRateHz         int
-	DataDir            string
-	DefaultStage       string
-	InboxBufferSize    int
-	TickLagWarnPercent float64
-	Logger             *logger.Logger
+	TickRateHz          int
+	DataDir             string
+	DefaultStage        string
+	InboxBufferSize     int
+	MaxSessionInboxSize int
+	TickLagWarnPercent  float64
+	Logger              *logger.Logger
 }
 
 type gameState uint8
@@ -61,7 +62,7 @@ type Game struct {
 	events         *stage.EventBus
 	router         *router
 	tickSystems    []tickSystem
-	inbox          chan func()
+	inbox          *gameInbox
 
 	mu        sync.Mutex
 	state     gameState
@@ -109,7 +110,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		tickSystems: []tickSystem{
 			movementSys,
 		},
-		inbox:     make(chan func(), inboxBufferSize),
+		inbox:     newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize),
 		stopCh:    make(chan struct{}),
 		stoppedCh: make(chan struct{}),
 	}
@@ -126,51 +127,6 @@ func New(opts Options, bus *events.Bus) *Game {
 
 	stage.On(gameEvents, g.handleStageTransition)
 
-	if bus != nil {
-		g.unsubs = append(g.unsubs,
-			events.On(bus, func(evt netevents.SessionConnected) {
-				g.enqueue(func() {
-					g.handleConnect(evt)
-				})
-			}),
-			events.On(bus, func(evt netevents.SessionDisconnected) {
-				g.enqueue(func() {
-					g.handleDisconnect(evt.SessionID)
-				})
-			}),
-			events.On(bus, func(evt gameevents.StageLoadedRequested) {
-				g.enqueue(func() {
-					g.router.handleStageLoaded(evt)
-				})
-			}),
-			events.On(bus, func(evt gameevents.MoveRequested) {
-				g.enqueue(func() {
-					g.router.handleMove(evt)
-				})
-			}),
-			events.On(bus, func(evt gameevents.ChatRequested) {
-				g.enqueue(func() {
-					g.router.handleChat(evt)
-				})
-			}),
-			events.On(bus, func(evt gameevents.DoorOpenRequested) {
-				g.enqueue(func() {
-					g.router.handleDoorOpen(evt)
-				})
-			}),
-			events.On(bus, func(evt gameevents.DoorCloseRequested) {
-				g.enqueue(func() {
-					g.router.handleDoorClose(evt)
-				})
-			}),
-			events.On(bus, func(evt gameevents.NPCTalkRequested) {
-				g.enqueue(func() {
-					g.router.handleNPCTalk(evt)
-				})
-			}),
-		)
-	}
-
 	return g
 }
 
@@ -179,6 +135,9 @@ func (g *Game) Start(_ context.Context) error {
 	defer g.mu.Unlock()
 
 	if g.state != gameStateIdle {
+		if g.state == gameStateStopped {
+			return errors.New("game: already stopped")
+		}
 		return errors.New("game: already started")
 	}
 
@@ -197,6 +156,7 @@ func (g *Game) Start(_ context.Context) error {
 	}
 	g.defaultStageID = defStage.ID
 	g.events.Seal()
+	g.subscribeLocked()
 	g.state = gameStateStarted
 
 	g.logger.Info("Game data loaded",
@@ -206,11 +166,60 @@ func (g *Game) Start(_ context.Context) error {
 	return nil
 }
 
+func (g *Game) subscribeLocked() {
+	if g.bus == nil {
+		return
+	}
+	g.unsubs = append(g.unsubs,
+		events.On(g.bus, func(evt netevents.SessionConnected) {
+			g.enqueueLifecycle(inboxKindConnect, "session.connected", evt.SessionID, func() {
+				g.handleConnect(evt)
+			})
+		}),
+		events.On(g.bus, func(evt netevents.SessionDisconnected) {
+			g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", evt.SessionID, func() {
+				g.handleDisconnect(evt.SessionID)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.StageLoadedRequested) {
+			g.enqueueGameplay("stage.loaded", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleStageLoaded(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.MoveRequested) {
+			g.enqueueGameplay("player.move", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleMove(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.ChatRequested) {
+			g.enqueueGameplay("chat.message", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleChat(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.DoorOpenRequested) {
+			g.enqueueGameplay("door.open", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleDoorOpen(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.DoorCloseRequested) {
+			g.enqueueGameplay("door.close", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleDoorClose(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.NPCTalkRequested) {
+			g.enqueueGameplay("npc.talk", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleNPCTalk(evt)
+			})
+		}),
+	)
+}
+
 func (g *Game) Run(ctx context.Context) error {
 	g.mu.Lock()
-	if g.state != gameStateStarted {
+	state := g.state
+	if state != gameStateStarted {
 		g.mu.Unlock()
-		if g.state == gameStateIdle {
+		if state == gameStateIdle {
 			return errors.New("game: must be started before Run")
 		}
 		return errors.New("game: already running or stopped")
@@ -274,17 +283,64 @@ func (g *Game) Stop(ctx context.Context) error {
 	}
 }
 
-func (g *Game) enqueue(fn func()) {
-	select {
-	case <-g.stopCh:
-		return
-	default:
-	}
-	select {
-	case <-g.stopCh:
-	case g.inbox <- fn:
-	default:
-		g.logger.Warn("Game inbox full, dropping task")
+func (g *Game) enqueueLifecycle(kind inboxItemKind, name string, sessionID uuid.UUID, fn func()) {
+	g.inbox.enqueue(inboxItem{
+		kind:      kind,
+		name:      name,
+		sessionID: sessionID,
+		run:       fn,
+	})
+}
+
+func (g *Game) enqueueGameplay(name string, sessionID uuid.UUID, correlationID string, fn func()) {
+	out := g.inbox.enqueue(inboxItem{
+		kind:          inboxKindGameplay,
+		name:          name,
+		sessionID:     sessionID,
+		correlationID: correlationID,
+		run:           fn,
+	})
+	switch out.result {
+	case enqueueFullSession:
+		if out.shouldWarn {
+			g.logger.Warn("Game session inbox full, rejecting request",
+				logger.String("event", name),
+				logger.String("session_id", sessionID.String()),
+				logger.String("correlation_id", correlationID),
+				logger.Int("session_queued", out.sessionQueued),
+				logger.Int("session_capacity", out.sessionCapacity),
+				logger.Uint64("dropped_total", out.droppedTotal),
+				logger.Uint64("suppressed", out.suppressed),
+			)
+		}
+		if g.bus != nil {
+			g.bus.Publish(gameevents.ActionRejected{
+				SessionID:     sessionID,
+				CorrelationID: correlationID,
+				Code:          gameevents.RejectionRateLimited,
+				Message:       "Too many pending requests; please slow down.",
+			})
+		}
+	case enqueueFullGlobal:
+		if out.shouldWarn {
+			g.logger.Warn("Game inbox full, rejecting request",
+				logger.String("event", name),
+				logger.String("session_id", sessionID.String()),
+				logger.String("correlation_id", correlationID),
+				logger.Int("gameplay_queued", out.gameplayQueued),
+				logger.Int("gameplay_capacity", out.gameplayCapacity),
+				logger.Uint64("dropped_total", out.droppedTotal),
+				logger.Uint64("suppressed", out.suppressed),
+			)
+		}
+		if g.bus != nil {
+			g.bus.Publish(gameevents.ActionRejected{
+				SessionID:     sessionID,
+				CorrelationID: correlationID,
+				Code:          gameevents.RejectionServerBusy,
+				Message:       "Server is busy; please retry shortly.",
+			})
+		}
 	}
 }
 
@@ -306,7 +362,15 @@ func (g *Game) finalizeRun() {
 
 func (g *Game) finalizeShutdown() {
 	g.unsubscribe()
-	g.drainInbox()
+	pending := g.inbox.closeAndDrain()
+	// Run pending disconnects only; network has closed client sockets and unsubscribed,
+	// so queued gameplay actions and unstarted connects are skipped.
+	for _, item := range pending {
+		if item.kind == inboxKindDisconnect && item.run != nil {
+			item.run()
+		}
+	}
+	clear(pending)
 	g.events.Close()
 }
 
@@ -320,13 +384,16 @@ func (g *Game) unsubscribe() {
 	}
 }
 
-func (g *Game) drainInbox() {
-	for {
-		select {
-		case task := <-g.inbox:
-			task()
-		default:
-			return
+func (g *Game) drainTickBatch() {
+	batch := g.inbox.takeBatch()
+	if batch == nil {
+		return
+	}
+	defer g.inbox.releaseBatch(batch)
+
+	for _, item := range batch {
+		if item.run != nil {
+			item.run()
 		}
 	}
 }
@@ -338,7 +405,7 @@ func (g *Game) step(dt float64) {
 	default:
 	}
 
-	g.drainInbox()
+	g.drainTickBatch()
 	g.tick++
 
 	for _, s := range g.stages {
