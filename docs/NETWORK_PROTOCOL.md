@@ -17,7 +17,7 @@ Client and server communicate over HTTP REST for account authentication/discover
   * **Reliable events** (`stage.load`, `player.joined`, `player.left`, `chat.message`, `server.broadcast`) — queued on the `Reliable` channel and prioritized over snapshots.
   * **Droppable / latest-wins events** (`snapshot`) — queued on a 1-slot `Snapshots` channel where newer snapshots evict unread stale ones.
 
-Both the Go server ([server/internal/network/protocol](../server/internal/network/protocol/protocol.go)) and TypeScript client ([client/src/lib/protocol](../client/src/lib/protocol/index.ts)) implement this specification and are verified against shared golden fixtures in [docs/protocol-fixtures/](protocol-fixtures/valid.json).
+Both the Go server ([server/internal/protocol](../server/internal/protocol/protocol.go)) and TypeScript client ([client/src/lib/protocol](../client/src/lib/protocol/index.ts)) implement this specification and are verified against shared golden fixtures in [docs/protocol-fixtures/](protocol-fixtures/valid.json).
 
 ---
 

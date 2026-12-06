@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/network/protocol"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
-	"github.com/google/uuid"
 )
 
 const (
@@ -18,18 +18,8 @@ const (
 	defaultSendBufferSize = 64
 )
 
-type ClientID uuid.UUID
-
-func NewClientID() ClientID {
-	return ClientID(uuid.New())
-}
-
-func (id ClientID) String() string {
-	return uuid.UUID(id).String()
-}
-
 type client struct {
-	id           ClientID
+	id           events.ClientID
 	identity     auth.Identity
 	conn         *ws.Conn
 	logger       *logger.Logger
@@ -56,7 +46,7 @@ func newClient(conn *ws.Conn, identity auth.Identity, writeTimeout time.Duration
 		sendBufferSize = defaultSendBufferSize
 	}
 
-	newID := NewClientID()
+	newID := events.NewClientID()
 	conn.SetReadLimit(protocol.MaxMessageSize)
 
 	return &client{

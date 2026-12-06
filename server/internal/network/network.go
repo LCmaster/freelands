@@ -11,8 +11,9 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/network/protocol"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 )
 
 const (
@@ -53,9 +54,10 @@ type Network struct {
 
 	mu       sync.Mutex
 	listener net.Listener
+	unsubs   []func()
 }
 
-func New(opts Options, authSvc AuthService, handler ConnectionHandler) *Network {
+func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 	log := opts.Logger
 	if log == nil {
 		log = logger.Nop()
@@ -100,7 +102,7 @@ func New(opts Options, authSvc AuthService, handler ConnectionHandler) *Network 
 		writeTimeout:   opts.WSWriteTimeout,
 		sendBufferSize: opts.WSSendBufferSize,
 		tickRateHz:     opts.TickRateHz,
-	}, clientHub, authSvc, handler, log)
+	}, clientHub, bus, authSvc, log)
 
 	apiPrefix := strings.TrimRight(apiEndpoint, "/")
 	mux := http.NewServeMux()
@@ -111,6 +113,18 @@ func New(opts Options, authSvc AuthService, handler ConnectionHandler) *Network 
 	mux.Handle("POST "+apiPrefix+"/auth/logout", loggingMiddleware(log, http.HandlerFunc(authH.handleLogout)))
 	mux.Handle("GET "+wsEndpoint, wsH)
 
+	var unsubs []func()
+	if bus != nil {
+		unsubs = append(unsubs,
+			events.On(bus, func(evt events.SendMessage) {
+				clientHub.Send(evt.ClientID, evt.Message)
+			}),
+			events.On(bus, func(evt events.SendSnapshot) {
+				clientHub.SendSnapshot(evt.ClientID, evt.Message)
+			}),
+		)
+	}
+
 	return &Network{
 		host:   opts.Host,
 		port:   opts.Port,
@@ -119,6 +133,7 @@ func New(opts Options, authSvc AuthService, handler ConnectionHandler) *Network 
 		info:   info,
 		hub:    clientHub,
 		ws:     wsH,
+		unsubs: unsubs,
 		httpServer: &http.Server{
 			Addr:              fmt.Sprintf("%s:%d", opts.Host, opts.Port),
 			Handler:           corsMiddleware(opts.AllowedOrigins, mux),
@@ -143,10 +158,6 @@ func normalizePath(raw, fallback string) string {
 		}
 	}
 	return p
-}
-
-func (n *Network) SetHandler(handler ConnectionHandler) {
-	n.ws.SetHandler(handler)
 }
 
 func (n *Network) SetAuthTimeout(d time.Duration) {
@@ -190,17 +201,23 @@ func (n *Network) Run(ctx context.Context) error {
 }
 
 func (n *Network) Stop(ctx context.Context) error {
-	n.hub.CloseAll()
-	err := n.httpServer.Shutdown(ctx)
+	wsErr := n.ws.closeAndWait(ctx)
+	httpErr := n.httpServer.Shutdown(ctx)
 
 	n.mu.Lock()
+	unsubs := n.unsubs
+	n.unsubs = nil
 	listener := n.listener
 	n.listener = nil
 	n.mu.Unlock()
+
+	for _, unsub := range unsubs {
+		unsub()
+	}
 	if listener != nil {
 		_ = listener.Close()
 	}
-	return err
+	return errors.Join(wsErr, httpErr)
 }
 
 func (n *Network) Addr() string {
@@ -213,15 +230,7 @@ func (n *Network) Addr() string {
 	return listener.Addr().String()
 }
 
-func (n *Network) Send(id ClientID, msg protocol.Message) bool {
-	return n.hub.Send(id, msg)
-}
-
-func (n *Network) SendSnapshot(id ClientID, msg protocol.Message) {
-	n.hub.SendSnapshot(id, msg)
-}
-
-func (n *Network) Disconnect(id ClientID) {
+func (n *Network) Disconnect(id events.ClientID) {
 	n.hub.Remove(id)
 }
 

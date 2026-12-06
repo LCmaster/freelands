@@ -2,7 +2,7 @@ package game
 
 import (
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/network/protocol"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 )
 
 var snapshotQuery = stage.NewQuery(

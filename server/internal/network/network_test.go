@@ -13,52 +13,50 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/app"
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
-	"github.com/LCmaster/freelands/server/internal/network/protocol"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
 )
 
-type connectEvent struct {
-	id       network.ClientID
-	identity auth.Identity
-}
-
-type testConnHandler struct {
+type testBusObserver struct {
 	mu           sync.Mutex
-	connected    []connectEvent
-	disconnected []connectEvent
-	messages     []protocol.Message
-	onMessage    func(context.Context, network.ClientID, protocol.Message)
+	connected    []events.ClientConnected
+	disconnected []events.ClientDisconnected
+	messages     []events.ClientMessage
+	onMessage    func(events.ClientMessage)
 }
 
-func (h *testConnHandler) OnConnect(id network.ClientID, identity auth.Identity) {
-	h.mu.Lock()
-	h.connected = append(h.connected, connectEvent{id: id, identity: identity})
-	h.mu.Unlock()
+func newTestBusObserver(bus *events.Bus) *testBusObserver {
+	obs := &testBusObserver{}
+	events.On(bus, func(evt events.ClientConnected) {
+		obs.mu.Lock()
+		obs.connected = append(obs.connected, evt)
+		obs.mu.Unlock()
+	})
+	events.On(bus, func(evt events.ClientMessage) {
+		obs.mu.Lock()
+		obs.messages = append(obs.messages, evt)
+		fn := obs.onMessage
+		obs.mu.Unlock()
+		if fn != nil {
+			fn(evt)
+		}
+	})
+	events.On(bus, func(evt events.ClientDisconnected) {
+		obs.mu.Lock()
+		obs.disconnected = append(obs.disconnected, evt)
+		obs.mu.Unlock()
+	})
+	return obs
 }
 
-func (h *testConnHandler) OnMessage(ctx context.Context, id network.ClientID, msg protocol.Message) {
-	h.mu.Lock()
-	h.messages = append(h.messages, msg)
-	fn := h.onMessage
-	h.mu.Unlock()
-	if fn != nil {
-		fn(ctx, id, msg)
-	}
-}
-
-func (h *testConnHandler) OnDisconnect(id network.ClientID, identity auth.Identity) {
-	h.mu.Lock()
-	h.disconnected = append(h.disconnected, connectEvent{id: id, identity: identity})
-	h.mu.Unlock()
-}
-
-func (h *testConnHandler) counts() (connected, messages, disconnected int) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.connected), len(h.messages), len(h.disconnected)
+func (o *testBusObserver) counts() (connected, messages, disconnected int) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return len(o.connected), len(o.messages), len(o.disconnected)
 }
 
 func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, desc string) {
@@ -73,7 +71,7 @@ func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, desc strin
 	t.Fatalf("timed out waiting for %s", desc)
 }
 
-func startTestAppWithOptions(t *testing.T, opts network.Options, handler network.ConnectionHandler) (*network.Network, context.CancelFunc, <-chan error) {
+func startTestAppWithOptions(t *testing.T, opts network.Options) (*network.Network, *events.Bus, *testBusObserver, context.CancelFunc, <-chan error) {
 	t.Helper()
 
 	if opts.Host == "" {
@@ -83,19 +81,23 @@ func startTestAppWithOptions(t *testing.T, opts network.Options, handler network
 		opts.Logger = logger.Nop()
 	}
 
+	netBus := events.NewBus()
+	obs := newTestBusObserver(netBus)
+
 	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
-	netMod := network.New(opts, authSvc, handler)
+	netMod := network.New(opts, netBus, authSvc)
+	// Keep gameMod detached from netBus so network tests assert on network output in isolation.
 	gameMod := game.New(game.Options{
 		TickRateHz:   20,
 		DataDir:      "../../../data",
 		DefaultStage: "town_square",
 		Logger:       logger.Nop(),
-	}, netMod)
+	}, nil)
 
 	application, err := app.New(app.Options{
 		ShutdownTimeout: 2 * time.Second,
 		Logger:          logger.Nop(),
-	}, netMod, gameMod)
+	}, netBus, netMod, gameMod)
 	if err != nil {
 		t.Fatalf("app.New failed: %v", err)
 	}
@@ -110,17 +112,17 @@ func startTestAppWithOptions(t *testing.T, opts network.Options, handler network
 		return netMod.Addr() != ""
 	}, "network listener ready")
 
-	return netMod, cancel, runDone
+	return netMod, netBus, obs, cancel, runDone
 }
 
-func startTestApp(t *testing.T, allowedOrigins []string, handler network.ConnectionHandler) (*network.Network, context.CancelFunc, <-chan error) {
+func startTestApp(t *testing.T, allowedOrigins []string) (*network.Network, *events.Bus, *testBusObserver, context.CancelFunc, <-chan error) {
 	t.Helper()
 	return startTestAppWithOptions(t, network.Options{
 		Host:           "127.0.0.1",
 		Port:           0,
 		AllowedOrigins: allowedOrigins,
 		Logger:         logger.Nop(),
-	}, handler)
+	})
 }
 
 func newTestHTTPClient() *http.Client {
@@ -236,7 +238,7 @@ func dialAndHandshake(t *testing.T, ctx context.Context, wsURL, reqID, token str
 }
 
 func TestHTTPHealthInfoAndCORS(t *testing.T) {
-	netMod, cancel, runDone := startTestApp(t, []string{"https://example.com"}, nil)
+	netMod, _, _, cancel, runDone := startTestApp(t, []string{"https://example.com"})
 	defer func() {
 		cancel()
 		if err := <-runDone; err != nil {
@@ -289,7 +291,7 @@ func TestHTTPHealthInfoAndCORS(t *testing.T) {
 }
 
 func TestHTTPAuthRegisterLoginLogoutEndpoints(t *testing.T) {
-	netMod, cancel, runDone := startTestApp(t, []string{"*"}, nil)
+	netMod, _, _, cancel, runDone := startTestApp(t, []string{"*"})
 	defer func() {
 		cancel()
 		if err := <-runDone; err != nil {
@@ -354,8 +356,7 @@ func TestHTTPAuthRegisterLoginLogoutEndpoints(t *testing.T) {
 }
 
 func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
-	handler := &testConnHandler{}
-	netMod, cancel, runDone := startTestApp(t, []string{"*"}, handler)
+	netMod, netBus, obs, cancel, runDone := startTestApp(t, []string{"*"})
 	defer func() {
 		cancel()
 		if err := <-runDone; err != nil {
@@ -363,14 +364,14 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 		}
 	}()
 
-	handler.mu.Lock()
-	handler.onMessage = func(_ context.Context, id network.ClientID, msg protocol.Message) {
-		resp, err := protocol.NewResponse(msg.Action, msg.RequestID, map[string]bool{"ok": true})
+	obs.mu.Lock()
+	obs.onMessage = func(evt events.ClientMessage) {
+		resp, err := protocol.NewResponse(evt.Message.Action, evt.Message.RequestID, map[string]bool{"ok": true})
 		if err == nil {
-			netMod.Send(id, resp)
+			netBus.Publish(events.SendMessage{ClientID: evt.ClientID, Message: resp})
 		}
 	}
-	handler.mu.Unlock()
+	obs.mu.Unlock()
 
 	baseURL := "http://" + netMod.Addr()
 	login := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
@@ -389,9 +390,9 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 	}
 
 	waitUntil(t, time.Second, func() bool {
-		c, _, _ := handler.counts()
+		c, _, _ := obs.counts()
 		return netMod.ClientCount() == 1 && c == 1
-	}, "client registered and OnConnect invoked")
+	}, "client registered and ClientConnected published")
 
 	req := protocol.Message{
 		Type:      protocol.MsgRequest,
@@ -434,23 +435,22 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 		t.Fatalf("expected error action, got %+v", errMsg)
 	}
 
-	_, msgs, _ := handler.counts()
+	_, msgs, _ := obs.counts()
 	if msgs != 1 {
-		t.Fatalf("expected OnMessage to be called once, got %d", msgs)
+		t.Fatalf("expected ClientMessage to be published once, got %d", msgs)
 	}
 
 	if err := conn.Close(ws.StatusNormalClosure, "bye"); err != nil {
 		t.Fatalf("close client: %v", err)
 	}
 	waitUntil(t, time.Second, func() bool {
-		_, _, d := handler.counts()
+		_, _, d := obs.counts()
 		return netMod.ClientCount() == 0 && d == 1
-	}, "client unregistered and OnDisconnect invoked")
+	}, "client unregistered and ClientDisconnected published")
 }
 
 func TestWebSocketAuthTimeoutAndRejections(t *testing.T) {
-	handler := &testConnHandler{}
-	netMod, cancel, runDone := startTestApp(t, []string{"*"}, handler)
+	netMod, _, obs, cancel, runDone := startTestApp(t, []string{"*"})
 	defer func() {
 		cancel()
 		if err := <-runDone; err != nil {
@@ -555,15 +555,14 @@ func TestWebSocketAuthTimeoutAndRejections(t *testing.T) {
 		}, "client removed")
 	})
 
-	c, _, _ := handler.counts()
+	c, _, _ := obs.counts()
 	if c != 1 {
-		t.Fatalf("expected OnConnect only for the single authenticated connection, got %d", c)
+		t.Fatalf("expected ClientConnected only for the single authenticated connection, got %d", c)
 	}
 }
 
 func TestKickOldSessionAndLogoutDisconnectsWebSocket(t *testing.T) {
-	handler := &testConnHandler{}
-	netMod, cancel, runDone := startTestApp(t, []string{"*"}, handler)
+	netMod, _, obs, cancel, runDone := startTestApp(t, []string{"*"})
 	defer func() {
 		cancel()
 		if err := <-runDone; err != nil {
@@ -599,7 +598,7 @@ func TestKickOldSessionAndLogoutDisconnectsWebSocket(t *testing.T) {
 		t.Fatal("expected conn1 to be disconnected when conn2 authenticated for same account")
 	}
 	waitUntil(t, time.Second, func() bool {
-		c, _, d := handler.counts()
+		c, _, d := obs.counts()
 		return netMod.ClientCount() == 1 && c == 2 && d == 1
 	}, "conn1 disconnected and conn2 active")
 
@@ -614,14 +613,13 @@ func TestKickOldSessionAndLogoutDisconnectsWebSocket(t *testing.T) {
 		t.Fatal("expected conn2 to close on logout")
 	}
 	waitUntil(t, time.Second, func() bool {
-		_, _, d := handler.counts()
+		_, _, d := obs.counts()
 		return netMod.ClientCount() == 0 && d == 2
 	}, "conn2 disconnected after logout")
 }
 
 func TestAppShutdownClosesActiveWebSocketClients(t *testing.T) {
-	handler := &testConnHandler{}
-	netMod, cancel, runDone := startTestApp(t, []string{"*"}, handler)
+	netMod, _, obs, cancel, runDone := startTestApp(t, []string{"*"})
 
 	baseURL := "http://" + netMod.Addr()
 	wsURL := "ws://" + netMod.Addr() + "/ws"
@@ -637,7 +635,7 @@ func TestAppShutdownClosesActiveWebSocketClients(t *testing.T) {
 	defer conn2.CloseNow()
 
 	waitUntil(t, time.Second, func() bool {
-		c, _, _ := handler.counts()
+		c, _, _ := obs.counts()
 		return netMod.ClientCount() == 2 && c == 2
 	}, "2 clients connected")
 
@@ -656,14 +654,13 @@ func TestAppShutdownClosesActiveWebSocketClients(t *testing.T) {
 		t.Fatal("expected conn2 to close on shutdown")
 	}
 	waitUntil(t, time.Second, func() bool {
-		_, _, d := handler.counts()
+		_, _, d := obs.counts()
 		return d == 2
-	}, "OnDisconnect called for both clients")
+	}, "ClientDisconnected published for both clients")
 }
 
 func TestCustomEndpointsAndAppInfo(t *testing.T) {
-	handler := &testConnHandler{}
-	netMod, cancel, runDone := startTestAppWithOptions(t, network.Options{
+	netMod, _, _, cancel, runDone := startTestAppWithOptions(t, network.Options{
 		Name:              "Freelands Test",
 		Version:           "1.2.3",
 		Host:              "127.0.0.1",
@@ -673,7 +670,7 @@ func TestCustomEndpointsAndAppInfo(t *testing.T) {
 		WebsocketEndpoint: "/realtime",
 		TickRateHz:        30,
 		Logger:            logger.Nop(),
-	}, handler)
+	})
 	defer func() {
 		cancel()
 		if err := <-runDone; err != nil {

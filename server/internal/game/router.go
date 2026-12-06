@@ -3,26 +3,26 @@ package game
 import (
 	"errors"
 
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/network"
-	"github.com/LCmaster/freelands/server/internal/network/protocol"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	"github.com/google/uuid"
 )
 
 type router struct {
-	transport Transport
-	sessions  *sessionRegistry
-	stages    map[stage.StageID]*stage.Stage
-	tick      *uint64
-	movement  *systems.Movement
-	door      *systems.Door
-	dialogue  *systems.Dialogue
-	logger    *logger.Logger
+	bus      *events.Bus
+	sessions *sessionRegistry
+	stages   map[stage.StageID]*stage.Stage
+	tick     *uint64
+	movement *systems.Movement
+	door     *systems.Door
+	dialogue *systems.Dialogue
+	logger   *logger.Logger
 }
 
-func (r *router) handle(clientID network.ClientID, msg protocol.Message) {
+func (r *router) handle(clientID events.ClientID, msg protocol.Message) {
 	sess, ok := r.sessions.getByClient(clientID)
 	if !ok {
 		return
@@ -246,21 +246,21 @@ func (r *router) requireInteractTarget(sess *playerSession, msg protocol.Message
 	return s, targetID, true
 }
 
-func (r *router) send(id network.ClientID, msg protocol.Message) bool {
-	if r.transport == nil {
-		return false
-	}
-	return r.transport.Send(id, msg)
+func (r *router) send(id events.ClientID, msg protocol.Message) {
+	r.bus.Publish(events.SendMessage{
+		ClientID: id,
+		Message:  msg,
+	})
 }
 
-func (r *router) sendSnapshot(id network.ClientID, msg protocol.Message) {
-	if r.transport == nil {
-		return
-	}
-	r.transport.SendSnapshot(id, msg)
+func (r *router) sendSnapshot(id events.ClientID, msg protocol.Message) {
+	r.bus.Publish(events.SendSnapshot{
+		ClientID: id,
+		Message:  msg,
+	})
 }
 
-func (r *router) sendError(id network.ClientID, action, requestID string, err error) {
+func (r *router) sendError(id events.ClientID, action, requestID string, err error) {
 	var perr *protocol.ProtocolError
 	switch {
 	case errors.As(err, &perr):
@@ -279,7 +279,7 @@ func (r *router) sendError(id network.ClientID, action, requestID string, err er
 	}
 }
 
-func (r *router) sendInteractResponse(id network.ClientID, action, requestID string, targetID stage.EntityID, success bool, message string) {
+func (r *router) sendInteractResponse(id events.ClientID, action, requestID string, targetID stage.EntityID, success bool, message string) {
 	resp, err := protocol.NewResponse(action, requestID, protocol.InteractResponsePayload{
 		TargetID: targetID.String(),
 		Success:  success,
@@ -298,12 +298,7 @@ func (r *router) broadcastStage(s *stage.Stage, msg protocol.Message, exclude st
 			continue
 		}
 		if sess, ok := r.sessions.getByPlayer(pid); ok {
-			if !r.send(sess.clientID, msg) {
-				r.logger.Warn("Player reliable buffer full, dropping message",
-					logger.String("player_id", pid.String()),
-					logger.String("action", msg.Action),
-				)
-			}
+			r.send(sess.clientID, msg)
 		}
 	}
 }

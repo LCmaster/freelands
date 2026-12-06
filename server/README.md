@@ -8,25 +8,26 @@ Authoritative, server-driven multiplayer simulation written in Go.
 server/
 ├── cmd/server/main.go             # Composition root, config mapping, and build-time Version
 ├── internal/
-│   ├── app/                       # Lifecycle orchestrator (starts Game -> Network, stops Network -> Game)
+│   ├── app/                       # Lifecycle orchestrator (Game -> Network start, Network -> Game -> Bus stop)
 │   ├── auth/                      # Transport-free domain auth service and swappable stores/hashers
 │   ├── config/                    # .env + env + CLI config loading and validation (imported only by main)
+│   ├── events/                    # App-scoped synchronous pub/sub bus and cross-module client events
 │   ├── game/
-│   │   ├── game.go                # Game lifecycle, ConnectionHandler, bounded inbox, tick loop
+│   │   ├── game.go                # Game lifecycle, app-bus subscriptions, bounded inbox, tick loop
 │   │   ├── router.go              # Action decoding, stage guards, system dispatch, responses/broadcasts
 │   │   ├── sessions.go            # Active player session registry with kick-old eviction safety
 │   │   ├── snapshot.go            # Wire StageSnapshotPayload and EntitySnapshot builders
-│   │   ├── stage/                 # Self-contained stage ECS Store/Query, EventBus, Transform, loader
+│   │   ├── stage/                 # Self-contained stage ECS Store/Query, game EventBus, Transform, loader
 │   │   └── systems/               # Focused gameplay systems (Movement, Door, Dialogue)
 │   ├── logger/                    # Self-contained structured logger with typed fields and explicit DI
-│   └── network/
-│       ├── network.go             # HTTP server lifecycle, routing, and Options
-│       ├── auth_handler.go        # REST auth endpoints (/auth/register, /auth/login, /auth/logout)
-│       ├── ws_handler.go          # WebSocket upgrade, 5s token handshake gate, ConnectionHandler bridge
-│       ├── hub.go                 # Active WebSocket client registry and single-session-per-account policy
-│       ├── client.go              # Per-connection read/write pumps (Reliable + droppable Snapshots)
-│       ├── cors.go / health.go / info.go / logging.go
-│       └── protocol/              # Wire envelope, actions, CSNN errors, payloads
+│   ├── network/
+│   │   ├── network.go             # HTTP server lifecycle, routing, app-bus send subscriptions, and Options
+│   │   ├── auth_handler.go        # REST auth endpoints (/auth/register, /auth/login, /auth/logout)
+│   │   ├── ws_handler.go          # WebSocket upgrade, 5s token handshake gate, app-bus client event publishing
+│   │   ├── hub.go                 # Active WebSocket client registry and single-session-per-account policy
+│   │   ├── client.go              # Per-connection read/write pumps (Reliable + droppable Snapshots)
+│   │   └── cors.go / health.go / info.go / logging.go
+│   └── protocol/                  # Shared wire envelope, actions, CSNN errors, and payloads
 ├── .air.toml                      # Live-reload config watching server/ and ../data/
 ├── .env.example                   # Documented environment variable defaults
 └── go.mod
@@ -34,15 +35,16 @@ server/
 
 ## Architecture
 
-- **Self-contained modules:** Each internal module (`logger`, `auth`, `network`, `game`, `app`) defines its own `Options` struct and communicates via consumer-defined interfaces. Only `cmd/server/main.go` imports `internal/config`.
-- **WebSocket auth gate (`internal/network`):** Unauthenticated sockets must send a valid `session.handshake` with a login Bearer `token` within `SERVER_WS_AUTH_TIMEOUT` (default `5s`) before joining `hub` or notifying `game.OnConnect`. Duplicate logins for the same account evict the previous connection.
+- **Self-contained modules & two event scopes:** Each internal module (`logger`, `auth`, `network`, `game`, `app`) defines its own `Options` struct, and only `cmd/server/main.go` imports `internal/config`. Synchronous 1-way RPCs (such as `network` → `auth`) use narrow consumer interfaces, while cross-module runtime messaging (`network` ↔ `game`) flows through the app-scoped `internal/events.Bus` without any circular dependency.
+- **Game-scoped deferred bus (`internal/game/stage.EventBus`):** Intra-simulation gameplay domain facts (`StageTransitionEvent`, `DoorOpenedEvent`, `NPCSpokeEvent`, etc.) remain scoped inside `game` and flush deterministically at the end of each simulation tick.
+- **WebSocket auth gate (`internal/network`):** Unauthenticated sockets must send a valid `session.handshake` with a login Bearer `token` within `SERVER_WS_AUTH_TIMEOUT` (default `5s`) before joining `hub` or publishing `events.ClientConnected`. Duplicate logins for the same account evict the previous connection.
 - **Stage-per-world simulation (`internal/game`):** Each `stage.Stage` owns an isolated ECS `Store`, entities, spawn points, and players. `Game` runs a single-goroutine tick loop over its bounded `inbox` and active stages without cross-stage locks.
 
 ### Simulation Tick (`Game.step`)
 
 Each tick (`GAME_TICK_RATE_HZ`, default `20 Hz`):
 
-1. **`drainInbox()`** — processes queued `OnConnect`, `OnDisconnect`, and `OnMessage` closures, dispatching gameplay actions and sending direct responses/errors immediately.
+1. **`drainInbox()`** — processes queued `events.ClientConnected`, `events.ClientDisconnected`, and `events.ClientMessage` closures, dispatching gameplay actions and publishing direct `events.SendMessage` responses/errors immediately.
 2. **Tick systems** — advances active stages through ordered `tickSystem`s (e.g. `systems.Movement`).
 3. **`events.Flush()`** — delivers deferred domain events buffered on `stage.EventBus` (e.g. `StageTransitionEvent`).
 4. **`broadcastSnapshots()`** — encodes active stage snapshots onto each loaded player's 1-slot latest-wins `Snapshots` channel.
@@ -112,6 +114,6 @@ World content lives in `../data/`:
 ## Adding a Gameplay Feature
 
 1. Define any new ECS component and domain event in `internal/game/stage/components.go` and `internal/game/stage/events.go`, and register data-loaded components in `internal/game/stage/loader.go`.
-2. Add wire action constants and payloads in `internal/network/protocol/`.
+2. Add wire action constants and payloads in `internal/protocol/`.
 3. Implement gameplay behavior in `internal/game/systems/` (operating on `*stage.Stage`, emitting domain events onto `s.Events`).
 4. Wire the system in `internal/game/game.go` (and `tickSystems` if tickable), route client requests in `internal/game/router.go`, and expose any client-visible component fields in `internal/game/snapshot.go`.

@@ -11,6 +11,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/app"
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/config"
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
@@ -39,6 +40,7 @@ func main() {
 		logger.Bool("debug", cfg.Debug),
 	)
 
+	bus := events.NewBus()
 	authSvc := auth.NewInMemory(auth.Options{
 		TokenTTL: cfg.TokenTTL,
 		Logger:   log.WithModule("auth"),
@@ -59,7 +61,7 @@ func main() {
 		WSSendBufferSize:  cfg.WSSendBufferSize,
 		TickRateHz:        cfg.TickRateHz,
 		Logger:            log.WithModule("network"),
-	}, authSvc, nil)
+	}, bus, authSvc)
 
 	gameMod := game.New(game.Options{
 		TickRateHz:         cfg.TickRateHz,
@@ -68,14 +70,14 @@ func main() {
 		InboxBufferSize:    cfg.InboxBufferSize,
 		TickLagWarnPercent: cfg.TickLagWarnPercent,
 		Logger:             log.WithModule("game"),
-	}, netMod)
-	netMod.SetHandler(gameMod)
+	}, bus)
 
 	application, err := app.New(
 		app.Options{
 			ShutdownTimeout: cfg.ShutdownTimeout,
 			Logger:          log.WithModule("app"),
 		},
+		bus,
 		netMod,
 		gameMod,
 	)

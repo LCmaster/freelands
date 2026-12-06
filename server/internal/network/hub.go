@@ -4,20 +4,21 @@ import (
 	"sync"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
-	"github.com/LCmaster/freelands/server/internal/network/protocol"
+	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
 )
 
 type hub struct {
 	mu        sync.RWMutex
-	clients   map[ClientID]*client
+	clients   map[events.ClientID]*client
 	byAccount map[auth.AccountID]*client
 	closed    bool
 }
 
 func newHub() *hub {
 	return &hub{
-		clients:   make(map[ClientID]*client),
+		clients:   make(map[events.ClientID]*client),
 		byAccount: make(map[auth.AccountID]*client),
 	}
 }
@@ -47,7 +48,7 @@ func (h *hub) Add(c *client) bool {
 	return true
 }
 
-func (h *hub) Remove(id ClientID) {
+func (h *hub) Remove(id events.ClientID) {
 	h.mu.Lock()
 	c := h.clients[id]
 	if c != nil {
@@ -78,7 +79,7 @@ func (h *hub) DisconnectAccount(accountID auth.AccountID) {
 	}
 }
 
-func (h *hub) Send(id ClientID, msg protocol.Message) bool {
+func (h *hub) Send(id events.ClientID, msg protocol.Message) bool {
 	h.mu.RLock()
 	c := h.clients[id]
 	h.mu.RUnlock()
@@ -89,7 +90,7 @@ func (h *hub) Send(id ClientID, msg protocol.Message) bool {
 	return c.send(msg)
 }
 
-func (h *hub) SendSnapshot(id ClientID, msg protocol.Message) {
+func (h *hub) SendSnapshot(id events.ClientID, msg protocol.Message) {
 	h.mu.RLock()
 	c := h.clients[id]
 	h.mu.RUnlock()

@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
@@ -26,14 +27,18 @@ type Options struct {
 type App struct {
 	shutdownTimeout time.Duration
 	logger          *logger.Logger
+	bus             *events.Bus
 	network         *network.Network
 	game            *game.Game
 	started         atomic.Bool
 }
 
-func New(opts Options, net *network.Network, gm *game.Game) (*App, error) {
+func New(opts Options, bus *events.Bus, net *network.Network, gm *game.Game) (*App, error) {
 	if opts.ShutdownTimeout <= 0 {
 		return nil, fmt.Errorf("%w: shutdown timeout must be > 0", ErrInvalidOptions)
+	}
+	if bus == nil {
+		return nil, fmt.Errorf("%w: events bus is required", ErrMissingDependency)
 	}
 	if net == nil {
 		return nil, fmt.Errorf("%w: network is required", ErrMissingDependency)
@@ -50,6 +55,7 @@ func New(opts Options, net *network.Network, gm *game.Game) (*App, error) {
 	return &App{
 		shutdownTimeout: opts.ShutdownTimeout,
 		logger:          log,
+		bus:             bus,
 		network:         net,
 		game:            gm,
 	}, nil
@@ -62,6 +68,7 @@ func (a *App) Run(ctx context.Context) error {
 
 	a.logger.Info("Starting game")
 	if err := a.game.Start(ctx); err != nil {
+		a.bus.Close()
 		return fmt.Errorf("start game: %w", err)
 	}
 
@@ -90,6 +97,7 @@ func (a *App) Run(ctx context.Context) error {
 		case <-gameDone:
 		case <-rollbackCtx.Done():
 		}
+		a.bus.Close()
 		return errors.Join(fmt.Errorf("start network: %w", err), stopGameErr)
 	}
 
@@ -132,7 +140,7 @@ func (a *App) Run(ctx context.Context) error {
 		netWaitErr = fmt.Errorf("wait network shutdown: %w", shutdownCtx.Err())
 	}
 
-	// Stop game only after network has closed active clients and delivered final OnDisconnect events.
+	// Stop game only after network closes active clients and publishes final ClientDisconnected events.
 	a.logger.Info("Stopping game")
 	gameStopErr := a.game.Stop(shutdownCtx)
 	if gameStopErr != nil {
@@ -146,6 +154,8 @@ func (a *App) Run(ctx context.Context) error {
 	case <-shutdownCtx.Done():
 		gameWaitErr = fmt.Errorf("wait game shutdown: %w", shutdownCtx.Err())
 	}
+
+	a.bus.Close()
 
 	return errors.Join(runErr, netStopErr, netWaitErr, gameStopErr, gameWaitErr)
 }

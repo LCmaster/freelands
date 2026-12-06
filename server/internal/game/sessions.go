@@ -1,8 +1,8 @@
 package game
 
 import (
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/network"
 )
 
 type sessionState uint8
@@ -13,7 +13,7 @@ const (
 )
 
 type playerSession struct {
-	clientID       network.ClientID
+	clientID       events.ClientID
 	player         *stage.Player
 	stageID        stage.StageID
 	pendingStageID stage.StageID
@@ -22,13 +22,13 @@ type playerSession struct {
 }
 
 type sessionRegistry struct {
-	byClient map[network.ClientID]*playerSession
+	byClient map[events.ClientID]*playerSession
 	byPlayer map[stage.PlayerID]*playerSession
 }
 
 func newSessionRegistry() *sessionRegistry {
 	return &sessionRegistry{
-		byClient: make(map[network.ClientID]*playerSession),
+		byClient: make(map[events.ClientID]*playerSession),
 		byPlayer: make(map[stage.PlayerID]*playerSession),
 	}
 }
@@ -44,8 +44,8 @@ func (r *sessionRegistry) add(sess *playerSession) (evicted *playerSession) {
 }
 
 // removeByClient only deletes byPlayer if it still points to the removed session
-// so a late OnDisconnect for a kicked client cannot evict its replacement.
-func (r *sessionRegistry) removeByClient(id network.ClientID) *playerSession {
+// so a late ClientDisconnected for a kicked client cannot evict its replacement.
+func (r *sessionRegistry) removeByClient(id events.ClientID) *playerSession {
 	sess, ok := r.byClient[id]
 	if !ok {
 		return nil
@@ -57,7 +57,7 @@ func (r *sessionRegistry) removeByClient(id network.ClientID) *playerSession {
 	return sess
 }
 
-func (r *sessionRegistry) getByClient(id network.ClientID) (*playerSession, bool) {
+func (r *sessionRegistry) getByClient(id events.ClientID) (*playerSession, bool) {
 	sess, ok := r.byClient[id]
 	return sess, ok
 }

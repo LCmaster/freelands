@@ -8,12 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/network"
-	"github.com/LCmaster/freelands/server/internal/network/protocol"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	"github.com/google/uuid"
 )
 
@@ -41,11 +40,6 @@ const (
 	gameStateStopped
 )
 
-type Transport interface {
-	Send(id network.ClientID, msg protocol.Message) bool
-	SendSnapshot(id network.ClientID, msg protocol.Message)
-}
-
 type tickSystem interface {
 	Name() string
 	Tick(s *stage.Stage, dt float64)
@@ -58,7 +52,6 @@ type Game struct {
 	tickLagWarnPercent float64
 	tick               uint64
 	logger             *logger.Logger
-	transport          Transport
 
 	stages         map[stage.StageID]*stage.Stage
 	defaultStageID stage.StageID
@@ -70,12 +63,13 @@ type Game struct {
 
 	mu        sync.Mutex
 	state     gameState
+	unsubs    []func()
 	stopCh    chan struct{}
 	stoppedCh chan struct{}
 	stopOnce  sync.Once
 }
 
-func New(opts Options, transport Transport) *Game {
+func New(opts Options, bus *events.Bus) *Game {
 	log := opts.Logger
 	if log == nil {
 		log = logger.Nop()
@@ -94,7 +88,7 @@ func New(opts Options, transport Transport) *Game {
 	}
 
 	sessions := newSessionRegistry()
-	events := stage.NewEventBus()
+	gameEvents := stage.NewEventBus()
 	stages := make(map[stage.StageID]*stage.Stage)
 	movementSys := systems.NewMovement()
 	doorSys := systems.NewDoor()
@@ -106,10 +100,9 @@ func New(opts Options, transport Transport) *Game {
 		tickRateHz:         tickRateHz,
 		tickLagWarnPercent: lagWarnPercent,
 		logger:             log,
-		transport:          transport,
 		stages:             stages,
 		sessions:           sessions,
-		events:             events,
+		events:             gameEvents,
 		tickSystems: []tickSystem{
 			movementSys,
 		},
@@ -118,17 +111,38 @@ func New(opts Options, transport Transport) *Game {
 		stoppedCh: make(chan struct{}),
 	}
 	g.router = &router{
-		transport: transport,
-		sessions:  sessions,
-		stages:    stages,
-		tick:      &g.tick,
-		movement:  movementSys,
-		door:      doorSys,
-		dialogue:  dialogueSys,
-		logger:    log,
+		bus:      bus,
+		sessions: sessions,
+		stages:   stages,
+		tick:     &g.tick,
+		movement: movementSys,
+		door:     doorSys,
+		dialogue: dialogueSys,
+		logger:   log,
 	}
 
-	stage.On(events, g.handleStageTransition)
+	stage.On(gameEvents, g.handleStageTransition)
+
+	if bus != nil {
+		g.unsubs = append(g.unsubs,
+			events.On(bus, func(evt events.ClientConnected) {
+				g.enqueue(func() {
+					g.handleConnect(evt)
+				})
+			}),
+			events.On(bus, func(evt events.ClientMessage) {
+				g.enqueue(func() {
+					g.router.handle(evt.ClientID, evt.Message)
+				})
+			}),
+			events.On(bus, func(evt events.ClientDisconnected) {
+				g.enqueue(func() {
+					g.handleDisconnect(evt.ClientID)
+				})
+			}),
+		)
+	}
+
 	return g
 }
 
@@ -232,24 +246,6 @@ func (g *Game) Stop(ctx context.Context) error {
 	}
 }
 
-func (g *Game) OnConnect(id network.ClientID, identity auth.Identity) {
-	g.enqueue(func() {
-		g.handleConnect(id, identity)
-	})
-}
-
-func (g *Game) OnMessage(_ context.Context, id network.ClientID, msg protocol.Message) {
-	g.enqueue(func() {
-		g.router.handle(id, msg)
-	})
-}
-
-func (g *Game) OnDisconnect(id network.ClientID, _ auth.Identity) {
-	g.enqueue(func() {
-		g.handleDisconnect(id)
-	})
-}
-
 func (g *Game) enqueue(fn func()) {
 	select {
 	case <-g.stopCh:
@@ -281,8 +277,19 @@ func (g *Game) finalizeRun() {
 }
 
 func (g *Game) finalizeShutdown() {
+	g.unsubscribe()
 	g.drainInbox()
 	g.events.Close()
+}
+
+func (g *Game) unsubscribe() {
+	g.mu.Lock()
+	unsubs := g.unsubs
+	g.unsubs = nil
+	g.mu.Unlock()
+	for _, unsub := range unsubs {
+		unsub()
+	}
 }
 
 func (g *Game) drainInbox() {
@@ -319,24 +326,24 @@ func (g *Game) step(dt float64) {
 	g.broadcastSnapshots()
 }
 
-func (g *Game) handleConnect(clientID network.ClientID, identity auth.Identity) {
+func (g *Game) handleConnect(evt events.ClientConnected) {
 	defStage, ok := g.stages[g.defaultStageID]
 	if !ok {
 		g.logger.Error("Default stage not found on client connect",
-			logger.String("client_id", clientID.String()),
+			logger.String("client_id", evt.ClientID.String()),
 			logger.String("default_stage_id", g.defaultStageID.String()),
 		)
 		return
 	}
 
-	playerID := stage.PlayerID(identity.AccountID)
-	name := identity.Username
+	playerID := stage.PlayerID(evt.AccountID)
+	name := evt.Username
 	if name == "" {
 		name = "Adventurer-" + uuid.UUID(playerID).String()[:6]
 	}
 
 	sess := &playerSession{
-		clientID: clientID,
+		clientID: evt.ClientID,
 		player: &stage.Player{
 			ID:   playerID,
 			Name: name,
@@ -357,7 +364,7 @@ func (g *Game) handleConnect(clientID network.ClientID, identity auth.Identity) 
 		g.logger.Error("Failed to encode stage.load event", logger.Err(err))
 		return
 	}
-	g.router.send(clientID, loadEvt)
+	g.router.send(evt.ClientID, loadEvt)
 
 	g.logger.Info("Player connected to game",
 		logger.String("player_id", playerID.String()),
@@ -366,7 +373,7 @@ func (g *Game) handleConnect(clientID network.ClientID, identity auth.Identity) 
 	)
 }
 
-func (g *Game) handleDisconnect(clientID network.ClientID) {
+func (g *Game) handleDisconnect(clientID events.ClientID) {
 	sess := g.sessions.removeByClient(clientID)
 	if sess == nil {
 		return

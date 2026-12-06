@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/network/protocol"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
+	"github.com/google/uuid"
 )
 
 const (
@@ -20,12 +22,6 @@ const (
 	authWriteTimeout           = 1 * time.Second
 	defaultHandshakeTickRateHz = 20
 )
-
-type ConnectionHandler interface {
-	OnConnect(id ClientID, identity auth.Identity)
-	OnMessage(ctx context.Context, id ClientID, msg protocol.Message)
-	OnDisconnect(id ClientID, identity auth.Identity)
-}
 
 type wsConfig struct {
 	allowedOrigins []string
@@ -38,18 +34,22 @@ type wsConfig struct {
 type wsHandler struct {
 	acceptOpts     *ws.AcceptOptions
 	hub            *hub
+	bus            *events.Bus
 	auth           AuthService
 	logger         *logger.Logger
 	writeTimeout   time.Duration
 	sendBufferSize int
 	tickRateHz     int
+	stopCtx        context.Context
+	cancelStop     context.CancelFunc
 
 	mu          sync.RWMutex
-	handler     ConnectionHandler
 	authTimeout time.Duration
+	closed      bool
+	wg          sync.WaitGroup
 }
 
-func newWSHandler(cfg wsConfig, hub *hub, authSvc AuthService, handler ConnectionHandler, log *logger.Logger) *wsHandler {
+func newWSHandler(cfg wsConfig, hub *hub, bus *events.Bus, authSvc AuthService, log *logger.Logger) *wsHandler {
 	if log == nil {
 		log = logger.Nop()
 	}
@@ -62,23 +62,21 @@ func newWSHandler(cfg wsConfig, hub *hub, authSvc AuthService, handler Connectio
 		tickRateHz = defaultHandshakeTickRateHz
 	}
 
+	stopCtx, cancelStop := context.WithCancel(context.Background())
+
 	return &wsHandler{
 		acceptOpts:     buildAcceptOptions(cfg.allowedOrigins),
 		hub:            hub,
+		bus:            bus,
 		auth:           authSvc,
 		logger:         log,
 		writeTimeout:   cfg.writeTimeout,
 		sendBufferSize: cfg.sendBufferSize,
 		tickRateHz:     tickRateHz,
-		handler:        handler,
+		stopCtx:        stopCtx,
+		cancelStop:     cancelStop,
 		authTimeout:    authTimeout,
 	}
-}
-
-func (h *wsHandler) SetHandler(handler ConnectionHandler) {
-	h.mu.Lock()
-	h.handler = handler
-	h.mu.Unlock()
 }
 
 func (h *wsHandler) SetAuthTimeout(d time.Duration) {
@@ -90,18 +88,45 @@ func (h *wsHandler) SetAuthTimeout(d time.Duration) {
 	h.mu.Unlock()
 }
 
-func (h *wsHandler) getHandler() ConnectionHandler {
-	h.mu.RLock()
-	handler := h.handler
-	h.mu.RUnlock()
-	return handler
-}
-
 func (h *wsHandler) getAuthTimeout() time.Duration {
 	h.mu.RLock()
 	d := h.authTimeout
 	h.mu.RUnlock()
 	return d
+}
+
+func (h *wsHandler) trackConn() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed || h.hub.IsClosed() || h.auth == nil {
+		return false
+	}
+	h.wg.Add(1)
+	return true
+}
+
+// closeAndWait tears down all active WebSocket handlers and waits until their
+// defers (including ClientDisconnected publication) complete before returning.
+func (h *wsHandler) closeAndWait(ctx context.Context) error {
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+
+	h.cancelStop()
+	h.hub.CloseAll()
+
+	done := make(chan struct{})
+	go func() {
+		h.wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func buildAcceptOptions(allowedOrigins []string) *ws.AcceptOptions {
@@ -124,10 +149,16 @@ func buildAcceptOptions(allowedOrigins []string) *ws.AcceptOptions {
 }
 
 func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.hub.IsClosed() || h.auth == nil {
+	if !h.trackConn() {
 		http.Error(w, "server shutting down", http.StatusServiceUnavailable)
 		return
 	}
+	defer h.wg.Done()
+
+	connCtx, cancelConn := context.WithCancel(r.Context())
+	defer cancelConn()
+	unlinkStop := context.AfterFunc(h.stopCtx, cancelConn)
+	defer unlinkStop()
 
 	connLog := h.logger.With(logger.String("remote_addr", r.RemoteAddr))
 	wsConn, err := ws.Accept(w, r, h.acceptOpts)
@@ -136,7 +167,7 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	identity, reqID, ok := h.authenticate(r.Context(), wsConn, connLog)
+	identity, reqID, ok := h.authenticate(connCtx, wsConn, connLog)
 	if !ok {
 		wsConn.CloseNow()
 		return
@@ -162,21 +193,25 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	c.send(resp)
 
-	if handler := h.getHandler(); handler != nil {
-		handler.OnConnect(c.id, identity)
-	}
+	h.bus.Publish(events.ClientConnected{
+		ClientID:  c.id,
+		AccountID: uuid.UUID(identity.AccountID),
+		Username:  identity.Username,
+	})
 	defer func() {
 		h.hub.Remove(c.id)
-		if handler := h.getHandler(); handler != nil {
-			handler.OnDisconnect(c.id, identity)
-		}
+		h.bus.Publish(events.ClientDisconnected{
+			ClientID:  c.id,
+			AccountID: uuid.UUID(identity.AccountID),
+		})
 	}()
 
 	c.logger.Info("WebSocket connection established")
-	c.run(r.Context(), func(ctx context.Context, msg protocol.Message) {
-		if handler := h.getHandler(); handler != nil {
-			handler.OnMessage(ctx, c.id, msg)
-		}
+	c.run(connCtx, func(_ context.Context, msg protocol.Message) {
+		h.bus.Publish(events.ClientMessage{
+			ClientID: c.id,
+			Message:  msg,
+		})
 	})
 	c.logger.Info("WebSocket connection closed")
 }
