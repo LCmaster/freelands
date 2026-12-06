@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { PUBLIC_WS_URL } from '$app/env/public';
+	import { PUBLIC_API_URL, PUBLIC_WS_URL } from '$app/env/public';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
+	import { loginAccount, logoutAccount, registerAccount } from '#lib/net/auth.ts';
 	import { GameConnection } from '#lib/net/connection.ts';
 	import {
 		Action,
+		ErrorCode,
 		type EntitySnapshot,
 		type InteractAction,
 		type ServerMessage
@@ -22,7 +24,10 @@
 
 	const STAGE_SIZE = 40;
 
-	let playerName = $state('Aldric');
+	let username = $state('Aldric');
+	let password = $state('');
+	let authToken = $state('');
+	let authBusy = $state(false);
 	let autoLoadStage = $state(true);
 	let status = $state<ConnectionStatus>('disconnected');
 	let playerId = $state('');
@@ -51,7 +56,7 @@
 
 	const connection = new GameConnection({
 		onOpen: () => {
-			connection.sendHandshake(playerName);
+			connection.sendHandshake(authToken);
 		},
 		onMessage: (msg: ServerMessage) => {
 			switch (msg.action) {
@@ -97,6 +102,12 @@
 					);
 					break;
 
+				case Action.PlayerMove:
+					if (!msg.payload.success) {
+						addLog('error', 'Move', 'Movement failed.');
+					}
+					break;
+
 				case Action.DoorOpen:
 				case Action.DoorClose:
 				case Action.NPCTalk:
@@ -108,6 +119,12 @@
 					break;
 
 				case Action.Error:
+					if (
+						msg.payload.code === ErrorCode.Unauthorized ||
+						msg.payload.code === ErrorCode.AuthTimeout
+					) {
+						authToken = '';
+					}
 					addLog('error', 'Error', `[${msg.payload.code}] ${msg.payload.message}`);
 					break;
 			}
@@ -119,12 +136,16 @@
 			status = 'error';
 			addLog('error', 'System', 'WebSocket error');
 		},
-		onClose: (code) => {
+		onClose: (code, reason) => {
 			if (status !== 'error') {
 				status = 'disconnected';
 			}
 			entities = [];
-			addLog('system', 'System', `Disconnected (${code})`);
+			addLog(
+				'system',
+				'System',
+				reason ? `Disconnected (${code}: ${reason})` : `Disconnected (${code})`
+			);
 		}
 	});
 
@@ -134,22 +155,58 @@
 		connection.sendStageLoaded(stageId);
 	}
 
-	function connect() {
+	async function authenticateAndConnect(mode: 'login' | 'register') {
+		if (authBusy) return;
+
+		const trimmedUser = username.trim();
+		if (!trimmedUser) {
+			addLog('error', 'Auth', 'Username is required.');
+			return;
+		}
+		if (!password) {
+			addLog('error', 'Auth', 'Password is required.');
+			return;
+		}
+		if (mode === 'register' && password.length < 8) {
+			addLog('error', 'Auth', 'Password must be at least 8 characters.');
+			return;
+		}
+
+		authBusy = true;
 		status = 'connecting';
 		stageId = '';
 		stageName = '';
 		entities = [];
 		tick = 0;
+
 		try {
+			if (mode === 'register') {
+				await registerAccount(PUBLIC_API_URL, trimmedUser, password);
+				addLog('system', 'Auth', `Registered account ${trimmedUser}`);
+			}
+			const session = await loginAccount(PUBLIC_API_URL, trimmedUser, password);
+			authToken = session.token;
 			connection.connect(PUBLIC_WS_URL);
 		} catch (err) {
 			status = 'error';
-			addLog('error', 'System', err instanceof Error ? err.message : String(err));
+			addLog('error', 'Auth', err instanceof Error ? err.message : String(err));
+		} finally {
+			authBusy = false;
 		}
 	}
 
-	function disconnect() {
-		connection.disconnect();
+	function handleLoginSubmit(event: SubmitEvent) {
+		event.preventDefault();
+		void authenticateAndConnect('login');
+	}
+
+	function logout() {
+		const token = authToken;
+		authToken = '';
+		if (token) {
+			void logoutAccount(PUBLIC_API_URL, token).catch(() => {});
+		}
+		connection.disconnect('Logged out');
 	}
 
 	function handleMove(x: number, z: number) {
@@ -185,7 +242,7 @@
 		onInteract={handleInteract}
 	/>
 
-	<!-- Minimal top-left connection / stage HUD -->
+	<!-- Minimal top-left auth / stage HUD -->
 	<div class="pointer-events-none fixed top-3 left-3 flex flex-wrap items-center gap-2">
 		<div
 			class="pointer-events-auto flex flex-wrap items-center gap-2 rounded bg-black/70 px-3 py-2 text-xs text-white"
@@ -196,24 +253,48 @@
 			{/if}
 
 			{#if status === 'disconnected' || status === 'error'}
-				<input
-					type="text"
-					bind:value={playerName}
-					placeholder="Name"
-					aria-label="Player name"
-					class="w-28 rounded border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white"
-				/>
-				<label class="flex items-center gap-1 text-gray-300">
-					<input type="checkbox" bind:checked={autoLoadStage} class="rounded border-gray-600" />
-					<span>Auto</span>
-				</label>
-				<button
-					type="button"
-					onclick={connect}
-					class="rounded bg-indigo-600 px-2.5 py-1 font-medium text-white hover:bg-indigo-500"
-				>
-					Connect
-				</button>
+				<form onsubmit={handleLoginSubmit} class="flex flex-wrap items-center gap-2">
+					<input
+						type="text"
+						bind:value={username}
+						disabled={authBusy}
+						placeholder="Username"
+						aria-label="Username"
+						class="w-28 rounded border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white disabled:opacity-50"
+					/>
+					<input
+						type="password"
+						bind:value={password}
+						disabled={authBusy}
+						placeholder="Password"
+						aria-label="Password"
+						class="w-28 rounded border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white disabled:opacity-50"
+					/>
+					<label class="flex items-center gap-1 text-gray-300">
+						<input
+							type="checkbox"
+							bind:checked={autoLoadStage}
+							disabled={authBusy}
+							class="rounded border-gray-600"
+						/>
+						<span>Auto</span>
+					</label>
+					<button
+						type="submit"
+						disabled={authBusy}
+						class="rounded bg-indigo-600 px-2.5 py-1 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+					>
+						Login
+					</button>
+					<button
+						type="button"
+						disabled={authBusy}
+						onclick={() => void authenticateAndConnect('register')}
+						class="rounded bg-slate-600 px-2.5 py-1 font-medium text-white hover:bg-slate-500 disabled:opacity-50"
+					>
+						Register
+					</button>
+				</form>
 			{:else}
 				{#if status === 'loading_stage'}
 					<button
@@ -226,10 +307,10 @@
 				{/if}
 				<button
 					type="button"
-					onclick={disconnect}
+					onclick={logout}
 					class="rounded bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-500"
 				>
-					Disconnect
+					Logout
 				</button>
 			{/if}
 		</div>
@@ -242,7 +323,7 @@
 	>
 		<div class="flex flex-1 flex-col gap-1 overflow-y-auto pr-1">
 			{#if messages.length === 0}
-				<p class="m-auto text-gray-400">Connect and click the ground to move.</p>
+				<p class="m-auto text-gray-400">Login or register, then click the ground to move.</p>
 			{:else}
 				{#each messages as msg (msg.id)}
 					<div class="break-words">

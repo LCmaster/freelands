@@ -45,6 +45,8 @@ export const ErrorCode = {
 	Session: 2000,
 	HandshakeRequired: 2001,
 	AlreadyHandshaked: 2002,
+	Unauthorized: 2003,
+	AuthTimeout: 2004,
 
 	// 3xxx Stage / World
 	Stage: 3000,
@@ -114,7 +116,12 @@ export interface EntitySnapshot {
 export interface HandshakeRequestPayload {
 	protocol_version: string;
 	client_version: string;
+	token: string;
 	player_name?: string;
+}
+
+export interface MoveResponsePayload {
+	success: boolean;
 }
 
 export interface StageLoadedPayload {
@@ -226,6 +233,12 @@ export type ServerMessage =
 			action: typeof Action.Handshake;
 			request_id?: string;
 			payload: HandshakeResponsePayload;
+	  }
+	| {
+			type: 'response';
+			action: typeof Action.PlayerMove;
+			request_id?: string;
+			payload: MoveResponsePayload;
 	  }
 	| {
 			type: 'event';
@@ -476,6 +489,17 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 					player_name: p.player_name,
 					text: p.text
 				}
+			};
+
+		case Action.PlayerMove:
+			if (parsed.type !== 'response' || typeof p.success !== 'boolean') {
+				return null;
+			}
+			return {
+				type: 'response',
+				action: Action.PlayerMove,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: { success: p.success }
 			};
 
 		case Action.DoorOpen:

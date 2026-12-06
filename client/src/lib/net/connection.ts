@@ -89,14 +89,14 @@ export class GameConnection {
 		return requestId;
 	}
 
-	sendHandshake(playerName: string, clientVersion = '0.1.0'): string | null {
+	sendHandshake(token: string, clientVersion = '0.1.0'): string | null {
 		return this.send({
 			type: 'request',
 			action: Action.Handshake,
 			payload: {
 				protocol_version: PROTOCOL_VERSION,
 				client_version: clientVersion,
-				player_name: playerName.trim()
+				token
 			}
 		});
 	}

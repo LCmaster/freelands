@@ -77,6 +77,10 @@ describe('shared protocol fixtures', () => {
 		expect(errorSubsystem(ErrorCode.OutOfRange)).toBe(2);
 		expect(isServerError(ErrorCode.Internal)).toBe(true);
 		expect(isServerError(ErrorCode.OutOfRange)).toBe(false);
+		expect(ErrorCode.Unauthorized).toBe(2003);
+		expect(errorCategory(ErrorCode.Unauthorized)).toBe(ErrorCategory.Session);
+		expect(ErrorCode.AuthTimeout).toBe(2004);
+		expect(errorCategory(ErrorCode.AuthTimeout)).toBe(ErrorCategory.Session);
 	});
 
 	it('rejects snapshots with invalid door component shapes', () => {
@@ -100,5 +104,28 @@ describe('shared protocol fixtures', () => {
 		});
 
 		expect(parseServerMessage(invalidSnapshot)).toBeNull();
+	});
+
+	it('rejects invalid player.move responses', () => {
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'response',
+					action: 'player.move',
+					request_id: 'req-3',
+					payload: { success: 'yes' }
+				})
+			)
+		).toBeNull();
+
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'player.move',
+					payload: { success: true }
+				})
+			)
+		).toBeNull();
 	});
 });

@@ -2,14 +2,14 @@
 
 **Version:** `1.0`  
 **Status:** Active  
-**Transport:** WebSocket  
+**Transport:** HTTP REST (Auth & Discovery) + WebSocket (Realtime Gameplay)  
 **Encoding:** UTF-8 JSON (codec isolated for future binary swap)
 
 ---
 
 ## 1. Overview
 
-Client and server communicate over WebSocket using typed JSON envelopes:
+Client and server communicate over HTTP REST for account authentication/discovery and over WebSocket using typed JSON envelopes for realtime gameplay:
 
 * **`request` (Client → Server):** Carries a namespaced `action`, optional `request_id`, and `payload`. The server validates the request and replies using a `response` with the same `request_id` (or processes the action and emits stage events).
 * **`response` (Server → Client only):** Direct reply to a client `request`, echoing `request_id`. Delivered on the connection's **reliable** channel.
@@ -17,17 +17,28 @@ Client and server communicate over WebSocket using typed JSON envelopes:
   * **Reliable events** (`stage.load`, `player.joined`, `player.left`, `chat.message`, `server.broadcast`) — queued on the `Reliable` channel and prioritized over snapshots.
   * **Droppable / latest-wins events** (`snapshot`) — queued on a 1-slot `Snapshots` channel where newer snapshots evict unread stale ones.
 
-Both the Go server ([server/internal/protocol](../server/internal/protocol/protocol.go)) and TypeScript client ([client/src/lib/protocol](../client/src/lib/protocol/index.ts)) implement this specification and are verified against shared golden fixtures in [docs/protocol-fixtures/](protocol-fixtures/valid.json).
+Both the Go server ([server/internal/network/protocol](../server/internal/network/protocol/protocol.go)) and TypeScript client ([client/src/lib/protocol](../client/src/lib/protocol/index.ts)) implement this specification and are verified against shared golden fixtures in [docs/protocol-fixtures/](protocol-fixtures/valid.json).
 
 ---
 
-## 2. Transport & Limits
+## 2. Transport, HTTP Endpoints & Limits
 
-* **Development endpoint:** `ws://localhost:4321/ws`
-* **Production endpoint:** `wss://<server-domain>/ws`
-* **Max incoming message size:** `4 KiB` (`4096` bytes)
+* **Development base URLs:** `http://localhost:4321/api` and `ws://localhost:4321/ws`
+* **Production endpoints:** `https://<server-domain>/api` and `wss://<server-domain>/ws`
+* **Max incoming WebSocket message size:** `4 KiB` (`4096` bytes)
+* **Max auth JSON body size:** `4 KiB` (`4096` bytes)
 * **Identifiers:**
-  * `player_id`, `stage_id`, `entity.id`: UUID strings.
+  * `account_id`, `player_id`, `stage_id`, `entity.id`: UUID strings.
+
+### HTTP REST Endpoints
+
+| Method & Path | Auth | Request / Response |
+|---|---|---|
+| `GET /api/info` | None | `200 OK` `{ name, version, protocol: { version, supported_versions }, endpoints: { http, websocket } }` |
+| `GET /api/health` | None | `200 OK` `{ status, uptime_seconds, timestamp }` |
+| `POST /api/auth/register` | None | Body `{ username, password }` → `201 Created` `{ account_id, username }`; `400` validation error; `409` username taken |
+| `POST /api/auth/login` | None | Body `{ username, password }` → `200 OK` `{ token, expires_at, account_id, username }`; `401` invalid credentials |
+| `POST /api/auth/logout` | `Authorization: Bearer <token>` | `204 No Content` (revokes token and closes active WebSocket for that account); `401` missing/invalid token |
 
 ---
 
@@ -55,18 +66,22 @@ Both the Go server ([server/internal/protocol](../server/internal/protocol/proto
 
 ```text
 Client                             Server
-  | ----- WebSocket Connect -----> |
-  | -- request: session.handshake> |  Validate version; assign Player UUID
-  | <- response: session.handshake |  (Reliable, echoes request_id)
+  | -- POST /api/auth/login -----> |  Verify credentials
+  | <- 200 OK { token, ... } ----- |
+  | ----- WebSocket Connect -----> |  Start SERVER_WS_AUTH_TIMEOUT (default 5s)
+  | -- request: session.handshake> |  Validate version + Bearer token
+  | <- response: session.handshake |  (Reliable; assigns AccountID & Username)
   | <- event: stage.load --------- |  (Reliable; player is in stage.loading state)
   |   [client loads 3D stage]      |
   | -- request: stage.loaded ----> |  Validate pending stage_id; spawn avatar
   | <- event: snapshot ----------- |  (Initial snapshot, Reliable)
   |                                |  Broadcast event: player.joined to others in stage
-  | <- event: snapshot ----------- |  (20 Hz, droppable latest-wins)
+  | <- event: snapshot ----------- |  (GAME_TICK_RATE_HZ, droppable latest-wins)
 ```
 
-Keeping the player in `stage.loading` until `stage.loaded` prevents other players from seeing the player before their client finishes loading the stage.
+* **Authentication gate:** Before registering a socket in the active hub or entering gameplay, the client must complete `session.handshake` with a valid `token` within `SERVER_WS_AUTH_TIMEOUT` (default `5s`). On timeout (`2004`) or invalid token (`2003`), the server sends an `error` frame and closes the socket with WebSocket status `1008` (Policy Violation).
+* **Single active socket per account:** A new authenticated WebSocket connection for an account disconnects any existing active socket for that account (`1008`, `"logged in from another location"`).
+* **Stage loading state:** Keeping the player in `stage.loading` until `stage.loaded` prevents other players from seeing the player before their client finishes loading the stage.
 
 ---
 
@@ -76,7 +91,7 @@ Keeping the player in `stage.loading` until `stage.loaded` prevents other player
 
 | Action | Payload | Description |
 |---|---|---|
-| `session.handshake` | `{ protocol_version, client_version, player_name? }` | Negotiates protocol `"1.0"` and optional display name (`<= 32` chars) |
+| `session.handshake` | `{ protocol_version, client_version, token, player_name? }` | Negotiates protocol `"1.0"` and authenticates with login `token` (`player_name` optional, `<= 32` chars; server uses authenticated account username) |
 | `stage.loaded` | `{ stage_id }` | Confirms client finished loading `stage_id` and is ready to spawn |
 | `player.move` | `{ x, z }` | Authoritative destination on the XZ plane (finite floats, clamped to stage bounds) |
 | `chat.message` | `{ text }` | Sends a chat message (`1..256` chars) to the player's **current stage only** |
@@ -89,6 +104,7 @@ Keeping the player in `stage.loading` until `stage.loaded` prevents other player
 | Type | Action | Channel | Payload |
 |---|---|---|---|
 | `response` | `session.handshake` | Reliable | `{ success, player_id, player_name, protocol_version, tick_rate_hz }` |
+| `response` | `player.move` | Reliable | `{ success }` |
 | `response` | `door.open` / `door.close` / `npc.talk` | Reliable | `{ target_id, success, message? }` |
 | `event` | `stage.load` | Reliable | `{ stage_id, stage_name }` |
 | `event` | `snapshot` | Latest-wins | `{ stage_id, tick, entities[] }` |
@@ -138,6 +154,8 @@ Error codes follow a 4-digit `CSNN` structure used exclusively on `action: "erro
 | `2000` | `ErrSession` | Generic session error |
 | `2001` | `ErrHandshakeRequired` | Gameplay request sent before `session.handshake` completed |
 | `2002` | `ErrAlreadyHandshaked` | Duplicate `session.handshake` on an active session |
+| `2003` | `ErrUnauthorized` | Invalid or expired authentication token during handshake |
+| `2004` | `ErrAuthTimeout` | Client did not complete authentication handshake within deadline |
 | `3000` | `ErrStage` | Generic stage error |
 | `3001` | `ErrInvalidStageState` | Action disallowed in current stage state (e.g. while loading) |
 | `3002` | `ErrStageNotFound` | Referenced stage does not exist |

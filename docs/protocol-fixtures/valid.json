@@ -9,6 +9,7 @@
 			"payload": {
 				"protocol_version": "1.0",
 				"client_version": "0.1.0",
+				"token": "session-token-example",
 				"player_name": "Aldric"
 			}
 		}
@@ -130,6 +131,18 @@
 			"payload": {
 				"x": 15.5,
 				"z": 24.25
+			}
+		}
+	},
+	{
+		"name": "player_move_response",
+		"direction": "s2c",
+		"message": {
+			"type": "response",
+			"action": "player.move",
+			"request_id": "req-3",
+			"payload": {
+				"success": true
 			}
 		}
 	},

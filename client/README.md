@@ -31,8 +31,8 @@ Make sure the Go server is running (see `../server/README.md`), then open the Vi
 
 ### Environment Variables
 
-| Variable | Default | Description |
-|---|---|---|
+| Variable        | Default                  | Description               |
+| --------------- | ------------------------ | ------------------------- |
 | `PUBLIC_WS_URL` | `ws://localhost:4321/ws` | Game server WebSocket URL |
 
 ### Controls
