@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
 )
@@ -26,15 +27,19 @@ type App struct {
 	shutdownTimeout time.Duration
 	logger          *logger.Logger
 	network         *network.Network
+	game            *game.Game
 	started         atomic.Bool
 }
 
-func New(opts Options, net *network.Network) (*App, error) {
+func New(opts Options, net *network.Network, gm *game.Game) (*App, error) {
 	if opts.ShutdownTimeout <= 0 {
 		return nil, fmt.Errorf("%w: shutdown timeout must be > 0", ErrInvalidOptions)
 	}
 	if net == nil {
 		return nil, fmt.Errorf("%w: network is required", ErrMissingDependency)
+	}
+	if gm == nil {
+		return nil, fmt.Errorf("%w: game is required", ErrMissingDependency)
 	}
 
 	log := opts.Logger
@@ -46,6 +51,7 @@ func New(opts Options, net *network.Network) (*App, error) {
 		shutdownTimeout: opts.ShutdownTimeout,
 		logger:          log,
 		network:         net,
+		game:            gm,
 	}, nil
 }
 
@@ -54,16 +60,43 @@ func (a *App) Run(ctx context.Context) error {
 		return ErrAlreadyRunning
 	}
 
+	a.logger.Info("Starting game")
+	if err := a.game.Start(ctx); err != nil {
+		return fmt.Errorf("start game: %w", err)
+	}
+
+	gameCtx, cancelGame := context.WithCancel(context.Background())
+	defer cancelGame()
+
+	gameDone := make(chan struct{})
+	fatalErr := make(chan error, 2)
+	go func() {
+		defer close(gameDone)
+		if err := a.game.Run(gameCtx); err != nil {
+			select {
+			case fatalErr <- fmt.Errorf("run game: %w", err):
+			default:
+			}
+		}
+	}()
+
 	a.logger.Info("Starting network")
 	if err := a.network.Start(ctx); err != nil {
-		return fmt.Errorf("start network: %w", err)
+		rollbackCtx, cancelRollback := context.WithTimeout(context.Background(), a.shutdownTimeout)
+		defer cancelRollback()
+		stopGameErr := a.game.Stop(rollbackCtx)
+		cancelGame()
+		select {
+		case <-gameDone:
+		case <-rollbackCtx.Done():
+		}
+		return errors.Join(fmt.Errorf("start network: %w", err), stopGameErr)
 	}
 
 	netCtx, cancelNet := context.WithCancel(context.Background())
 	defer cancelNet()
 
 	netDone := make(chan struct{})
-	fatalErr := make(chan error, 1)
 	go func() {
 		defer close(netDone)
 		if err := a.network.Run(netCtx); err != nil {
@@ -79,25 +112,40 @@ func (a *App) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		a.logger.Info("Shutdown signal received")
 	case runErr = <-fatalErr:
-		a.logger.Error("Network terminated with fatal error", logger.Err(runErr))
+		a.logger.Error("Module terminated with fatal error", logger.Err(runErr))
 	}
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), a.shutdownTimeout)
 	defer cancelShutdown()
 
 	a.logger.Info("Stopping network")
-	stopErr := a.network.Stop(shutdownCtx)
-	if stopErr != nil {
-		stopErr = fmt.Errorf("stop network: %w", stopErr)
+	netStopErr := a.network.Stop(shutdownCtx)
+	if netStopErr != nil {
+		netStopErr = fmt.Errorf("stop network: %w", netStopErr)
 	}
 	cancelNet()
 
-	var waitErr error
+	var netWaitErr error
 	select {
 	case <-netDone:
 	case <-shutdownCtx.Done():
-		waitErr = fmt.Errorf("wait network shutdown: %w", shutdownCtx.Err())
+		netWaitErr = fmt.Errorf("wait network shutdown: %w", shutdownCtx.Err())
 	}
 
-	return errors.Join(runErr, stopErr, waitErr)
+	// Stop game only after network has closed active clients and delivered final OnDisconnect events.
+	a.logger.Info("Stopping game")
+	gameStopErr := a.game.Stop(shutdownCtx)
+	if gameStopErr != nil {
+		gameStopErr = fmt.Errorf("stop game: %w", gameStopErr)
+	}
+	cancelGame()
+
+	var gameWaitErr error
+	select {
+	case <-gameDone:
+	case <-shutdownCtx.Done():
+		gameWaitErr = fmt.Errorf("wait game shutdown: %w", shutdownCtx.Err())
+	}
+
+	return errors.Join(runErr, netStopErr, netWaitErr, gameStopErr, gameWaitErr)
 }

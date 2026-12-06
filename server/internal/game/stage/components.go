@@ -1,6 +1,14 @@
-package game
+package stage
 
-import "github.com/LCmaster/freelands/server/internal/ecs"
+type EntityKind string
+
+const (
+	EntityPlayer   EntityKind = "player"
+	EntityNPC      EntityKind = "npc"
+	EntityCreature EntityKind = "creature"
+	EntityObject   EntityKind = "object"
+	EntityLocation EntityKind = "location"
+)
 
 type IdentityComponent struct {
 	Kind        EntityKind
@@ -10,8 +18,8 @@ type IdentityComponent struct {
 func (IdentityComponent) ComponentName() string { return "identity" }
 
 type HierarchyComponent struct {
-	Parent   ecs.EntityID
-	Children []ecs.EntityID
+	Parent   EntityID
+	Children []EntityID
 }
 
 func (HierarchyComponent) ComponentName() string { return "hierarchy" }

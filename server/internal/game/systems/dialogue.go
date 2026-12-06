@@ -3,40 +3,37 @@ package systems
 import (
 	"fmt"
 
-	"github.com/LCmaster/freelands/server/internal/command"
-	"github.com/LCmaster/freelands/server/internal/ecs"
-	"github.com/LCmaster/freelands/server/internal/game"
+	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/network/protocol"
 )
 
-type DialogueSystem struct{}
+type Dialogue struct{}
 
-func (s *DialogueSystem) Name() string {
+func NewDialogue() *Dialogue {
+	return &Dialogue{}
+}
+
+func (d *Dialogue) Name() string {
 	return "dialogue"
 }
 
-func (s *DialogueSystem) RegisterCommands(d *command.Dispatcher) {
-	command.Handle(d, s.handleTalk)
-}
-
-func (s *DialogueSystem) handleTalk(cmd game.NPCTalkCommand) error {
-	stage := cmd.Stage
-	if err := stage.ResolveInteractable(cmd.EntityID, cmd.TargetID, protocol.ActionNPCTalk); err != nil {
-		return err
+func (d *Dialogue) Talk(s *stage.Stage, playerID stage.PlayerID, actorID, targetID stage.EntityID) (string, error) {
+	if err := s.ResolveInteractable(actorID, targetID, protocol.ActionNPCTalk); err != nil {
+		return "", err
 	}
 
-	dlg, hasDialogue := ecs.Get[game.DialogueComponent](stage.ECS, cmd.TargetID)
+	dlg, hasDialogue := stage.Get[stage.DialogueComponent](s.ECS, targetID)
 	if !hasDialogue {
-		return fmt.Errorf("%w: target has nothing to say", game.ErrNotInteractable)
+		return "", fmt.Errorf("%w: target has nothing to say", stage.ErrNotInteractable)
 	}
 
-	if stage.Events != nil {
-		stage.Events.Emit(game.NPCSpokeEvent{
-			StageID:  stage.ID,
-			PlayerID: cmd.PlayerID,
-			NPCID:    cmd.TargetID,
+	if s.Events != nil {
+		s.Events.Emit(stage.NPCSpokeEvent{
+			StageID:  s.ID,
+			PlayerID: playerID,
+			NPCID:    targetID,
 			Message:  dlg.Greeting,
 		})
 	}
-	return nil
+	return dlg.Greeting, nil
 }

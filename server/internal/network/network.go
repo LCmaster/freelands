@@ -6,21 +6,44 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/LCmaster/freelands/server/internal/config"
+	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network/protocol"
 )
 
 const (
-	httpReadHeaderTimeout = 5 * time.Second
-	httpIdleTimeout       = 60 * time.Second
+	defaultAppName           = "Freelands"
+	defaultAppVersion        = "0.1.0"
+	defaultAPIEndpoint       = "/api"
+	defaultWebsocketEndpoint = "/ws"
+	defaultReadHeaderTimeout = 5 * time.Second
+	defaultIdleTimeout       = 60 * time.Second
 )
 
+type Options struct {
+	Name              string
+	Version           string
+	Host              string
+	Port              int
+	AllowedOrigins    []string
+	APIEndpoint       string
+	WebsocketEndpoint string
+	ReadHeaderTimeout time.Duration
+	IdleTimeout       time.Duration
+	WSAuthTimeout     time.Duration
+	WSWriteTimeout    time.Duration
+	WSSendBufferSize  int
+	TickRateHz        int
+	Logger            *logger.Logger
+}
+
 type Network struct {
-	cfg        config.ServerConfig
+	host       string
+	port       int
 	logger     *logger.Logger
 	health     *healthHandler
 	info       *infoHandler
@@ -32,54 +55,109 @@ type Network struct {
 	listener net.Listener
 }
 
-func New(cfg config.ServerConfig, handler ConnectionHandler, log *logger.Logger) *Network {
+func New(opts Options, authSvc AuthService, handler ConnectionHandler) *Network {
+	log := opts.Logger
 	if log == nil {
 		log = logger.Nop()
 	}
 
+	name := strings.TrimSpace(opts.Name)
+	if name == "" {
+		name = defaultAppName
+	}
+	version := strings.TrimSpace(opts.Version)
+	if version == "" {
+		version = defaultAppVersion
+	}
+
+	apiEndpoint := normalizePath(opts.APIEndpoint, defaultAPIEndpoint)
+	wsEndpoint := normalizePath(opts.WebsocketEndpoint, defaultWebsocketEndpoint)
+
+	readHeaderTimeout := opts.ReadHeaderTimeout
+	if readHeaderTimeout <= 0 {
+		readHeaderTimeout = defaultReadHeaderTimeout
+	}
+	idleTimeout := opts.IdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = defaultIdleTimeout
+	}
+
 	health := &healthHandler{}
 	info := &infoHandler{
-		Name:                      "Freelands",
-		Version:                   "0.1.0",
+		Name:                      name,
+		Version:                   version,
 		ProtocolVersion:           protocol.ProtocolVersion,
 		SupportedProtocolVersions: []string{protocol.ProtocolVersion},
-		HttpEndpoint:              "/api",
-		WebsocketEndpoint:         "/ws",
+		HttpEndpoint:              apiEndpoint,
+		WebsocketEndpoint:         wsEndpoint,
 	}
-	clientHub := newHub()
-	wsH := newWSHandler(cfg.AllowedOrigins, clientHub, handler, log)
 
+	clientHub := newHub()
+	authH := newAuthHandler(authSvc, clientHub)
+	wsH := newWSHandler(wsConfig{
+		allowedOrigins: opts.AllowedOrigins,
+		authTimeout:    opts.WSAuthTimeout,
+		writeTimeout:   opts.WSWriteTimeout,
+		sendBufferSize: opts.WSSendBufferSize,
+		tickRateHz:     opts.TickRateHz,
+	}, clientHub, authSvc, handler, log)
+
+	apiPrefix := strings.TrimRight(apiEndpoint, "/")
 	mux := http.NewServeMux()
-	mux.Handle("GET /api/info", loggingMiddleware(log, info))
-	mux.Handle("GET /api/health", loggingMiddleware(log, health))
-	mux.Handle("GET /ws", wsH)
+	mux.Handle("GET "+apiPrefix+"/info", loggingMiddleware(log, info))
+	mux.Handle("GET "+apiPrefix+"/health", loggingMiddleware(log, health))
+	mux.Handle("POST "+apiPrefix+"/auth/register", loggingMiddleware(log, http.HandlerFunc(authH.handleRegister)))
+	mux.Handle("POST "+apiPrefix+"/auth/login", loggingMiddleware(log, http.HandlerFunc(authH.handleLogin)))
+	mux.Handle("POST "+apiPrefix+"/auth/logout", loggingMiddleware(log, http.HandlerFunc(authH.handleLogout)))
+	mux.Handle("GET "+wsEndpoint, wsH)
 
 	return &Network{
-		cfg:    cfg,
+		host:   opts.Host,
+		port:   opts.Port,
 		logger: log,
 		health: health,
 		info:   info,
 		hub:    clientHub,
 		ws:     wsH,
 		httpServer: &http.Server{
-			Addr:              fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
-			Handler:           corsMiddleware(cfg.AllowedOrigins, mux),
-			ReadHeaderTimeout: httpReadHeaderTimeout,
-			IdleTimeout:       httpIdleTimeout,
+			Addr:              fmt.Sprintf("%s:%d", opts.Host, opts.Port),
+			Handler:           corsMiddleware(opts.AllowedOrigins, mux),
+			ReadHeaderTimeout: readHeaderTimeout,
+			IdleTimeout:       idleTimeout,
 		},
 	}
+}
+
+func normalizePath(raw, fallback string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return fallback
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	if len(p) > 1 {
+		p = strings.TrimRight(p, "/")
+		if p == "" {
+			p = "/"
+		}
+	}
+	return p
 }
 
 func (n *Network) SetHandler(handler ConnectionHandler) {
 	n.ws.SetHandler(handler)
 }
 
+func (n *Network) SetAuthTimeout(d time.Duration) {
+	n.ws.SetAuthTimeout(d)
+}
+
 func (n *Network) Start(ctx context.Context) error {
 	n.logger.Info(
 		"Starting HTTP server",
-		logger.String("host", n.cfg.Host),
-		logger.Int("port", n.cfg.Port),
-		logger.Duration("shutdownTimeout", n.cfg.ShutdownTimeout),
+		logger.String("host", n.host),
+		logger.Int("port", n.port),
 	)
 
 	listener, err := net.Listen("tcp", n.httpServer.Addr)
@@ -145,6 +223,10 @@ func (n *Network) SendSnapshot(id ClientID, msg protocol.Message) {
 
 func (n *Network) Disconnect(id ClientID) {
 	n.hub.Remove(id)
+}
+
+func (n *Network) DisconnectAccount(id auth.AccountID) {
+	n.hub.DisconnectAccount(id)
 }
 
 func (n *Network) ClientCount() int {

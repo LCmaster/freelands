@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network/protocol"
 	ws "github.com/coder/websocket"
@@ -13,8 +14,8 @@ import (
 )
 
 const (
-	writeTimeout   = 5 * time.Second
-	sendBufferSize = 64
+	defaultWriteTimeout   = 5 * time.Second
+	defaultSendBufferSize = 64
 )
 
 type ClientID uuid.UUID
@@ -28,31 +29,44 @@ func (id ClientID) String() string {
 }
 
 type client struct {
-	id     ClientID
-	conn   *ws.Conn
-	logger *logger.Logger
+	id           ClientID
+	identity     auth.Identity
+	conn         *ws.Conn
+	logger       *logger.Logger
+	writeTimeout time.Duration
 
 	reliable  chan protocol.Message
 	snapshots chan protocol.Message
 
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	closed bool
+	mu          sync.Mutex
+	cancel      context.CancelFunc
+	closed      bool
+	closeCode   ws.StatusCode
+	closeReason string
 }
 
-func newClient(conn *ws.Conn, log *logger.Logger) *client {
+func newClient(conn *ws.Conn, identity auth.Identity, writeTimeout time.Duration, sendBufferSize int, log *logger.Logger) *client {
 	if log == nil {
 		log = logger.Nop()
 	}
+	if writeTimeout <= 0 {
+		writeTimeout = defaultWriteTimeout
+	}
+	if sendBufferSize <= 0 {
+		sendBufferSize = defaultSendBufferSize
+	}
+
 	newID := NewClientID()
 	conn.SetReadLimit(protocol.MaxMessageSize)
 
 	return &client{
-		id:        newID,
-		conn:      conn,
-		logger:    log.With(logger.String("client_id", newID.String())),
-		reliable:  make(chan protocol.Message, sendBufferSize),
-		snapshots: make(chan protocol.Message, 1),
+		id:           newID,
+		identity:     identity,
+		conn:         conn,
+		logger:       log.With(logger.String("client_id", newID.String()), logger.String("account_id", identity.AccountID.String())),
+		writeTimeout: writeTimeout,
+		reliable:     make(chan protocol.Message, sendBufferSize),
+		snapshots:    make(chan protocol.Message, 1),
 	}
 }
 
@@ -62,8 +76,9 @@ func (c *client) run(parentCtx context.Context, onMessage func(ctx context.Conte
 
 	c.mu.Lock()
 	if c.closed {
+		code, reason := c.closeCode, c.closeReason
 		c.mu.Unlock()
-		_ = c.conn.Close(ws.StatusGoingAway, "server shutting down")
+		_ = c.conn.Close(code, reason)
 		return
 	}
 	c.cancel = cancel
@@ -83,8 +98,8 @@ func (c *client) run(parentCtx context.Context, onMessage func(ctx context.Conte
 	cancel()
 	<-writeDone
 
-	if c.isClosed() {
-		_ = c.conn.Close(ws.StatusGoingAway, "server shutting down")
+	if code, reason, closed := c.closeStatus(); closed {
+		_ = c.conn.Close(code, reason)
 		return
 	}
 	_ = c.conn.Close(ws.StatusNormalClosure, "")
@@ -92,8 +107,16 @@ func (c *client) run(parentCtx context.Context, onMessage func(ctx context.Conte
 
 // close requests connection shutdown without performing blocking network I/O.
 func (c *client) close() {
+	c.closeWith(ws.StatusGoingAway, "server shutting down")
+}
+
+func (c *client) closeWith(code ws.StatusCode, reason string) {
 	c.mu.Lock()
-	c.closed = true
+	if !c.closed {
+		c.closed = true
+		c.closeCode = code
+		c.closeReason = reason
+	}
 	cancel := c.cancel
 	c.mu.Unlock()
 
@@ -102,11 +125,11 @@ func (c *client) close() {
 	}
 }
 
-func (c *client) isClosed() bool {
+func (c *client) closeStatus() (ws.StatusCode, string, bool) {
 	c.mu.Lock()
-	closed := c.closed
+	closed, code, reason := c.closed, c.closeCode, c.closeReason
 	c.mu.Unlock()
-	return closed
+	return code, reason, closed
 }
 
 func (c *client) readPump(ctx context.Context, onMessage func(ctx context.Context, msg protocol.Message)) {
@@ -176,7 +199,7 @@ func (c *client) write(ctx context.Context, msg protocol.Message) error {
 		return nil
 	}
 
-	writeCtx, cancel := context.WithTimeout(ctx, writeTimeout)
+	writeCtx, cancel := context.WithTimeout(ctx, c.writeTimeout)
 	defer cancel()
 
 	return c.conn.Write(writeCtx, ws.MessageText, data)

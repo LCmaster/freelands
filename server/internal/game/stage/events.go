@@ -1,10 +1,8 @@
-package game
-
-import "github.com/LCmaster/freelands/server/internal/ecs"
+package stage
 
 type MovementStartedEvent struct {
 	StageID     StageID
-	EntityID    ecs.EntityID
+	EntityID    EntityID
 	Destination Vec3
 	Path        []Vec3
 }
@@ -12,33 +10,33 @@ type MovementStartedEvent struct {
 type DoorOpenedEvent struct {
 	StageID  StageID
 	PlayerID PlayerID
-	DoorID   ecs.EntityID
+	DoorID   EntityID
 }
 
 type DoorClosedEvent struct {
 	StageID  StageID
 	PlayerID PlayerID
-	DoorID   ecs.EntityID
+	DoorID   EntityID
 }
 
 type DoorLockedEvent struct {
 	StageID  StageID
 	PlayerID PlayerID
-	DoorID   ecs.EntityID
+	DoorID   EntityID
 	Message  string
 }
 
 type NPCSpokeEvent struct {
 	StageID  StageID
 	PlayerID PlayerID
-	NPCID    ecs.EntityID
+	NPCID    EntityID
 	Message  string
 }
 
 type StageTransitionEvent struct {
 	FromStage     *Stage
 	PlayerID      PlayerID
-	TargetID      ecs.EntityID
+	TargetID      EntityID
 	TargetStageID StageID
 	TargetSpawn   SpawnPointID
 }

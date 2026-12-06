@@ -9,34 +9,47 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/app"
-	"github.com/LCmaster/freelands/server/internal/config"
+	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
 )
 
-func newTestNetwork(t *testing.T, port int) *network.Network {
+func newTestModules(t *testing.T, port int, dataDir string) (*network.Network, *game.Game) {
 	t.Helper()
-	return network.New(config.ServerConfig{
-		Host:            "127.0.0.1",
-		Port:            port,
-		ShutdownTimeout: 2 * time.Second,
-	}, nil, logger.Nop())
+	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	netMod := network.New(network.Options{
+		Host:   "127.0.0.1",
+		Port:   port,
+		Logger: logger.Nop(),
+	}, authSvc, nil)
+	gameMod := game.New(game.Options{
+		TickRateHz:   20,
+		DataDir:      dataDir,
+		DefaultStage: "town_square",
+		Logger:       logger.Nop(),
+	}, netMod)
+	netMod.SetHandler(gameMod)
+	return netMod, gameMod
 }
 
 func TestNewValidationErrors(t *testing.T) {
-	netMod := newTestNetwork(t, 0)
+	netMod, gameMod := newTestModules(t, 0, "../../../data")
 
-	if _, err := app.New(app.Options{ShutdownTimeout: 0, Logger: logger.Nop()}, netMod); !errors.Is(err, app.ErrInvalidOptions) {
+	if _, err := app.New(app.Options{ShutdownTimeout: 0, Logger: logger.Nop()}, netMod, gameMod); !errors.Is(err, app.ErrInvalidOptions) {
 		t.Fatalf("expected ErrInvalidOptions, got %v", err)
 	}
-	if _, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, nil); !errors.Is(err, app.ErrMissingDependency) {
+	if _, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, nil, gameMod); !errors.Is(err, app.ErrMissingDependency) {
 		t.Fatalf("expected ErrMissingDependency for nil network, got %v", err)
+	}
+	if _, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, netMod, nil); !errors.Is(err, app.ErrMissingDependency) {
+		t.Fatalf("expected ErrMissingDependency for nil game, got %v", err)
 	}
 }
 
 func TestRunLifecycleAndDuplicateRun(t *testing.T) {
-	netMod := newTestNetwork(t, 0)
-	a, err := app.New(app.Options{ShutdownTimeout: 2 * time.Second, Logger: logger.Nop()}, netMod)
+	netMod, gameMod := newTestModules(t, 0, "../../../data")
+	a, err := app.New(app.Options{ShutdownTimeout: 2 * time.Second, Logger: logger.Nop()}, netMod, gameMod)
 	if err != nil {
 		t.Fatalf("app.New failed: %v", err)
 	}
@@ -90,8 +103,8 @@ func TestRunFailsFastWhenNetworkStartFails(t *testing.T) {
 	defer ln.Close()
 
 	occupiedPort := ln.Addr().(*net.TCPAddr).Port
-	netMod := newTestNetwork(t, occupiedPort)
-	a, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, netMod)
+	netMod, gameMod := newTestModules(t, occupiedPort, "../../../data")
+	a, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, netMod, gameMod)
 	if err != nil {
 		t.Fatalf("app.New failed: %v", err)
 	}
@@ -108,5 +121,27 @@ func TestRunFailsFastWhenNetworkStartFails(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("App.Run hung when network Start failed")
+	}
+}
+
+func TestRunFailsFastWhenGameStartFails(t *testing.T) {
+	netMod, gameMod := newTestModules(t, 0, "./nonexistent-data-dir")
+	a, err := app.New(app.Options{ShutdownTimeout: time.Second, Logger: logger.Nop()}, netMod, gameMod)
+	if err != nil {
+		t.Fatalf("app.New failed: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- a.Run(context.Background())
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected start error for missing data dir, got nil")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("App.Run hung when game Start failed")
 	}
 }

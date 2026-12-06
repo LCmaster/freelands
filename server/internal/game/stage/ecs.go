@@ -1,13 +1,19 @@
-package ecs
+package stage
 
 import (
 	"iter"
 	"reflect"
+	"slices"
 
 	"github.com/google/uuid"
 )
 
 type EntityID = uuid.UUID
+
+// Implementations must use a value receiver so value types satisfy Component.
+type Component interface {
+	ComponentName() string
+}
 
 type componentPool interface {
 	deleteEntity(id EntityID)
@@ -139,4 +145,128 @@ func Remove[T Component](s *Store, id EntityID) {
 	if pool, ok := getPool[T](s); ok {
 		delete(pool.data, id)
 	}
+}
+
+type CompType struct {
+	typ reflect.Type
+}
+
+func Comp[T Component]() CompType {
+	return CompType{typ: reflect.TypeFor[T]()}
+}
+
+type Query struct {
+	with    []reflect.Type
+	without []reflect.Type
+}
+
+func NewQuery(with ...CompType) *Query {
+	return (&Query{}).With(with...)
+}
+
+func (q *Query) With(types ...CompType) *Query {
+	var baseWith, baseWithout []reflect.Type
+	if q != nil {
+		baseWith = q.with
+		baseWithout = q.without
+	}
+	with := slices.Clone(baseWith)
+	for _, ct := range types {
+		if ct.typ != nil && !slices.Contains(with, ct.typ) {
+			with = append(with, ct.typ)
+		}
+	}
+	return &Query{
+		with:    with,
+		without: slices.Clone(baseWithout),
+	}
+}
+
+func (q *Query) Without(types ...CompType) *Query {
+	var baseWith, baseWithout []reflect.Type
+	if q != nil {
+		baseWith = q.with
+		baseWithout = q.without
+	}
+	without := slices.Clone(baseWithout)
+	for _, ct := range types {
+		if ct.typ != nil && !slices.Contains(without, ct.typ) {
+			without = append(without, ct.typ)
+		}
+	}
+	return &Query{
+		with:    slices.Clone(baseWith),
+		without: without,
+	}
+}
+
+func (q *Query) Iter(s *Store) iter.Seq[EntityID] {
+	return func(yield func(EntityID) bool) {
+		if s == nil {
+			return
+		}
+		var with, without []reflect.Type
+		if q != nil {
+			with = q.with
+			without = q.without
+		}
+
+		var driver componentPool
+		driverIdx := -1
+		for i, t := range with {
+			p, ok := s.pools[t]
+			if !ok || p.len() == 0 {
+				return
+			}
+			if driver == nil || p.len() < driver.len() {
+				driver = p
+				driverIdx = i
+			}
+		}
+
+		matches := func(id EntityID) bool {
+			for i, t := range with {
+				if i == driverIdx {
+					continue
+				}
+				p, ok := s.pools[t]
+				if !ok || !p.hasEntity(id) {
+					return false
+				}
+			}
+			for _, t := range without {
+				if p, ok := s.pools[t]; ok && p.hasEntity(id) {
+					return false
+				}
+			}
+			return true
+		}
+
+		if driver != nil {
+			driver.eachID(func(id EntityID) bool {
+				if !matches(id) {
+					return true
+				}
+				return yield(id)
+			})
+			return
+		}
+
+		for id := range s.entities {
+			if !matches(id) {
+				continue
+			}
+			if !yield(id) {
+				return
+			}
+		}
+	}
+}
+
+func (q *Query) Collect(s *Store) []EntityID {
+	var out []EntityID
+	for id := range q.Iter(s) {
+		out = append(out, id)
+	}
+	return out
 }

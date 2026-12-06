@@ -1,17 +1,16 @@
-package game
+package stage
 
 import (
 	"fmt"
 	"math"
 	"slices"
 
-	"github.com/LCmaster/freelands/server/internal/ecs"
-	"github.com/LCmaster/freelands/server/internal/event"
 	"github.com/google/uuid"
 )
 
 type StageID uuid.UUID
 type SpawnPointID string
+type PlayerID uuid.UUID
 
 const (
 	DefaultSpawnPoint      SpawnPointID = "default"
@@ -47,31 +46,51 @@ func (id *StageID) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func NewPlayerID() PlayerID {
+	return PlayerID(uuid.New())
+}
+
+func (id PlayerID) String() string {
+	return uuid.UUID(id).String()
+}
+
+func (id PlayerID) IsNil() bool {
+	return uuid.UUID(id) == uuid.Nil
+}
+
+type Player struct {
+	ID       PlayerID
+	Name     string
+	EntityID EntityID
+}
+
 type Stage struct {
 	ID          StageID
+	Slug        string
 	Name        string
 	Width       float32
 	Height      float32
 	Players     map[PlayerID]*Player
 	SpawnPoints map[SpawnPointID]Transform
 
-	ECS    *ecs.Store
-	Events *event.Dispatcher
+	ECS    *Store
+	Events *EventBus
 }
 
-func NewStage(id StageID, name string, width, height float32) *Stage {
+func New(id StageID, slug, name string, width, height float32) *Stage {
 	if id.IsNil() {
 		id = NewStageID()
 	}
 	return &Stage{
 		ID:          id,
+		Slug:        slug,
 		Name:        name,
 		Width:       width,
 		Height:      height,
 		Players:     make(map[PlayerID]*Player),
 		SpawnPoints: make(map[SpawnPointID]Transform),
-		ECS:         ecs.NewStore(),
-		Events:      event.NewDispatcher(),
+		ECS:         NewStore(),
+		Events:      NewEventBus(),
 	}
 }
 
@@ -113,24 +132,24 @@ func (s *Stage) ResolveSpawnPoint(id SpawnPointID) Transform {
 	return NewTransform(Vec3{})
 }
 
-func (s *Stage) SpawnEntity(id ecs.EntityID, kind EntityKind, archetypeID string, tr Transform) ecs.EntityID {
+func (s *Stage) SpawnEntity(id EntityID, kind EntityKind, archetypeID string, tr Transform) EntityID {
 	id = s.ECS.CreateEntity(id)
-	ecs.Set(s.ECS, id, IdentityComponent{
+	Set(s.ECS, id, IdentityComponent{
 		Kind:        kind,
 		ArchetypeID: archetypeID,
 	})
-	ecs.Set(s.ECS, id, tr)
+	Set(s.ECS, id, tr)
 	return id
 }
 
-func (s *Stage) SetParent(childID, parentID ecs.EntityID) {
+func (s *Stage) SetParent(childID, parentID EntityID) {
 	if !s.ECS.HasEntity(childID) {
 		return
 	}
 
-	if childHier, ok := ecs.Get[HierarchyComponent](s.ECS, childID); ok && childHier.Parent != uuid.Nil {
-		if oldParentHier, exists := ecs.Get[HierarchyComponent](s.ECS, childHier.Parent); exists {
-			oldParentHier.Children = slices.DeleteFunc(oldParentHier.Children, func(cid ecs.EntityID) bool {
+	if childHier, ok := Get[HierarchyComponent](s.ECS, childID); ok && childHier.Parent != uuid.Nil {
+		if oldParentHier, exists := Get[HierarchyComponent](s.ECS, childHier.Parent); exists {
+			oldParentHier.Children = slices.DeleteFunc(oldParentHier.Children, func(cid EntityID) bool {
 				return cid == childID
 			})
 		}
@@ -141,36 +160,36 @@ func (s *Stage) SetParent(childID, parentID ecs.EntityID) {
 		return
 	}
 
-	childHier, ok := ecs.Get[HierarchyComponent](s.ECS, childID)
+	childHier, ok := Get[HierarchyComponent](s.ECS, childID)
 	if !ok {
-		childHier = ecs.Set(s.ECS, childID, HierarchyComponent{})
+		childHier = Set(s.ECS, childID, HierarchyComponent{})
 	}
 	childHier.Parent = parentID
 
-	parentHier, ok := ecs.Get[HierarchyComponent](s.ECS, parentID)
+	parentHier, ok := Get[HierarchyComponent](s.ECS, parentID)
 	if !ok {
-		parentHier = ecs.Set(s.ECS, parentID, HierarchyComponent{})
+		parentHier = Set(s.ECS, parentID, HierarchyComponent{})
 	}
 	if !slices.Contains(parentHier.Children, childID) {
 		parentHier.Children = append(parentHier.Children, childID)
 	}
 }
 
-func (s *Stage) RemoveEntity(id ecs.EntityID) {
+func (s *Stage) RemoveEntity(id EntityID) {
 	if !s.ECS.HasEntity(id) {
 		return
 	}
 
-	if h, ok := ecs.Get[HierarchyComponent](s.ECS, id); ok {
+	if h, ok := Get[HierarchyComponent](s.ECS, id); ok {
 		if h.Parent != uuid.Nil {
-			if parentHier, exists := ecs.Get[HierarchyComponent](s.ECS, h.Parent); exists {
-				parentHier.Children = slices.DeleteFunc(parentHier.Children, func(cid ecs.EntityID) bool {
+			if parentHier, exists := Get[HierarchyComponent](s.ECS, h.Parent); exists {
+				parentHier.Children = slices.DeleteFunc(parentHier.Children, func(cid EntityID) bool {
 					return cid == id
 				})
 			}
 		}
 		for _, cid := range h.Children {
-			if childHier, exists := ecs.Get[HierarchyComponent](s.ECS, cid); exists && childHier.Parent == id {
+			if childHier, exists := Get[HierarchyComponent](s.ECS, cid); exists && childHier.Parent == id {
 				childHier.Parent = uuid.Nil
 			}
 		}
@@ -179,26 +198,26 @@ func (s *Stage) RemoveEntity(id ecs.EntityID) {
 	s.ECS.DestroyEntity(id)
 }
 
-func (s *Stage) WorldTransform(id ecs.EntityID) (Transform, bool) {
-	trPtr, ok := ecs.Get[Transform](s.ECS, id)
+func (s *Stage) WorldTransform(id EntityID) (Transform, bool) {
+	trPtr, ok := Get[Transform](s.ECS, id)
 	if !ok {
 		return Transform{}, false
 	}
 
 	tr := *trPtr
-	h, hasHier := ecs.Get[HierarchyComponent](s.ECS, id)
+	h, hasHier := Get[HierarchyComponent](s.ECS, id)
 	for depth := 0; hasHier && h.Parent != uuid.Nil && depth < 32; depth++ {
-		parentTr, ok := ecs.Get[Transform](s.ECS, h.Parent)
+		parentTr, ok := Get[Transform](s.ECS, h.Parent)
 		if !ok {
 			break
 		}
 		tr = tr.Combine(*parentTr)
-		h, hasHier = ecs.Get[HierarchyComponent](s.ECS, h.Parent)
+		h, hasHier = Get[HierarchyComponent](s.ECS, h.Parent)
 	}
 	return tr, true
 }
 
-func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) ecs.EntityID {
+func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	if p == nil {
 		return uuid.Nil
 	}
@@ -212,8 +231,8 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) ecs.EntityID {
 	}
 
 	entityID = s.SpawnEntity(entityID, EntityPlayer, "", spawn)
-	ecs.Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
-	ecs.Set(s.ECS, entityID, HealthComponent{Current: 100, Maximum: 100})
+	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
+	Set(s.ECS, entityID, HealthComponent{Current: 100, Maximum: 100})
 
 	p.EntityID = entityID
 	s.Players[p.ID] = p
@@ -231,8 +250,8 @@ func (s *Stage) RemovePlayer(id PlayerID) {
 	}
 }
 
-func (s *Stage) ResolveInteractable(actorID, targetID ecs.EntityID, expectedAction string) error {
-	ic, ok := ecs.Get[InteractableComponent](s.ECS, targetID)
+func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction string) error {
+	ic, ok := Get[InteractableComponent](s.ECS, targetID)
 	if !ok {
 		return fmt.Errorf("%w: target is not interactable", ErrNotInteractable)
 	}

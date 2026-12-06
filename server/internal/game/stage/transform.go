@@ -1,4 +1,4 @@
-package game
+package stage
 
 import "math"
 
@@ -154,6 +154,7 @@ func NewTransform(pos Vec3) Transform {
 		Scale:    Vec3{X: 1, Y: 1, Z: 1},
 	}
 }
+
 func (t Transform) Forward() Vec3 {
 	return t.Rotation.RotateVec3(Vec3{Z: 1})
 }

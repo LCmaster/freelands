@@ -14,6 +14,7 @@ const (
 type HandshakeRequestPayload struct {
 	ProtocolVersion string `json:"protocol_version"`
 	ClientVersion   string `json:"client_version"`
+	Token           string `json:"token"`
 	PlayerName      string `json:"player_name,omitempty"`
 }
 
@@ -26,6 +27,11 @@ func (p *HandshakeRequestPayload) Validate() error {
 	}
 	if p.ClientVersion == "" {
 		return &ProtocolError{Code: ErrInvalidPayload, Message: "client_version is required."}
+	}
+
+	p.Token = strings.TrimSpace(p.Token)
+	if p.Token == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "token is required."}
 	}
 
 	name := strings.TrimSpace(p.PlayerName)

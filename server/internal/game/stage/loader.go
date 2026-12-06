@@ -1,4 +1,4 @@
-package game
+package stage
 
 import (
 	"bytes"
@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/LCmaster/freelands/server/internal/ecs"
 	"github.com/google/uuid"
 )
 
@@ -83,7 +82,7 @@ type StageFile struct {
 	Entities    []StageEntityDef                `json:"entities,omitempty"`
 }
 
-type WorldData struct {
+type Catalog struct {
 	DataDir      string
 	Archetypes   map[string]ArchetypeDef
 	Stages       []*Stage
@@ -91,19 +90,19 @@ type WorldData struct {
 	stagesByID   map[StageID]*Stage
 }
 
-func (d *WorldData) ResolveStage(slugOrID string) (*Stage, error) {
-	if s, ok := d.stagesBySlug[slugOrID]; ok {
+func (c *Catalog) ResolveStage(slugOrID string) (*Stage, error) {
+	if s, ok := c.stagesBySlug[slugOrID]; ok {
 		return s, nil
 	}
 	if parsed, err := uuid.Parse(slugOrID); err == nil {
-		if s, ok := d.stagesByID[StageID(parsed)]; ok {
+		if s, ok := c.stagesByID[StageID(parsed)]; ok {
 			return s, nil
 		}
 	}
 	return nil, fmt.Errorf("stage %q not found", slugOrID)
 }
 
-type componentApplier func(store *ecs.Store, id ecs.EntityID, raw json.RawMessage) error
+type componentApplier func(store *Store, id EntityID, raw json.RawMessage) error
 
 func newComponentRegistry() map[string]componentApplier {
 	reg := make(map[string]componentApplier)
@@ -117,15 +116,15 @@ func newComponentRegistry() map[string]componentApplier {
 	return reg
 }
 
-func registerDataComponent[T ecs.Component](reg map[string]componentApplier) {
+func registerDataComponent[T Component](reg map[string]componentApplier) {
 	var zero T
 	name := zero.ComponentName()
-	reg[name] = func(store *ecs.Store, id ecs.EntityID, raw json.RawMessage) error {
+	reg[name] = func(store *Store, id EntityID, raw json.RawMessage) error {
 		var comp T
 		if err := decodeStrictJSON(raw, &comp); err != nil {
 			return fmt.Errorf("component %q: %w", name, err)
 		}
-		ecs.Set(store, id, comp)
+		Set(store, id, comp)
 		return nil
 	}
 }
@@ -146,7 +145,7 @@ func ResolveDataDir(configured string) (string, error) {
 	return "", fmt.Errorf("data directory %q not found", configured)
 }
 
-func LoadWorldData(configuredDir string) (*WorldData, error) {
+func LoadCatalog(configuredDir string) (*Catalog, error) {
 	dataDir, err := ResolveDataDir(configuredDir)
 	if err != nil {
 		return nil, err
@@ -169,7 +168,7 @@ func LoadWorldData(configuredDir string) (*WorldData, error) {
 		return nil, fmt.Errorf("no stage files found in %q", filepath.Join(dataDir, "stages"))
 	}
 
-	data := &WorldData{
+	catalog := &Catalog{
 		DataDir:      dataDir,
 		Archetypes:   archetypes,
 		Stages:       make([]*Stage, 0, len(stagePaths)),
@@ -178,22 +177,22 @@ func LoadWorldData(configuredDir string) (*WorldData, error) {
 	}
 
 	for _, path := range stagePaths {
-		slug, stage, err := loadStageFile(path, archetypes, reg)
+		stage, err := loadStageFile(path, archetypes, reg)
 		if err != nil {
 			return nil, fmt.Errorf("load stage %q: %w", path, err)
 		}
-		if _, dup := data.stagesBySlug[slug]; dup {
-			return nil, fmt.Errorf("duplicate stage slug %q (%s)", slug, path)
+		if _, dup := catalog.stagesBySlug[stage.Slug]; dup {
+			return nil, fmt.Errorf("duplicate stage slug %q (%s)", stage.Slug, path)
 		}
-		if _, dup := data.stagesByID[stage.ID]; dup {
+		if _, dup := catalog.stagesByID[stage.ID]; dup {
 			return nil, fmt.Errorf("duplicate stage id %s (%s)", stage.ID, path)
 		}
-		data.Stages = append(data.Stages, stage)
-		data.stagesBySlug[slug] = stage
-		data.stagesByID[stage.ID] = stage
+		catalog.Stages = append(catalog.Stages, stage)
+		catalog.stagesBySlug[stage.Slug] = stage
+		catalog.stagesByID[stage.ID] = stage
 	}
 
-	return data, nil
+	return catalog, nil
 }
 
 func loadArchetypes(path string, reg map[string]componentApplier) (map[string]ArchetypeDef, error) {
@@ -210,7 +209,7 @@ func loadArchetypes(path string, reg map[string]componentApplier) (map[string]Ar
 		return nil, fmt.Errorf("archetypes %q: unsupported version %d", path, catalog.Version)
 	}
 
-	scratchStore := ecs.NewStore()
+	scratchStore := NewStore()
 	out := make(map[string]ArchetypeDef, len(catalog.Archetypes))
 	for _, arch := range catalog.Archetypes {
 		if arch.ID == "" {
@@ -232,51 +231,51 @@ func loadArchetypes(path string, reg map[string]componentApplier) (map[string]Ar
 	return out, nil
 }
 
-func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[string]componentApplier) (string, *Stage, error) {
+func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[string]componentApplier) (*Stage, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 
 	var sf StageFile
 	if err := decodeStrictJSON(raw, &sf); err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	if sf.Version != dataSchemaVersion {
-		return "", nil, fmt.Errorf("unsupported version %d", sf.Version)
+		return nil, fmt.Errorf("unsupported version %d", sf.Version)
 	}
 	parsedID, err := uuid.Parse(sf.ID)
 	if err != nil || parsedID == uuid.Nil {
-		return "", nil, fmt.Errorf("invalid stage id %q", sf.ID)
+		return nil, fmt.Errorf("invalid stage id %q", sf.ID)
 	}
 	if sf.Slug == "" {
-		return "", nil, errors.New("stage slug cannot be empty")
+		return nil, errors.New("stage slug cannot be empty")
 	}
 	if sf.Name == "" {
-		return "", nil, errors.New("stage name cannot be empty")
+		return nil, errors.New("stage name cannot be empty")
 	}
 	if sf.Width <= 0 || sf.Height <= 0 {
-		return "", nil, fmt.Errorf("stage dimensions must be > 0 (got %.2fx%.2f)", sf.Width, sf.Height)
+		return nil, fmt.Errorf("stage dimensions must be > 0 (got %.2fx%.2f)", sf.Width, sf.Height)
 	}
 
-	stage := NewStage(StageID(parsedID), sf.Name, sf.Width, sf.Height)
+	stage := New(StageID(parsedID), sf.Slug, sf.Name, sf.Width, sf.Height)
 	for spID, sp := range sf.SpawnPoints {
 		if spID == "" {
-			return "", nil, errors.New("spawn point id cannot be empty")
+			return nil, errors.New("spawn point id cannot be empty")
 		}
 		stage.SetSpawnPoint(spID, sp.toTransform())
 	}
 
-	entityIDs := make(map[ecs.EntityID]struct{}, len(sf.Entities))
-	parents := make(map[ecs.EntityID]ecs.EntityID)
+	entityIDs := make(map[EntityID]struct{}, len(sf.Entities))
+	parents := make(map[EntityID]EntityID)
 
 	for _, ent := range sf.Entities {
 		eid, err := uuid.Parse(ent.ID)
 		if err != nil || eid == uuid.Nil {
-			return "", nil, fmt.Errorf("invalid entity id %q", ent.ID)
+			return nil, fmt.Errorf("invalid entity id %q", ent.ID)
 		}
 		if _, dup := entityIDs[eid]; dup {
-			return "", nil, fmt.Errorf("duplicate entity id %s", eid)
+			return nil, fmt.Errorf("duplicate entity id %s", eid)
 		}
 		entityIDs[eid] = struct{}{}
 
@@ -286,7 +285,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 			var ok bool
 			arch, ok = archetypes[ent.ArchetypeID]
 			if !ok {
-				return "", nil, fmt.Errorf("entity %s references unknown archetype %q", eid, ent.ArchetypeID)
+				return nil, fmt.Errorf("entity %s references unknown archetype %q", eid, ent.ArchetypeID)
 			}
 			hasArch = true
 		}
@@ -296,27 +295,27 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 			kind = arch.Kind
 		}
 		if !isValidEntityKind(kind) {
-			return "", nil, fmt.Errorf("entity %s has invalid or missing kind %q", eid, kind)
+			return nil, fmt.Errorf("entity %s has invalid or missing kind %q", eid, kind)
 		}
 
 		stage.SpawnEntity(eid, kind, ent.ArchetypeID, ent.Transform.toTransform())
 
 		if hasArch {
 			if err := applyComponents(stage.ECS, eid, arch.Components, reg); err != nil {
-				return "", nil, fmt.Errorf("entity %s archetype %q: %w", eid, ent.ArchetypeID, err)
+				return nil, fmt.Errorf("entity %s archetype %q: %w", eid, ent.ArchetypeID, err)
 			}
 		}
 		if err := applyComponents(stage.ECS, eid, ent.Components, reg); err != nil {
-			return "", nil, fmt.Errorf("entity %s: %w", eid, err)
+			return nil, fmt.Errorf("entity %s: %w", eid, err)
 		}
 
 		if ent.ParentID != "" {
 			pid, err := uuid.Parse(ent.ParentID)
 			if err != nil || pid == uuid.Nil {
-				return "", nil, fmt.Errorf("entity %s has invalid parent_id %q", eid, ent.ParentID)
+				return nil, fmt.Errorf("entity %s has invalid parent_id %q", eid, ent.ParentID)
 			}
 			if pid == eid {
-				return "", nil, fmt.Errorf("entity %s cannot parent itself", eid)
+				return nil, fmt.Errorf("entity %s cannot parent itself", eid)
 			}
 			parents[eid] = pid
 		}
@@ -324,19 +323,19 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 
 	for childID, parentID := range parents {
 		if _, ok := entityIDs[parentID]; !ok {
-			return "", nil, fmt.Errorf("entity %s references unknown parent_id %s", childID, parentID)
+			return nil, fmt.Errorf("entity %s references unknown parent_id %s", childID, parentID)
 		}
 		if err := checkParentCycle(childID, parents); err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		stage.SetParent(childID, parentID)
 	}
 
-	return sf.Slug, stage, nil
+	return stage, nil
 }
 
-func checkParentCycle(start ecs.EntityID, parents map[ecs.EntityID]ecs.EntityID) error {
-	seen := map[ecs.EntityID]struct{}{start: {}}
+func checkParentCycle(start EntityID, parents map[EntityID]EntityID) error {
+	seen := map[EntityID]struct{}{start: {}}
 	cur := start
 	for {
 		parent, ok := parents[cur]
@@ -351,7 +350,7 @@ func checkParentCycle(start ecs.EntityID, parents map[ecs.EntityID]ecs.EntityID)
 	}
 }
 
-func applyComponents(store *ecs.Store, id ecs.EntityID, comps map[string]json.RawMessage, reg map[string]componentApplier) error {
+func applyComponents(store *Store, id EntityID, comps map[string]json.RawMessage, reg map[string]componentApplier) error {
 	for name, raw := range comps {
 		apply, ok := reg[name]
 		if !ok {

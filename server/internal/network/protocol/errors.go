@@ -25,6 +25,8 @@ const (
 	ErrSession           ErrorCode = 2000
 	ErrHandshakeRequired ErrorCode = 2001
 	ErrAlreadyHandshaked ErrorCode = 2002
+	ErrUnauthorized      ErrorCode = 2003
+	ErrAuthTimeout       ErrorCode = 2004
 
 	// 3xxx Stage / World
 	ErrStage             ErrorCode = 3000

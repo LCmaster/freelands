@@ -6,52 +6,46 @@ Authoritative, server-driven multiplayer simulation written in Go.
 
 ```text
 server/
-├── cmd/server/main.go             # Composition root
+├── cmd/server/main.go             # Composition root, config mapping, and build-time Version
 ├── internal/
-│   ├── command/                   # Generic 1-to-1 Command, Queue, and Dispatcher
-│   ├── config/                    # .env + env + CLI config loading and validation
-│   ├── ecs/                       # Component, Store, Query, System, and Schedule (DAG)
-│   ├── event/                     # Generic 1-to-many domain Event Dispatcher
+│   ├── app/                       # Lifecycle orchestrator (starts Game -> Network, stops Network -> Game)
+│   ├── auth/                      # Transport-free domain auth service and swappable stores/hashers
+│   ├── config/                    # .env + env + CLI config loading and validation (imported only by main)
 │   ├── game/
-│   │   ├── client.go              # Unified connection/session state + Reliable/Snapshots queues
-│   │   ├── commands.go            # Typed World/Stage commands and wire actionRoutes
-│   │   ├── events.go              # Past-tense domain fact & error events
-│   │   ├── game_components.go     # Gameplay ECS components (ComponentName + JSON tags)
-│   │   ├── game_entities.go       # EntityKind definitions
-│   │   ├── player.go              # Player identity and avatar link
-│   │   ├── stage.go               # Stage state, spawn points, hierarchy, interaction checks
-│   │   ├── stage_loader.go        # Strict JSON loader for ../data/archetypes.json & stages/*.json
-│   │   ├── transform.go           # Vec3, Quat (Euler XYZ degrees), and Transform
-│   │   ├── world.go               # Single-goroutine simulation hub and tick loop
-│   │   ├── world_lifecycle.go     # Handshake, stage load/transitions, chat, disconnect
-│   │   ├── world_network.go       # Protocol dispatch, event responses, snapshot broadcasts
-│   │   └── systems/               # Isolated feature systems (Movement, Door, Dialogue)
-│   ├── logger/                    # slog configuration and HTTP logging middleware
-│   ├── protocol/                  # WebSocket envelope, actions, CSNN errors, payloads
-│   ├── server/                    # HTTP server, CORS middleware, /api/health, shutdown
-│   └── ws/                        # WebSocket read/write pumps and origin validation
+│   │   ├── game.go                # Game lifecycle, ConnectionHandler, bounded inbox, tick loop
+│   │   ├── router.go              # Action decoding, stage guards, system dispatch, responses/broadcasts
+│   │   ├── sessions.go            # Active player session registry with kick-old eviction safety
+│   │   ├── snapshot.go            # Wire StageSnapshotPayload and EntitySnapshot builders
+│   │   ├── stage/                 # Self-contained stage ECS Store/Query, EventBus, Transform, loader
+│   │   └── systems/               # Focused gameplay systems (Movement, Door, Dialogue)
+│   ├── logger/                    # Self-contained structured logger with typed fields and explicit DI
+│   └── network/
+│       ├── network.go             # HTTP server lifecycle, routing, and Options
+│       ├── auth_handler.go        # REST auth endpoints (/auth/register, /auth/login, /auth/logout)
+│       ├── ws_handler.go          # WebSocket upgrade, 5s token handshake gate, ConnectionHandler bridge
+│       ├── hub.go                 # Active WebSocket client registry and single-session-per-account policy
+│       ├── client.go              # Per-connection read/write pumps (Reliable + droppable Snapshots)
+│       ├── cors.go / health.go / info.go / logging.go
+│       └── protocol/              # Wire envelope, actions, CSNN errors, payloads
 ├── .air.toml                      # Live-reload config watching server/ and ../data/
+├── .env.example                   # Documented environment variable defaults
 └── go.mod
 ```
 
 ## Architecture
 
-- **Single-goroutine actor loop:** WebSocket `readPump` goroutines enqueue messages/connects/disconnects onto `World.inbox` (`chan func()`). Only `World.Run` reads/mutates stages, ECS stores, and clients — keeping gameplay systems lock-free.
-- **Data + Intent + Fact separation:**
-  - **ECS (`internal/ecs`):** Entity IDs (`uuid.UUID`) + typed component pools + composable `Query` filters.
-  - **Commands (`internal/command`):** Imperative actions routed 1-to-1 to a single handler. World lifecycle commands dispatch immediately; stage gameplay commands queue into `commandQueue` and flush once per tick.
-  - **Events (`internal/event`):** Past-tense domain facts emitted after state mutations and delivered 1-to-many on `Flush()` (e.g., translating `DoorLockedEvent` or `StageTransitionEvent` into network responses/transitions).
-- **Capabilities-based Systems:** `World.AddSystem` inspects each system for `Tick` (`ecs.System[*Stage]`), `RegisterCommands`, and/or `RegisterEvents` without forcing no-op `Tick` implementations.
+- **Self-contained modules:** Each internal module (`logger`, `auth`, `network`, `game`, `app`) defines its own `Options` struct and communicates via consumer-defined interfaces. Only `cmd/server/main.go` imports `internal/config`.
+- **WebSocket auth gate (`internal/network`):** Unauthenticated sockets must send a valid `session.handshake` with a login Bearer `token` within `SERVER_WS_AUTH_TIMEOUT` (default `5s`) before joining `hub` or notifying `game.OnConnect`. Duplicate logins for the same account evict the previous connection.
+- **Stage-per-world simulation (`internal/game`):** Each `stage.Stage` owns an isolated ECS `Store`, entities, spawn points, and players. `Game` runs a single-goroutine tick loop over its bounded `inbox` and active stages without cross-stage locks.
 
-### Simulation Tick (`World.Step`)
+### Simulation Tick (`Game.step`)
 
 Each tick (`GAME_TICK_RATE_HZ`, default `20 Hz`):
 
-1. **`drainInbox()`** — runs queued connect/disconnect/message closures (World commands execute immediately; Stage commands enqueue onto `commandQueue`).
-2. **`commands.Flush()`** — drains `commandQueue` once and runs Stage command handlers (`ProtocolError` automatically emits `ActionErrorEvent`).
-3. **`systems.Tick()`** — runs tickable ECS systems on each active stage (e.g. `MovementSystem`).
-4. **`events.Flush()`** — delivers buffered domain events to subscribers.
-5. **`broadcastSnapshots()`** — encodes active stage snapshots onto each player's 1-slot latest-wins `Snapshots` channel.
+1. **`drainInbox()`** — processes queued `OnConnect`, `OnDisconnect`, and `OnMessage` closures, dispatching gameplay actions and sending direct responses/errors immediately.
+2. **Tick systems** — advances active stages through ordered `tickSystem`s (e.g. `systems.Movement`).
+3. **`events.Flush()`** — delivers deferred domain events buffered on `stage.EventBus` (e.g. `StageTransitionEvent`).
+4. **`broadcastSnapshots()`** — encodes active stage snapshots onto each loaded player's 1-slot latest-wins `Snapshots` channel.
 
 ## Running Locally
 
@@ -68,28 +62,43 @@ go run ./cmd/server --help
 air
 ```
 
-HTTP endpoints:
+Endpoints (mounted under `SERVER_API_ENDPOINT`, default `/api`, and `SERVER_WEBSOCKET_ENDPOINT`, default `/ws`):
 
+- `GET /api/info` — server metadata, protocol version, and endpoint paths
 - `GET /api/health` — JSON health and uptime check
-- `GET /ws` — WebSocket gameplay endpoint
+- `POST /api/auth/register` — create account (`username`, `password`)
+- `POST /api/auth/login` — obtain Bearer session token
+- `POST /api/auth/logout` — revoke Bearer token and disconnect active WebSocket
+- `GET /ws` — authenticated WebSocket gameplay endpoint
 
 ## Configuration
 
-Loaded in precedence order: defaults < `.env` / `server/.env` < environment variables < CLI flags.
+Loaded in precedence order: defaults < `.env` / `server/.env` < environment variables < CLI flags. See [server/.env.example](.env.example).
 
 | Env Variable | CLI Flag | Default | Description |
 |---|---|---|---|
-| `APP_ENV` | `--env` | `development` | `development`, `staging`, or `production` (rejects wildcard `*` CORS in `production`) |
-| `APP_DEBUG` | `--debug` | `false` | Enables debug diagnostics (including slog source locations) |
+| `APP_NAME` | `--app-name` | `Freelands` | Application display name reported by `/info` |
+| `APP_ENV` | `--env` | `development` | `development`, `staging`, or `production` (rejects `*` CORS in `production`) |
+| `APP_DEBUG` | `--debug` | `false` | Enables debug diagnostics (including source file/line in logs) |
 | `LOG_LEVEL` | `--log-level` | `info` | `debug`, `info`, `warn`, or `error` (`server/.env` sets `debug`) |
 | `LOG_FORMAT` | `--log-format` | `text` | `text` or `json` |
+| `AUTH_TOKEN_TTL` | `--auth-token-ttl` | `24h` | Session token lifetime |
 | `SERVER_HOST` | `-H`, `--host` | `localhost` | Bind interface |
 | `SERVER_PORT` | `-p`, `--port` | `4321` | Listening port (`1`–`65535`) |
-| `SERVER_SHUTDOWN_TIMEOUT` | `--shutdown-timeout` | `10s` | Graceful HTTP shutdown timeout |
+| `SERVER_SHUTDOWN_TIMEOUT` | `--shutdown-timeout` | `10s` | Graceful HTTP/game shutdown timeout |
 | `SERVER_CORS_ALLOWED_ORIGINS` | `--cors` | *(empty)* | Comma-separated or repeated allowed origins for CORS & WS |
-| `GAME_TICK_RATE_HZ` | `--tick-rate` | `20` | World simulation tick rate in Hz |
-| `GAME_DATA_DIR` | `--data-dir` | `data` | Path to shared data directory (also checks `../data` when run from `server/`) |
+| `SERVER_API_ENDPOINT` | `--api-endpoint` | `/api` | HTTP API base path |
+| `SERVER_WEBSOCKET_ENDPOINT` | `--ws-endpoint` | `/ws` | WebSocket endpoint path |
+| `SERVER_WS_AUTH_TIMEOUT` | `--ws-auth-timeout` | `5s` | WebSocket authentication handshake deadline |
+| `SERVER_READ_HEADER_TIMEOUT` | `--read-header-timeout` | `5s` | HTTP read header timeout |
+| `SERVER_IDLE_TIMEOUT` | `--idle-timeout` | `60s` | HTTP keep-alive idle timeout |
+| `SERVER_WS_WRITE_TIMEOUT` | `--ws-write-timeout` | `5s` | WebSocket per-frame write timeout |
+| `SERVER_WS_SEND_BUFFER_SIZE` | `--ws-send-buffer` | `64` | Reliable outbound buffer size per WebSocket client |
+| `GAME_TICK_RATE_HZ` | `--tick-rate` | `20` | Simulation tick rate in Hz |
+| `GAME_DATA_DIR` | `--data-dir` | `data` | Path to shared data directory (also checks `../data` from `server/`) |
 | `GAME_DEFAULT_STAGE` | `--default-stage` | `town_square` | Default stage slug or UUID |
+| `GAME_INBOX_BUFFER_SIZE` | `--game-inbox-buffer` | `256` | Game simulation inbox channel capacity |
+| `GAME_TICK_LAG_WARN_PERCENT` | `--tick-lag-warn-percent` | `0.5` | Fraction of tick duration before logging lag warnings `(0, 1]` |
 
 ## Data-Driven Stages & Archetypes
 
@@ -102,7 +111,7 @@ World content lives in `../data/`:
 
 ## Adding a Gameplay Feature
 
-1. Add any new ECS component (with `ComponentName() string` and `json` tags) in `internal/game/game_components.go` and register it in `internal/game/stage_loader.go`.
-2. Add the wire action constant in `internal/protocol/actions.go`, its command + `actionRoutes` decoder in `internal/game/commands.go`, and its result event in `internal/game/events.go`.
-3. Create a system in `internal/game/systems/` implementing `Name()` + `RegisterCommands` (and `Tick` / `RegisterEvents` as needed) and register it via `world.AddSystem(...)` in `cmd/server/main.go`.
-4. Subscribe to the result event in `internal/game/world_network.go` (and expose any client-visible fields in `buildEntitySnapshot`).
+1. Define any new ECS component and domain event in `internal/game/stage/components.go` and `internal/game/stage/events.go`, and register data-loaded components in `internal/game/stage/loader.go`.
+2. Add wire action constants and payloads in `internal/network/protocol/`.
+3. Implement gameplay behavior in `internal/game/systems/` (operating on `*stage.Stage`, emitting domain events onto `s.Events`).
+4. Wire the system in `internal/game/game.go` (and `tickSystems` if tickable), route client requests in `internal/game/router.go`, and expose any client-visible component fields in `internal/game/snapshot.go`.

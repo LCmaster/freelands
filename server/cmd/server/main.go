@@ -9,10 +9,14 @@ import (
 	"syscall"
 
 	"github.com/LCmaster/freelands/server/internal/app"
+	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/config"
+	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
 )
+
+var Version = "0.1.0"
 
 func main() {
 	cfg, err := config.Load()
@@ -30,11 +34,42 @@ func main() {
 		AddSource: cfg.Debug || cfg.Level == "debug",
 	})
 	log.Info("Configuration loaded",
+		logger.String("version", Version),
 		logger.String("env", string(cfg.Env)),
 		logger.Bool("debug", cfg.Debug),
 	)
 
-	netMod := network.New(cfg.ServerConfig, nil, log.WithModule("network"))
+	authSvc := auth.NewInMemory(auth.Options{
+		TokenTTL: cfg.TokenTTL,
+		Logger:   log.WithModule("auth"),
+	})
+
+	netMod := network.New(network.Options{
+		Name:              cfg.Name,
+		Version:           Version,
+		Host:              cfg.Host,
+		Port:              cfg.Port,
+		AllowedOrigins:    cfg.AllowedOrigins,
+		APIEndpoint:       cfg.APIEndpoint,
+		WebsocketEndpoint: cfg.WebsocketEndpoint,
+		WSAuthTimeout:     cfg.WSAuthTimeout,
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+		IdleTimeout:       cfg.IdleTimeout,
+		WSWriteTimeout:    cfg.WSWriteTimeout,
+		WSSendBufferSize:  cfg.WSSendBufferSize,
+		TickRateHz:        cfg.TickRateHz,
+		Logger:            log.WithModule("network"),
+	}, authSvc, nil)
+
+	gameMod := game.New(game.Options{
+		TickRateHz:         cfg.TickRateHz,
+		DataDir:            cfg.DataDir,
+		DefaultStage:       cfg.DefaultStage,
+		InboxBufferSize:    cfg.InboxBufferSize,
+		TickLagWarnPercent: cfg.TickLagWarnPercent,
+		Logger:             log.WithModule("game"),
+	}, netMod)
+	netMod.SetHandler(gameMod)
 
 	application, err := app.New(
 		app.Options{
@@ -42,6 +77,7 @@ func main() {
 			Logger:          log.WithModule("app"),
 		},
 		netMod,
+		gameMod,
 	)
 	if err != nil {
 		log.Error("Failed to initialize application", logger.Err(err))
