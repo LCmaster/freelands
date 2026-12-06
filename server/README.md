@@ -39,7 +39,9 @@ server/
 
 ## Architecture
 
-For a deep-dive engineering reference covering module boundaries, goroutine/lock ownership, `gameInbox` backpressure, and step-by-step player interaction flows, see [docs/SERVER_ARCHITECTURE.md](../docs/SERVER_ARCHITECTURE.md).
+* **Learning the server?** Start with [Architecture Overview](../docs/architecture/overview.md), [Guided Code Tour](../docs/getting-started/code-tour.md), [Package Responsibilities](../docs/architecture/package-responsibilities.md), and [Execution Flows](../docs/architecture/flows.md).
+* **Deep technical reference:** [docs/SERVER_ARCHITECTURE.md](../docs/SERVER_ARCHITECTURE.md) covers exact lock ownership, `gameInbox` backpressure, quiescence guarantees, and shutdown invariants.
+* **Contributing & tests:** See [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 - **Self-contained modules & domain-owned events:** Each internal module (`logger`, `auth`, `network`, `game`, `app`) defines its own `Options` struct, and only `cmd/server/main.go` imports `internal/config`. Synchronous 1-way RPCs (`network` → `auth`) use narrow consumer interfaces. Runtime cross-module events travel over `internal/events.Bus` (pure stdlib) using domain-owned leaf contracts in `internal/network/events` and `internal/game/events`; `internal/network/game_adapter.go` is the sole module component translating `internal/protocol` wire JSON.
 - **Game-scoped deferred bus (`internal/game/stage.EventBus`):** Intra-simulation gameplay domain facts (`StageTransitionEvent`, `DoorOpenedEvent`, `NPCSpokeEvent`, etc.) remain scoped inside `game` and flush deterministically at the end of each simulation tick.
@@ -105,8 +107,10 @@ Loaded in precedence order: defaults < `.env` / `server/.env` < environment vari
 | `GAME_TICK_RATE_HZ` | `--tick-rate` | `20` | Simulation tick rate in Hz |
 | `GAME_DATA_DIR` | `--data-dir` | `data` | Path to shared data directory (also checks `../data` from `server/`) |
 | `GAME_DEFAULT_STAGE` | `--default-stage` | `town_square` | Default stage slug or UUID |
-| `GAME_INBOX_BUFFER_SIZE` | `--game-inbox-buffer` | `256` | Game simulation inbox channel capacity |
+| `GAME_INBOX_BUFFER_SIZE` | `--game-inbox-buffer` | `256` | Max queued gameplay tasks waiting for the next tick (`config.go` help still calls this channel capacity) |
 | `GAME_TICK_LAG_WARN_PERCENT` | `--tick-lag-warn-percent` | `0.5` | Fraction of tick duration before logging lag warnings `(0, 1]` |
+
+*Note:* `network.Options.MaxConnections` (`512`), `game.Options.MaxSessionInboxSize` (`16`), and `game.Options.LifecycleInboxSize` (`1024`) currently use module `Options` defaults when wired in `cmd/server/main.go` and do not yet have `.env`/CLI flags.
 
 ## Data-Driven Stages & Archetypes
 

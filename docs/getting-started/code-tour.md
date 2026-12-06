@@ -186,3 +186,13 @@ cd server
 go test -race -count=1 ./...
 go vet ./...
 ```
+
+---
+
+## Where to Go Next
+
+* [Go Concepts Used in Freelands](go-concepts.md) — deeper explanation of the Go features seen in this tour.
+* [Package Responsibilities](../architecture/package-responsibilities.md) — quick guide to where new features belong.
+* [Execution Flows](../architecture/flows.md) — Mermaid sequence diagrams for startup, shutdown, connections, and requests.
+* [Architecture Decision Records](../decisions/) — reasoning and trade-offs behind the main boundaries.
+* [Contributing Guide](../../CONTRIBUTING.md) — setup, checks, and workflow.

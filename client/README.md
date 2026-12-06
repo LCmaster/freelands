@@ -7,15 +7,15 @@
 ```text
 client/
 ├── src/
-│   ├── env.ts                     # Public env configuration (PUBLIC_WS_URL)
+│   ├── env.ts                     # Public env configuration (PUBLIC_API_URL, PUBLIC_WS_URL)
 │   ├── lib/
 │   │   ├── data/schema.ts         # Shared TypeScript types for data/stages & archetypes
 │   │   ├── game/                  # Threlte 3D scene, entities, interactables
-│   │   ├── net/connection.ts      # WebSocket client connection & request/event wrapper
+│   │   ├── net/                   # REST auth client (auth.ts) & WebSocket client (connection.ts)
 │   │   └── protocol/              # Protocol codec, actions, error codes, Vitest specs
 │   └── routes/
 │       ├── +layout.svelte
-│       └── +page.svelte           # Stage viewport, connection HUD, stage chat overlay
+│       └── +page.svelte           # Stage viewport, auth/connection HUD, stage chat overlay
 └── package.json
 ```
 
@@ -27,13 +27,14 @@ pnpm install
 pnpm run dev
 ```
 
-Make sure the Go server is running (see `../server/README.md`), then open the Vite URL and click **Connect**.
+Make sure the Go server is running (see `../server/README.md`), open the Vite URL, enter a username and password, and click **Register** (first time) or **Login**.
 
 ### Environment Variables
 
-| Variable        | Default                  | Description               |
-| --------------- | ------------------------ | ------------------------- |
-| `PUBLIC_WS_URL` | `ws://localhost:4321/ws` | Game server WebSocket URL |
+| Variable         | Default                     | Description                  |
+| ---------------- | --------------------------- | ---------------------------- |
+| `PUBLIC_API_URL` | `http://localhost:4321/api` | Game server HTTP API base URL |
+| `PUBLIC_WS_URL`  | `ws://localhost:4321/ws`    | Game server WebSocket URL     |
 
 ### Controls
 
@@ -46,9 +47,10 @@ Make sure the Go server is running (see `../server/README.md`), then open the Vi
 ## Scripts
 
 ```bash
-pnpm run dev        # Start Vite dev server
-pnpm run check      # SvelteKit sync + svelte-check TypeScript diagnostics
-pnpm run lint       # Prettier + ESLint checks
-pnpm run test:unit  # Run Vitest unit tests
-pnpm run build      # Production build
+pnpm run dev                         # Start Vite dev server
+pnpm run check                       # SvelteKit sync + svelte-check TypeScript diagnostics
+pnpm run lint                        # Prettier + ESLint checks
+pnpm exec vitest run --project server # Run server-environment Vitest unit tests once
+pnpm run test:unit                   # Run Vitest in watch mode
+pnpm run build                       # Production build
 ```

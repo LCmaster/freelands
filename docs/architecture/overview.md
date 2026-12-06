@@ -137,5 +137,10 @@ To avoid mistaking planned features for current guarantees, here is what exists 
 ## Further Reading
 
 * **Next recommended read:** [Guided Code Tour](../getting-started/code-tour.md) — walk through the real files in execution order.
+* **Where code lives:** [Package Responsibilities](package-responsibilities.md) — quick lookup for where to add features.
+* **Sequence diagrams:** [Execution Flows](flows.md) — startup, shutdown, connect/disconnect, gameplay, and cross-stage transitions.
+* **Go idioms in this repo:** [Go Concepts Used in Freelands](../getting-started/go-concepts.md) — interfaces, channels, mutexes, atomics, generics, and `-race`.
+* **Why things are shaped this way:** [Architecture Decision Records](../decisions/)
 * **Deep technical reference:** [docs/SERVER_ARCHITECTURE.md](../SERVER_ARCHITECTURE.md) — full lock-order tables, shutdown edge cases, and checklist for adding a new action.
 * **Wire protocol specification:** [docs/NETWORK_PROTOCOL.md](../NETWORK_PROTOCOL.md) — REST endpoints, JSON envelopes, and CSNN error codes.
+* **Contributing:** [CONTRIBUTING.md](../../CONTRIBUTING.md)

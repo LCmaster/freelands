@@ -10,7 +10,7 @@ No predefined classes. No predetermined destiny. Your journey is yours to shape.
 
 - **Client:** SvelteKit, Svelte 5, TypeScript, Three.js / Threlte, Tailwind CSS
 - **Server:** Go
-- **Communication:** WebSocket (JSON)
+- **Communication:** HTTP REST (Auth & Discovery) + WebSocket (JSON)
 
 ## Project Structure
 
@@ -44,14 +44,22 @@ pnpm install
 pnpm run dev
 ```
 
-Open the Vite dev URL (typically `http://localhost:5173`) and click **Connect**.
+Open the Vite dev URL (typically `http://localhost:5173`), enter a username and password, and click **Register** (first time) or **Login** to connect.
 
 ## Documentation
 
-- [Game Design Document](docs/GDD.md)
-- [Network Protocol Specification](docs/NETWORK_PROTOCOL.md)
-- [Server Architecture & Guide](server/README.md)
-- [Client Developer Guide](client/README.md)
+* **New to the codebase?** Start with [Architecture Overview](docs/architecture/overview.md), [Guided Code Tour](docs/getting-started/code-tour.md), and [Go Concepts Used in Freelands](docs/getting-started/go-concepts.md).
+* **Architecture & Specs:**
+  * [Package Responsibilities](docs/architecture/package-responsibilities.md)
+  * [Execution Flows](docs/architecture/flows.md)
+  * [Architecture Decision Records](docs/decisions/)
+  * [Server Engineering Reference](docs/SERVER_ARCHITECTURE.md)
+  * [Network Protocol Specification](docs/NETWORK_PROTOCOL.md)
+  * [Game Design Document](docs/GDD.md)
+* **Developer Guides & Contributing:**
+  * [Contributing Guide](CONTRIBUTING.md)
+  * [Server Guide](server/README.md)
+  * [Client Developer Guide](client/README.md)
 
 ## License
 
