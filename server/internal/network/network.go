@@ -295,8 +295,10 @@ func (n *Network) Run(ctx context.Context) error {
 //
 // Returning nil guarantees Network is fully quiescent: no new handlers can be admitted,
 // all tracked HTTP and WS handlers have exited, and no further SessionConnected/SessionDisconnected
-// events can be published. Returning ErrShutdownIncomplete (wrapping ErrShutdownTimeout when
-// triggered by ctx expiration) means handlers may still be unwinding or listener cleanup failed.
+// events can be published. Returning ErrShutdownIncomplete (wrapping ErrShutdownTimeout only when
+// triggered by ctx deadline expiration; explicit context cancellation and other errors wrap
+// ErrShutdownIncomplete without ErrShutdownTimeout) means handlers may still be unwinding or
+// listener cleanup failed.
 func (n *Network) Stop(ctx context.Context) error {
 	n.mu.Lock()
 	n.state = networkStateStopped
@@ -336,10 +338,7 @@ func (n *Network) Stop(ctx context.Context) error {
 		joined := errors.Join(wsErr, httpErr, httpDrainErr, closeErr)
 		timedOut := errors.Is(httpErr, context.DeadlineExceeded) ||
 			errors.Is(wsErr, context.DeadlineExceeded) ||
-			errors.Is(httpDrainErr, context.DeadlineExceeded) ||
-			errors.Is(httpErr, context.Canceled) ||
-			errors.Is(wsErr, context.Canceled) ||
-			errors.Is(httpDrainErr, context.Canceled)
+			errors.Is(httpDrainErr, context.DeadlineExceeded)
 		if timedOut {
 			return fmt.Errorf("%w: %w: %w", ErrShutdownIncomplete, ErrShutdownTimeout, joined)
 		}

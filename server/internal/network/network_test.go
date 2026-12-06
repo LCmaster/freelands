@@ -1264,3 +1264,159 @@ func TestNetworkStartStopLifecycle(t *testing.T) {
 		}
 	})
 }
+
+func TestNetworkStopErrorClassification(t *testing.T) {
+	t.Run("deadline expiration wraps ErrShutdownTimeout and context.DeadlineExceeded", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var relOnce sync.Once
+		unblock := func() { relOnce.Do(func() { close(release) }) }
+		t.Cleanup(unblock)
+
+		netMod := network.New(network.Options{
+			Host:   "127.0.0.1",
+			Port:   0,
+			Logger: logger.Nop(),
+		}, bus, &blockingAuthService{entered: entered, release: release})
+
+		if err := netMod.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- netMod.Run(context.Background())
+		}()
+		<-netMod.Ready()
+
+		reqDone := make(chan struct{})
+		go func() {
+			defer close(reqDone)
+			resp, err := newTestHTTPClient().Post("http://"+netMod.Addr()+"/api/auth/login", "application/json", strings.NewReader(`{"username":"a","password":"b"}`))
+			if err == nil {
+				closeResponse(resp)
+			}
+		}()
+		<-entered
+
+		deadlineCtx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		err := netMod.Stop(deadlineCtx)
+		if !errors.Is(err, network.ErrShutdownIncomplete) || !errors.Is(err, network.ErrShutdownTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected ErrShutdownIncomplete + ErrShutdownTimeout + DeadlineExceeded, got %v", err)
+		}
+		if errors.Is(err, context.Canceled) {
+			t.Fatalf("deadline timeout must not wrap context.Canceled, got %v", err)
+		}
+		if netMod.IsQuiescent() {
+			t.Fatal("IsQuiescent must be false on deadline timeout")
+		}
+
+		unblock()
+		<-reqDone
+		<-runDone
+		if err := netMod.Stop(context.Background()); err != nil {
+			t.Fatalf("recovery Stop failed: %v", err)
+		}
+		if !netMod.IsQuiescent() {
+			t.Fatal("expected IsQuiescent=true after recovery")
+		}
+	})
+
+	t.Run("explicit cancellation returns ErrShutdownIncomplete and context.Canceled without ErrShutdownTimeout", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var relOnce sync.Once
+		unblock := func() { relOnce.Do(func() { close(release) }) }
+		t.Cleanup(unblock)
+
+		netMod := network.New(network.Options{
+			Host:   "127.0.0.1",
+			Port:   0,
+			Logger: logger.Nop(),
+		}, bus, &blockingAuthService{entered: entered, release: release})
+
+		if err := netMod.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- netMod.Run(context.Background())
+		}()
+		<-netMod.Ready()
+
+		reqDone := make(chan struct{})
+		go func() {
+			defer close(reqDone)
+			resp, err := newTestHTTPClient().Post("http://"+netMod.Addr()+"/api/auth/login", "application/json", strings.NewReader(`{"username":"a","password":"b"}`))
+			if err == nil {
+				closeResponse(resp)
+			}
+		}()
+		<-entered
+
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+		err := netMod.Stop(canceledCtx)
+		if !errors.Is(err, network.ErrShutdownIncomplete) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected ErrShutdownIncomplete + context.Canceled, got %v", err)
+		}
+		if errors.Is(err, network.ErrShutdownTimeout) || errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("explicit cancellation must NOT be misclassified as ErrShutdownTimeout, got %v", err)
+		}
+		if netMod.IsQuiescent() {
+			t.Fatal("IsQuiescent must be false when Stop was canceled before handler finished")
+		}
+
+		// Recovery after the earlier incomplete canceled attempt succeeds cleanly.
+		unblock()
+		<-reqDone
+		<-runDone
+		if err := netMod.Stop(context.Background()); err != nil {
+			t.Fatalf("recovery Stop after canceled attempt failed: %v", err)
+		}
+		if !netMod.IsQuiescent() {
+			t.Fatal("expected IsQuiescent=true after recovery Stop")
+		}
+	})
+
+	t.Run("ordinary non-timeout failure wraps cause without timeout or cancel sentinels", func(t *testing.T) {
+		rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen failed: %v", err)
+		}
+		errClose := errors.New("custom listener close error")
+		fl := &failingCloseListener{Listener: rawLn, closeErr: errClose}
+
+		bus := events.NewBus()
+		defer bus.Close()
+		netMod := network.New(network.Options{
+			Host:     "127.0.0.1",
+			Port:     0,
+			Listener: fl,
+			Logger:   logger.Nop(),
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+
+		if err := netMod.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- netMod.Run(context.Background())
+		}()
+
+		stopErr := netMod.Stop(context.Background())
+		<-runDone
+		if !errors.Is(stopErr, network.ErrShutdownIncomplete) || !errors.Is(stopErr, errClose) {
+			t.Fatalf("expected ErrShutdownIncomplete wrapping errClose, got %v", stopErr)
+		}
+		if errors.Is(stopErr, network.ErrShutdownTimeout) || errors.Is(stopErr, context.DeadlineExceeded) || errors.Is(stopErr, context.Canceled) {
+			t.Fatalf("non-timeout failure must not wrap timeout/cancel sentinels, got %v", stopErr)
+		}
+	})
+}

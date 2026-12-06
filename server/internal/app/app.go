@@ -204,10 +204,12 @@ func (a *App) Run(ctx context.Context) error {
 		reason := "unwinding"
 		if netTimedOut {
 			reason = "timeout"
+		} else if errors.Is(inner, context.Canceled) {
+			reason = "canceled"
 		} else if inner != nil {
 			reason = "failure"
 		}
-		a.logger.Error("Network failed to reach quiescence before deadline; entering emergency game shutdown",
+		a.logger.Error("Network did not reach quiescence; entering emergency game shutdown",
 			logger.String("reason", reason),
 			logger.Bool("unwinding", !netStatus.Quiescent),
 			logger.Bool("http_quiesced", netStatus.HTTPQuiesced),
