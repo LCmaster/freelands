@@ -1,11 +1,11 @@
-package http
+package network
 
 import (
 	"net/http"
 	"strings"
 )
 
-func CorsMiddleware(allowedOrigins []string, next http.Handler) http.Handler {
+func corsMiddleware(allowedOrigins []string, next http.Handler) http.Handler {
 	allowedMap := make(map[string]bool, len(allowedOrigins))
 	for _, raw := range allowedOrigins {
 		if origin := strings.TrimSpace(raw); origin != "" {

@@ -4,69 +4,82 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
-	stdHttp "net/http"
+	"net/http"
+	"sync"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/config"
-	"github.com/LCmaster/freelands/server/internal/dispatcher"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/network/http"
-	"github.com/LCmaster/freelands/server/internal/network/websocket"
+	"github.com/LCmaster/freelands/server/internal/network/protocol"
+)
+
+const (
+	httpReadHeaderTimeout = 5 * time.Second
+	httpIdleTimeout       = 60 * time.Second
 )
 
 type Network struct {
-	config           config.Config
-	reporter         *dispatcher.FailureReporter
-	infoHandler      *http.InfoHandler
-	healthHandler    *http.HealthHandler
-	websocketHandler *websocket.WebsocketHandler
-	dispatcher       *dispatcher.Dispatcher
-	httpServer       *stdHttp.Server
+	cfg        config.ServerConfig
+	logger     *logger.Logger
+	health     *healthHandler
+	info       *infoHandler
+	hub        *hub
+	ws         *wsHandler
+	httpServer *http.Server
+
+	mu       sync.Mutex
+	listener net.Listener
 }
 
-func New(cfg config.Config, d *dispatcher.Dispatcher, reporter *dispatcher.FailureReporter) *Network {
-	healthHandler := http.HealthHandler{}
-	infoHandler := http.InfoHandler{
+func New(cfg config.ServerConfig, handler ConnectionHandler, log *logger.Logger) *Network {
+	if log == nil {
+		log = logger.Nop()
+	}
+
+	health := &healthHandler{}
+	info := &infoHandler{
 		Name:                      "Freelands",
 		Version:                   "0.1.0",
-		ProtocolVersion:           "1.0",
-		SupportedProtocolVersions: []string{"1.0"},
+		ProtocolVersion:           protocol.ProtocolVersion,
+		SupportedProtocolVersions: []string{protocol.ProtocolVersion},
 		HttpEndpoint:              "/api",
 		WebsocketEndpoint:         "/ws",
 	}
-	wsHandler := websocket.NewHandler(cfg.AllowedOrigins, nil)
+	clientHub := newHub()
+	wsH := newWSHandler(cfg.AllowedOrigins, clientHub, handler, log)
 
-	mux := stdHttp.NewServeMux()
-	mux.Handle("GET /api/info", &infoHandler)
-	mux.Handle("GET /api/health", &healthHandler)
-	mux.Handle("GET /ws", wsHandler)
-
-	handler := http.CorsMiddleware(cfg.AllowedOrigins, mux)
-	handler = logger.LoggingMiddleware(handler)
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/info", loggingMiddleware(log, info))
+	mux.Handle("GET /api/health", loggingMiddleware(log, health))
+	mux.Handle("GET /ws", wsH)
 
 	return &Network{
-		config:           cfg,
-		reporter:         reporter,
-		infoHandler:      &infoHandler,
-		healthHandler:    &healthHandler,
-		websocketHandler: wsHandler,
-
-		httpServer: &stdHttp.Server{
-			Addr:    fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
-			Handler: handler,
+		cfg:    cfg,
+		logger: log,
+		health: health,
+		info:   info,
+		hub:    clientHub,
+		ws:     wsH,
+		httpServer: &http.Server{
+			Addr:              fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
+			Handler:           corsMiddleware(cfg.AllowedOrigins, mux),
+			ReadHeaderTimeout: httpReadHeaderTimeout,
+			IdleTimeout:       httpIdleTimeout,
 		},
-		dispatcher: d,
 	}
 }
 
+func (n *Network) SetHandler(handler ConnectionHandler) {
+	n.ws.SetHandler(handler)
+}
+
 func (n *Network) Start(ctx context.Context) error {
-	slog.Info(
+	n.logger.Info(
 		"Starting HTTP server",
-		slog.String("host", n.config.Host),
-		slog.Int("port", n.config.Port),
-		slog.Duration("shutdownTimeout", n.config.ShutdownTimeout),
+		logger.String("host", n.cfg.Host),
+		logger.Int("port", n.cfg.Port),
+		logger.Duration("shutdownTimeout", n.cfg.ShutdownTimeout),
 	)
 
 	listener, err := net.Listen("tcp", n.httpServer.Addr)
@@ -74,18 +87,66 @@ func (n *Network) Start(ctx context.Context) error {
 		return err
 	}
 
-	n.healthHandler.SetStartTime(time.Now())
-	go func() {
-		slog.Info("HTTP server is running...", slog.String("addr", n.httpServer.Addr))
-		err := n.httpServer.Serve(listener)
-		if err != nil && !errors.Is(err, stdHttp.ErrServerClosed) {
-			n.reporter.Report(err)
-		}
-	}()
+	n.mu.Lock()
+	n.listener = listener
+	n.mu.Unlock()
 
+	n.health.SetStartTime(time.Now())
 	return nil
 }
+
+func (n *Network) Run(ctx context.Context) error {
+	n.mu.Lock()
+	listener := n.listener
+	n.mu.Unlock()
+	if listener == nil {
+		return errors.New("network: server not started")
+	}
+
+	n.logger.Info("HTTP server listening", logger.String("addr", listener.Addr().String()))
+	err := n.httpServer.Serve(listener)
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
 func (n *Network) Stop(ctx context.Context) error {
-	n.websocketHandler.RemoveAll()
-	return n.httpServer.Shutdown(ctx)
+	n.hub.CloseAll()
+	err := n.httpServer.Shutdown(ctx)
+
+	n.mu.Lock()
+	listener := n.listener
+	n.listener = nil
+	n.mu.Unlock()
+	if listener != nil {
+		_ = listener.Close()
+	}
+	return err
+}
+
+func (n *Network) Addr() string {
+	n.mu.Lock()
+	listener := n.listener
+	n.mu.Unlock()
+	if listener == nil {
+		return ""
+	}
+	return listener.Addr().String()
+}
+
+func (n *Network) Send(id ClientID, msg protocol.Message) bool {
+	return n.hub.Send(id, msg)
+}
+
+func (n *Network) SendSnapshot(id ClientID, msg protocol.Message) {
+	n.hub.SendSnapshot(id, msg)
+}
+
+func (n *Network) Disconnect(id ClientID) {
+	n.hub.Remove(id)
+}
+
+func (n *Network) ClientCount() int {
+	return n.hub.Count()
 }

@@ -1,9 +1,17 @@
 package event
 
-import "reflect"
+import (
+	"fmt"
+	"reflect"
+	"sync"
+)
+
+const maxFlushWaves = 64
 
 type Dispatcher struct {
+	mu          sync.Mutex
 	queue       []any
+	closed      bool
 	subscribers map[reflect.Type][]func(any)
 	sealed      bool
 }
@@ -22,13 +30,40 @@ func (d *Dispatcher) Emit(evt any) {
 	if evt == nil {
 		return
 	}
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return
+	}
 	d.queue = append(d.queue, evt)
+	d.mu.Unlock()
+}
+
+func (d *Dispatcher) Publish(evt any) {
+	if evt == nil {
+		return
+	}
+	subs := d.subscribers[reflect.TypeOf(evt)]
+	for _, fn := range subs {
+		fn(evt)
+	}
 }
 
 func (d *Dispatcher) Flush() {
-	for len(d.queue) > 0 {
+	for wave := 0; ; wave++ {
+		d.mu.Lock()
+		if d.closed || len(d.queue) == 0 {
+			d.mu.Unlock()
+			return
+		}
+		if wave >= maxFlushWaves {
+			d.queue = nil
+			d.mu.Unlock()
+			panic(fmt.Sprintf("event dispatcher: exceeded %d flush waves (possible event cycle)", maxFlushWaves))
+		}
 		batch := d.queue
 		d.queue = nil
+		d.mu.Unlock()
 
 		for _, evt := range batch {
 			subs := d.subscribers[reflect.TypeOf(evt)]
@@ -37,6 +72,13 @@ func (d *Dispatcher) Flush() {
 			}
 		}
 	}
+}
+
+func (d *Dispatcher) Close() {
+	d.mu.Lock()
+	d.closed = true
+	d.queue = nil
+	d.mu.Unlock()
 }
 
 func On[T any](d *Dispatcher, fn func(T)) {

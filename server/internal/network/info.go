@@ -1,4 +1,4 @@
-package http
+package network
 
 import (
 	"encoding/json"
@@ -22,7 +22,7 @@ type InfoResponse struct {
 	Endpoints EndpointInfoResponse    `json:"endpoints"`
 }
 
-type InfoHandler struct {
+type infoHandler struct {
 	Name                      string
 	Version                   string
 	ProtocolVersion           string
@@ -31,13 +31,7 @@ type InfoHandler struct {
 	WebsocketEndpoint         string
 }
 
-func (h *InfoHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
+func (h *infoHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	res := InfoResponse{
 		Name:    h.Name,
 		Version: h.Version,
