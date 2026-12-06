@@ -1,0 +1,284 @@
+package network
+
+import (
+	"errors"
+
+	"github.com/LCmaster/freelands/server/internal/events"
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/logger"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
+	"github.com/LCmaster/freelands/server/internal/protocol"
+	"github.com/google/uuid"
+)
+
+type gameAdapter struct {
+	hub    *hub
+	bus    *events.Bus
+	logger *logger.Logger
+}
+
+func newGameAdapter(h *hub, bus *events.Bus, log *logger.Logger) *gameAdapter {
+	if log == nil {
+		log = logger.Nop()
+	}
+	return &gameAdapter{
+		hub:    h,
+		bus:    bus,
+		logger: log,
+	}
+}
+
+func (a *gameAdapter) subscribe() []func() {
+	if a.bus == nil {
+		return nil
+	}
+	return []func(){
+		events.On(a.bus, func(evt gameevents.StageLoadAssigned) {
+			msg, err := protocol.NewEvent(protocol.ActionStageLoad, protocol.LoadStagePayload{
+				StageID:   evt.StageID.String(),
+				StageName: evt.StageName,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode stage.load event", logger.Err(err))
+				return
+			}
+			a.hub.Send(evt.SessionID, msg)
+		}),
+		events.On(a.bus, func(evt gameevents.StageSnapshotUpdated) {
+			msg, err := protocol.NewEvent(protocol.ActionSnapshot, protocol.StageSnapshotPayload{
+				StageID:  evt.StageID.String(),
+				Tick:     evt.Tick,
+				Entities: encodeEntityViews(evt.Entities),
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode snapshot event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				if evt.Reliable {
+					a.hub.Send(sid, msg)
+				} else {
+					a.hub.SendSnapshot(sid, msg)
+				}
+			}
+		}),
+		events.On(a.bus, func(evt gameevents.PlayerJoinedStage) {
+			msg, err := protocol.NewEvent(protocol.ActionPlayerJoined, protocol.PlayerJoinedPayload{
+				StageID:    evt.StageID.String(),
+				PlayerID:   evt.PlayerID.String(),
+				PlayerName: evt.PlayerName,
+				Entity:     encodeEntityView(evt.Entity),
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode player.joined event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				a.hub.Send(sid, msg)
+			}
+		}),
+		events.On(a.bus, func(evt gameevents.PlayerLeftStage) {
+			var entityIDStr string
+			if evt.EntityID != uuid.Nil {
+				entityIDStr = evt.EntityID.String()
+			}
+			msg, err := protocol.NewEvent(protocol.ActionPlayerLeft, protocol.PlayerLeftPayload{
+				StageID:  evt.StageID.String(),
+				PlayerID: evt.PlayerID.String(),
+				EntityID: entityIDStr,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode player.left event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				a.hub.Send(sid, msg)
+			}
+		}),
+		events.On(a.bus, func(evt gameevents.ChatMessageBroadcast) {
+			msg, err := protocol.NewEvent(protocol.ActionChatMessage, protocol.ChatEventPayload{
+				StageID:    evt.StageID.String(),
+				PlayerID:   evt.PlayerID.String(),
+				PlayerName: evt.PlayerName,
+				Text:       evt.Text,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode chat.message event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				a.hub.Send(sid, msg)
+			}
+		}),
+		events.On(a.bus, func(evt gameevents.MoveResolved) {
+			msg, err := protocol.NewResponse(protocol.ActionPlayerMove, evt.CorrelationID, protocol.MoveResponsePayload{
+				Success: evt.Success,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode move response", logger.Err(err))
+				return
+			}
+			a.hub.Send(evt.SessionID, msg)
+		}),
+		events.On(a.bus, func(evt gameevents.InteractionResolved) {
+			msg, err := protocol.NewResponse(evt.Action, evt.CorrelationID, protocol.InteractResponsePayload{
+				TargetID: evt.TargetID.String(),
+				Success:  evt.Success,
+				Message:  evt.Message,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode interact response", logger.String("action", evt.Action), logger.Err(err))
+				return
+			}
+			a.hub.Send(evt.SessionID, msg)
+		}),
+		events.On(a.bus, func(evt gameevents.ActionRejected) {
+			a.hub.Send(evt.SessionID, protocol.NewError(evt.CorrelationID, mapRejectionCode(evt.Code), evt.Message))
+		}),
+	}
+}
+
+func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.Message) {
+	if msg.Type != protocol.MsgRequest {
+		a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidMessage, "Expected a request message."))
+		return
+	}
+
+	switch msg.Action {
+	case protocol.ActionHandshake:
+		a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrAlreadyHandshaked, "Handshake already completed."))
+
+	case protocol.ActionStageLoaded:
+		req, err := protocol.DecodePayload[protocol.StageLoadedPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		stageID, err := uuid.Parse(req.StageID)
+		if err != nil {
+			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "stage_id must be a valid UUID."))
+			return
+		}
+		a.bus.Publish(gameevents.StageLoadedRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			StageID:       stageID,
+		})
+
+	case protocol.ActionPlayerMove:
+		req, err := protocol.DecodePayload[protocol.MoveRequestPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		a.bus.Publish(gameevents.MoveRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			X:             *req.X,
+			Z:             *req.Z,
+		})
+
+	case protocol.ActionChatMessage:
+		req, err := protocol.DecodePayload[protocol.ChatSendPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		a.bus.Publish(gameevents.ChatRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			Text:          req.Text,
+		})
+
+	case protocol.ActionDoorOpen, protocol.ActionDoorClose, protocol.ActionNPCTalk:
+		req, err := protocol.DecodePayload[protocol.InteractRequestPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		targetID, err := uuid.Parse(req.TargetID)
+		if err != nil {
+			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
+			return
+		}
+		switch msg.Action {
+		case protocol.ActionDoorOpen:
+			a.bus.Publish(gameevents.DoorOpenRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
+		case protocol.ActionDoorClose:
+			a.bus.Publish(gameevents.DoorCloseRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
+		case protocol.ActionNPCTalk:
+			a.bus.Publish(gameevents.NPCTalkRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
+		}
+
+	default:
+		a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrUnknownAction, "Unsupported action."))
+	}
+}
+
+func (a *gameAdapter) sendDecodeError(sessionID netevents.SessionID, requestID string, err error) {
+	var perr *protocol.ProtocolError
+	if errors.As(err, &perr) {
+		a.hub.Send(sessionID, perr.ToMessage(requestID))
+		return
+	}
+	a.hub.Send(sessionID, protocol.NewError(requestID, protocol.ErrInvalidPayload, "Invalid request payload."))
+}
+
+func encodeEntityViews(views []gameevents.EntityView) []protocol.EntitySnapshot {
+	out := make([]protocol.EntitySnapshot, len(views))
+	for i, v := range views {
+		out[i] = encodeEntityView(v)
+	}
+	return out
+}
+
+func encodeEntityView(v gameevents.EntityView) protocol.EntitySnapshot {
+	snap := protocol.EntitySnapshot{
+		ID:          v.ID.String(),
+		Kind:        v.Kind,
+		ArchetypeID: v.ArchetypeID,
+		Position: protocol.Vec3Payload{
+			X: v.Position.X,
+			Y: v.Position.Y,
+			Z: v.Position.Z,
+		},
+		Rotation: protocol.QuatPayload{
+			X: v.Rotation.X,
+			Y: v.Rotation.Y,
+			Z: v.Rotation.Z,
+			W: v.Rotation.W,
+		},
+	}
+	if v.Interactable != nil {
+		snap.Interactable = &protocol.InteractableSnapshot{
+			Action: v.Interactable.Action,
+			Label:  v.Interactable.Label,
+			Range:  v.Interactable.Range,
+		}
+	}
+	if v.Door != nil {
+		snap.Door = &protocol.DoorSnapshot{
+			IsOpen: v.Door.IsOpen,
+		}
+	}
+	return snap
+}
+
+func mapRejectionCode(code gameevents.RejectionCode) protocol.ErrorCode {
+	switch code {
+	case gameevents.RejectionInvalidStageState:
+		return protocol.ErrInvalidStageState
+	case gameevents.RejectionStageNotFound:
+		return protocol.ErrStageNotFound
+	case gameevents.RejectionEntityNotFound:
+		return protocol.ErrEntityNotFound
+	case gameevents.RejectionCannotMove:
+		return protocol.ErrCannotMove
+	case gameevents.RejectionNotInteractable:
+		return protocol.ErrNotInteractable
+	case gameevents.RejectionOutOfRange:
+		return protocol.ErrOutOfRange
+	default:
+		return protocol.ErrInternal
+	}
+}

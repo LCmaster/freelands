@@ -12,6 +12,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -35,6 +36,7 @@ type wsHandler struct {
 	acceptOpts     *ws.AcceptOptions
 	hub            *hub
 	bus            *events.Bus
+	adapter        *gameAdapter
 	auth           AuthService
 	logger         *logger.Logger
 	writeTimeout   time.Duration
@@ -49,7 +51,7 @@ type wsHandler struct {
 	wg          sync.WaitGroup
 }
 
-func newWSHandler(cfg wsConfig, hub *hub, bus *events.Bus, authSvc AuthService, log *logger.Logger) *wsHandler {
+func newWSHandler(cfg wsConfig, hub *hub, bus *events.Bus, adapter *gameAdapter, authSvc AuthService, log *logger.Logger) *wsHandler {
 	if log == nil {
 		log = logger.Nop()
 	}
@@ -68,6 +70,7 @@ func newWSHandler(cfg wsConfig, hub *hub, bus *events.Bus, authSvc AuthService, 
 		acceptOpts:     buildAcceptOptions(cfg.allowedOrigins),
 		hub:            hub,
 		bus:            bus,
+		adapter:        adapter,
 		auth:           authSvc,
 		logger:         log,
 		writeTimeout:   cfg.writeTimeout,
@@ -193,25 +196,22 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	c.send(resp)
 
-	h.bus.Publish(events.ClientConnected{
-		ClientID:  c.id,
+	h.bus.Publish(netevents.SessionConnected{
+		SessionID: c.id,
 		AccountID: uuid.UUID(identity.AccountID),
 		Username:  identity.Username,
 	})
 	defer func() {
 		h.hub.Remove(c.id)
-		h.bus.Publish(events.ClientDisconnected{
-			ClientID:  c.id,
+		h.bus.Publish(netevents.SessionDisconnected{
+			SessionID: c.id,
 			AccountID: uuid.UUID(identity.AccountID),
 		})
 	}()
 
 	c.logger.Info("WebSocket connection established")
 	c.run(connCtx, func(_ context.Context, msg protocol.Message) {
-		h.bus.Publish(events.ClientMessage{
-			ClientID: c.id,
-			Message:  msg,
-		})
+		h.adapter.handleInbound(c.id, msg)
 	})
 	c.logger.Info("WebSocket connection closed")
 }

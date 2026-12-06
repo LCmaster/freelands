@@ -1,8 +1,9 @@
 package game
 
 import (
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/protocol"
+	"github.com/google/uuid"
 )
 
 var snapshotQuery = stage.NewQuery(
@@ -10,19 +11,15 @@ var snapshotQuery = stage.NewQuery(
 	stage.Comp[stage.Transform](),
 )
 
-func buildStageSnapshot(s *stage.Stage, tick uint64) protocol.StageSnapshotPayload {
-	entities := make([]protocol.EntitySnapshot, 0, s.ECS.EntityCount())
+func buildStageEntities(s *stage.Stage) []gameevents.EntityView {
+	entities := make([]gameevents.EntityView, 0, s.ECS.EntityCount())
 	for id := range snapshotQuery.Iter(s.ECS) {
-		entities = append(entities, buildEntitySnapshot(s, id))
+		entities = append(entities, buildEntityView(s, id))
 	}
-	return protocol.StageSnapshotPayload{
-		StageID:  s.ID.String(),
-		Tick:     tick,
-		Entities: entities,
-	}
+	return entities
 }
 
-func buildEntitySnapshot(s *stage.Stage, id stage.EntityID) protocol.EntitySnapshot {
+func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 	ident, _ := stage.Get[stage.IdentityComponent](s.ECS, id)
 	var kind stage.EntityKind
 	var archetypeID string
@@ -38,16 +35,16 @@ func buildEntitySnapshot(s *stage.Stage, id stage.EntityID) protocol.EntitySnaps
 		}
 	}
 
-	snap := protocol.EntitySnapshot{
-		ID:          id.String(),
+	view := gameevents.EntityView{
+		ID:          uuid.UUID(id),
 		Kind:        string(kind),
 		ArchetypeID: archetypeID,
-		Position: protocol.Vec3Payload{
+		Position: gameevents.Vec3{
 			X: tr.Position.X,
 			Y: tr.Position.Y,
 			Z: tr.Position.Z,
 		},
-		Rotation: protocol.QuatPayload{
+		Rotation: gameevents.Quat{
 			X: tr.Rotation.X,
 			Y: tr.Rotation.Y,
 			Z: tr.Rotation.Z,
@@ -55,16 +52,16 @@ func buildEntitySnapshot(s *stage.Stage, id stage.EntityID) protocol.EntitySnaps
 		},
 	}
 	if ic, ok := stage.Get[stage.InteractableComponent](s.ECS, id); ok {
-		snap.Interactable = &protocol.InteractableSnapshot{
+		view.Interactable = &gameevents.InteractableView{
 			Action: ic.Action,
 			Label:  ic.Label,
 			Range:  ic.Range,
 		}
 	}
 	if door, ok := stage.Get[stage.DoorComponent](s.ECS, id); ok {
-		snap.Door = &protocol.DoorSnapshot{
+		view.Door = &gameevents.DoorView{
 			IsOpen: door.IsOpen,
 		}
 	}
-	return snap
+	return view
 }

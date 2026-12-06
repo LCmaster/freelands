@@ -13,6 +13,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 )
 
@@ -96,13 +97,14 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 
 	clientHub := newHub()
 	authH := newAuthHandler(authSvc, clientHub)
+	adapter := newGameAdapter(clientHub, bus, log)
 	wsH := newWSHandler(wsConfig{
 		allowedOrigins: opts.AllowedOrigins,
 		authTimeout:    opts.WSAuthTimeout,
 		writeTimeout:   opts.WSWriteTimeout,
 		sendBufferSize: opts.WSSendBufferSize,
 		tickRateHz:     opts.TickRateHz,
-	}, clientHub, bus, authSvc, log)
+	}, clientHub, bus, adapter, authSvc, log)
 
 	apiPrefix := strings.TrimRight(apiEndpoint, "/")
 	mux := http.NewServeMux()
@@ -113,18 +115,6 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 	mux.Handle("POST "+apiPrefix+"/auth/logout", loggingMiddleware(log, http.HandlerFunc(authH.handleLogout)))
 	mux.Handle("GET "+wsEndpoint, wsH)
 
-	var unsubs []func()
-	if bus != nil {
-		unsubs = append(unsubs,
-			events.On(bus, func(evt events.SendMessage) {
-				clientHub.Send(evt.ClientID, evt.Message)
-			}),
-			events.On(bus, func(evt events.SendSnapshot) {
-				clientHub.SendSnapshot(evt.ClientID, evt.Message)
-			}),
-		)
-	}
-
 	return &Network{
 		host:   opts.Host,
 		port:   opts.Port,
@@ -133,7 +123,7 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 		info:   info,
 		hub:    clientHub,
 		ws:     wsH,
-		unsubs: unsubs,
+		unsubs: adapter.subscribe(),
 		httpServer: &http.Server{
 			Addr:              fmt.Sprintf("%s:%d", opts.Host, opts.Port),
 			Handler:           corsMiddleware(opts.AllowedOrigins, mux),
@@ -230,7 +220,7 @@ func (n *Network) Addr() string {
 	return listener.Addr().String()
 }
 
-func (n *Network) Disconnect(id events.ClientID) {
+func (n *Network) Disconnect(id netevents.SessionID) {
 	n.hub.Remove(id)
 }
 

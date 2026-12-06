@@ -4,10 +4,10 @@ import (
 	"errors"
 
 	"github.com/LCmaster/freelands/server/internal/events"
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/protocol"
 	"github.com/google/uuid"
 )
 
@@ -22,65 +22,21 @@ type router struct {
 	logger   *logger.Logger
 }
 
-func (r *router) handle(clientID events.ClientID, msg protocol.Message) {
-	sess, ok := r.sessions.getByClient(clientID)
+func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
+	sess, ok := r.sessions.getBySession(evt.SessionID)
 	if !ok {
 		return
 	}
 
-	if msg.Type != protocol.MsgRequest {
-		r.send(clientID, protocol.NewError(msg.RequestID, protocol.ErrInvalidMessage, "Expected a request message."))
-		return
-	}
-
-	switch msg.Action {
-	case protocol.ActionHandshake:
-		r.send(clientID, protocol.NewError(msg.RequestID, protocol.ErrAlreadyHandshaked, "Handshake already completed."))
-
-	case protocol.ActionStageLoaded:
-		r.handleStageLoaded(sess, msg)
-
-	case protocol.ActionChatMessage:
-		r.handleChat(sess, msg)
-
-	case protocol.ActionPlayerMove:
-		r.handleMove(sess, msg)
-
-	case protocol.ActionDoorOpen:
-		r.handleDoorOpen(sess, msg)
-
-	case protocol.ActionDoorClose:
-		r.handleDoorClose(sess, msg)
-
-	case protocol.ActionNPCTalk:
-		r.handleNPCTalk(sess, msg)
-
-	default:
-		r.send(clientID, protocol.NewError(msg.RequestID, protocol.ErrUnknownAction, "Unsupported action."))
-	}
-}
-
-func (r *router) handleStageLoaded(sess *playerSession, msg protocol.Message) {
-	req, err := protocol.DecodePayload[protocol.StageLoadedPayload](msg)
-	if err != nil {
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
-		return
-	}
-	parsedID, err := uuid.Parse(req.StageID)
-	if err != nil {
-		r.send(sess.clientID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "stage_id must be a valid UUID."))
-		return
-	}
-
-	targetStageID := stage.StageID(parsedID)
+	targetStageID := stage.StageID(evt.StageID)
 	if sess.state != sessionStateStageLoading || sess.pendingStageID != targetStageID {
-		r.send(sess.clientID, protocol.NewError(msg.RequestID, protocol.ErrInvalidStageState, "Stage is not pending load."))
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInvalidStageState, "Stage is not pending load.")
 		return
 	}
 
 	s, ok := r.stages[targetStageID]
 	if !ok {
-		r.send(sess.clientID, protocol.NewError(msg.RequestID, protocol.ErrStageNotFound, "Target stage does not exist."))
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionStageNotFound, "Target stage does not exist.")
 		return
 	}
 
@@ -90,23 +46,22 @@ func (r *router) handleStageLoaded(sess *playerSession, msg protocol.Message) {
 	sess.pendingSpawn = ""
 	sess.state = sessionStateStageLoaded
 
-	snapMsg, err := protocol.NewEvent(protocol.ActionSnapshot, buildStageSnapshot(s, *r.tick))
-	if err != nil {
-		r.logger.Error("Failed to encode initial stage snapshot", logger.String("stage", s.Name), logger.Err(err))
-	} else {
-		r.send(sess.clientID, snapMsg)
-	}
-
-	joinedMsg, err := protocol.NewEvent(protocol.ActionPlayerJoined, protocol.PlayerJoinedPayload{
-		StageID:    s.ID.String(),
-		PlayerID:   sess.player.ID.String(),
-		PlayerName: sess.player.Name,
-		Entity:     buildEntitySnapshot(s, avatarID),
+	r.bus.Publish(gameevents.StageSnapshotUpdated{
+		Recipients: []uuid.UUID{sess.sessionID},
+		StageID:    uuid.UUID(s.ID),
+		Tick:       *r.tick,
+		Entities:   buildStageEntities(s),
+		Reliable:   true,
 	})
-	if err != nil {
-		r.logger.Error("Failed to encode player.joined event", logger.String("stage", s.Name), logger.Err(err))
-	} else {
-		r.broadcastStage(s, joinedMsg, sess.player.ID)
+
+	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
+		r.bus.Publish(gameevents.PlayerJoinedStage{
+			Recipients: others,
+			StageID:    uuid.UUID(s.ID),
+			PlayerID:   uuid.UUID(sess.player.ID),
+			PlayerName: sess.player.Name,
+			Entity:     buildEntityView(s, avatarID),
+		})
 	}
 
 	r.logger.Info("Player spawned in stage",
@@ -116,197 +71,170 @@ func (r *router) handleStageLoaded(sess *playerSession, msg protocol.Message) {
 	)
 }
 
-func (r *router) handleChat(sess *playerSession, msg protocol.Message) {
-	s, ok := r.requireActiveStage(sess, msg.RequestID)
+func (r *router) handleChat(evt gameevents.ChatRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
 		return
 	}
 
-	req, err := protocol.DecodePayload[protocol.ChatSendPayload](msg)
-	if err != nil {
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
+	recipients := r.stageRecipients(s, stage.PlayerID{})
+	if len(recipients) == 0 {
 		return
 	}
 
-	chatEvt, err := protocol.NewEvent(protocol.ActionChatMessage, protocol.ChatEventPayload{
-		StageID:    s.ID.String(),
-		PlayerID:   sess.player.ID.String(),
+	r.bus.Publish(gameevents.ChatMessageBroadcast{
+		Recipients: recipients,
+		StageID:    uuid.UUID(s.ID),
+		PlayerID:   uuid.UUID(sess.player.ID),
 		PlayerName: sess.player.Name,
-		Text:       req.Text,
+		Text:       evt.Text,
 	})
-	if err != nil {
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
-		return
-	}
-	r.broadcastStage(s, chatEvt, stage.PlayerID{})
 }
 
-func (r *router) handleMove(sess *playerSession, msg protocol.Message) {
-	s, ok := r.requireActiveStage(sess, msg.RequestID)
+func (r *router) handleMove(evt gameevents.MoveRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
 		return
 	}
 
-	req, err := protocol.DecodePayload[protocol.MoveRequestPayload](msg)
-	if err != nil {
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
+	if err := r.movement.Move(s, sess.player.EntityID, evt.X, evt.Z); err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "player.move", err)
 		return
 	}
 
-	if err := r.movement.Move(s, sess.player.EntityID, *req.X, *req.Z); err != nil {
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
-		return
-	}
-
-	resp, err := protocol.NewResponse(protocol.ActionPlayerMove, msg.RequestID, protocol.MoveResponsePayload{
-		Success: true,
+	r.bus.Publish(gameevents.MoveResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Success:       true,
 	})
-	if err != nil {
-		r.logger.Error("Failed to encode move response", logger.Err(err))
-		return
-	}
-	r.send(sess.clientID, resp)
 }
 
-func (r *router) handleDoorOpen(sess *playerSession, msg protocol.Message) {
-	s, targetID, ok := r.requireInteractTarget(sess, msg)
+func (r *router) handleDoorOpen(evt gameevents.DoorOpenRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
 		return
 	}
 
-	err := r.door.Open(s, sess.player.ID, sess.player.EntityID, targetID)
+	err := r.door.Open(s, sess.player.ID, sess.player.EntityID, evt.TargetID)
 	if err != nil {
 		var lockedErr *stage.DoorLockedError
 		if errors.As(err, &lockedErr) {
-			r.sendInteractResponse(sess.clientID, protocol.ActionDoorOpen, msg.RequestID, targetID, false, lockedErr.Message)
+			r.bus.Publish(gameevents.InteractionResolved{
+				SessionID:     sess.sessionID,
+				CorrelationID: evt.CorrelationID,
+				Action:        stage.ActionDoorOpen,
+				TargetID:      evt.TargetID,
+				Success:       false,
+				Message:       lockedErr.Message,
+			})
 			return
 		}
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionDoorOpen, err)
 		return
 	}
-	r.sendInteractResponse(sess.clientID, protocol.ActionDoorOpen, msg.RequestID, targetID, true, "")
+
+	r.bus.Publish(gameevents.InteractionResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Action:        stage.ActionDoorOpen,
+		TargetID:      evt.TargetID,
+		Success:       true,
+	})
 }
 
-func (r *router) handleDoorClose(sess *playerSession, msg protocol.Message) {
-	s, targetID, ok := r.requireInteractTarget(sess, msg)
+func (r *router) handleDoorClose(evt gameevents.DoorCloseRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
 		return
 	}
 
-	if err := r.door.Close(s, sess.player.ID, sess.player.EntityID, targetID); err != nil {
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
+	if err := r.door.Close(s, sess.player.ID, sess.player.EntityID, evt.TargetID); err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionDoorClose, err)
 		return
 	}
-	r.sendInteractResponse(sess.clientID, protocol.ActionDoorClose, msg.RequestID, targetID, true, "")
+
+	r.bus.Publish(gameevents.InteractionResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Action:        stage.ActionDoorClose,
+		TargetID:      evt.TargetID,
+		Success:       true,
+	})
 }
 
-func (r *router) handleNPCTalk(sess *playerSession, msg protocol.Message) {
-	s, targetID, ok := r.requireInteractTarget(sess, msg)
+func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
 		return
 	}
 
-	greeting, err := r.dialogue.Talk(s, sess.player.ID, sess.player.EntityID, targetID)
+	greeting, err := r.dialogue.Talk(s, sess.player.ID, sess.player.EntityID, evt.TargetID)
 	if err != nil {
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionNPCTalk, err)
 		return
 	}
-	r.sendInteractResponse(sess.clientID, protocol.ActionNPCTalk, msg.RequestID, targetID, true, greeting)
+
+	r.bus.Publish(gameevents.InteractionResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Action:        stage.ActionNPCTalk,
+		TargetID:      evt.TargetID,
+		Success:       true,
+		Message:       greeting,
+	})
 }
 
-func (r *router) requireActiveStage(sess *playerSession, requestID string) (*stage.Stage, bool) {
+func (r *router) requireActiveStage(sessionID uuid.UUID, correlationID string) (*playerSession, *stage.Stage, bool) {
+	sess, ok := r.sessions.getBySession(sessionID)
+	if !ok {
+		return nil, nil, false
+	}
 	if sess.state != sessionStateStageLoaded {
-		r.send(sess.clientID, protocol.NewError(requestID, protocol.ErrInvalidStageState, "Player has not finished loading into a stage."))
-		return nil, false
+		r.reject(sess.sessionID, correlationID, gameevents.RejectionInvalidStageState, "Player has not finished loading into a stage.")
+		return nil, nil, false
 	}
 	s, ok := r.stages[sess.stageID]
 	if !ok {
-		r.send(sess.clientID, protocol.NewError(requestID, protocol.ErrStageNotFound, "Current stage not found."))
-		return nil, false
+		r.reject(sess.sessionID, correlationID, gameevents.RejectionStageNotFound, "Current stage not found.")
+		return nil, nil, false
 	}
-	return s, true
+	return sess, s, true
 }
 
-func (r *router) requireInteractTarget(sess *playerSession, msg protocol.Message) (*stage.Stage, stage.EntityID, bool) {
-	s, ok := r.requireActiveStage(sess, msg.RequestID)
-	if !ok {
-		return nil, uuid.Nil, false
-	}
-
-	req, err := protocol.DecodePayload[protocol.InteractRequestPayload](msg)
-	if err != nil {
-		r.sendError(sess.clientID, msg.Action, msg.RequestID, err)
-		return nil, uuid.Nil, false
-	}
-	targetID, err := uuid.Parse(req.TargetID)
-	if err != nil {
-		r.send(sess.clientID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
-		return nil, uuid.Nil, false
-	}
-	return s, targetID, true
-}
-
-func (r *router) send(id events.ClientID, msg protocol.Message) {
-	r.bus.Publish(events.SendMessage{
-		ClientID: id,
-		Message:  msg,
-	})
-}
-
-func (r *router) sendSnapshot(id events.ClientID, msg protocol.Message) {
-	r.bus.Publish(events.SendSnapshot{
-		ClientID: id,
-		Message:  msg,
-	})
-}
-
-func (r *router) sendError(id events.ClientID, action, requestID string, err error) {
-	var perr *protocol.ProtocolError
-	switch {
-	case errors.As(err, &perr):
-		r.send(id, perr.ToMessage(requestID))
-	case errors.Is(err, stage.ErrCannotMove):
-		r.send(id, protocol.NewError(requestID, protocol.ErrCannotMove, "Player entity cannot move."))
-	case errors.Is(err, stage.ErrEntityNotFound):
-		r.send(id, protocol.NewError(requestID, protocol.ErrEntityNotFound, "Entity not found."))
-	case errors.Is(err, stage.ErrNotInteractable):
-		r.send(id, protocol.NewError(requestID, protocol.ErrNotInteractable, "Target is not interactable."))
-	case errors.Is(err, stage.ErrOutOfRange):
-		r.send(id, protocol.NewError(requestID, protocol.ErrOutOfRange, "Target is out of range."))
-	default:
-		r.logger.Error("Unexpected error handling gameplay request", logger.String("action", action), logger.Err(err))
-		r.send(id, protocol.NewError(requestID, protocol.ErrInternal, "Request could not be processed."))
-	}
-}
-
-func (r *router) sendInteractResponse(id events.ClientID, action, requestID string, targetID stage.EntityID, success bool, message string) {
-	resp, err := protocol.NewResponse(action, requestID, protocol.InteractResponsePayload{
-		TargetID: targetID.String(),
-		Success:  success,
-		Message:  message,
-	})
-	if err != nil {
-		r.logger.Error("Failed to encode interact response", logger.String("action", action), logger.Err(err))
-		return
-	}
-	r.send(id, resp)
-}
-
-func (r *router) broadcastStage(s *stage.Stage, msg protocol.Message, exclude stage.PlayerID) {
+func (r *router) stageRecipients(s *stage.Stage, exclude stage.PlayerID) []uuid.UUID {
+	recipients := make([]uuid.UUID, 0, len(s.Players))
 	for pid := range s.Players {
 		if !exclude.IsNil() && pid == exclude {
 			continue
 		}
 		if sess, ok := r.sessions.getByPlayer(pid); ok {
-			r.send(sess.clientID, msg)
+			recipients = append(recipients, sess.sessionID)
 		}
 	}
+	return recipients
 }
 
-func (r *router) broadcastStageSnapshot(s *stage.Stage, msg protocol.Message) {
-	for pid := range s.Players {
-		if sess, ok := r.sessions.getByPlayer(pid); ok {
-			r.sendSnapshot(sess.clientID, msg)
-		}
+func (r *router) reject(sessionID uuid.UUID, correlationID string, code gameevents.RejectionCode, message string) {
+	r.bus.Publish(gameevents.ActionRejected{
+		SessionID:     sessionID,
+		CorrelationID: correlationID,
+		Code:          code,
+		Message:       message,
+	})
+}
+
+func (r *router) rejectDomainErr(sessionID uuid.UUID, correlationID, action string, err error) {
+	switch {
+	case errors.Is(err, stage.ErrCannotMove):
+		r.reject(sessionID, correlationID, gameevents.RejectionCannotMove, "Player entity cannot move.")
+	case errors.Is(err, stage.ErrEntityNotFound):
+		r.reject(sessionID, correlationID, gameevents.RejectionEntityNotFound, "Entity not found.")
+	case errors.Is(err, stage.ErrNotInteractable):
+		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, "Target is not interactable.")
+	case errors.Is(err, stage.ErrOutOfRange):
+		r.reject(sessionID, correlationID, gameevents.RejectionOutOfRange, "Target is out of range.")
+	default:
+		r.logger.Error("Unexpected error handling gameplay request", logger.String("action", action), logger.Err(err))
+		r.reject(sessionID, correlationID, gameevents.RejectionInternal, "Request could not be processed.")
 	}
 }

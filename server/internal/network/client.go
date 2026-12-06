@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
-	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
 )
@@ -19,7 +19,7 @@ const (
 )
 
 type client struct {
-	id           events.ClientID
+	id           netevents.SessionID
 	identity     auth.Identity
 	conn         *ws.Conn
 	logger       *logger.Logger
@@ -46,7 +46,7 @@ func newClient(conn *ws.Conn, identity auth.Identity, writeTimeout time.Duration
 		sendBufferSize = defaultSendBufferSize
 	}
 
-	newID := events.NewClientID()
+	newID := netevents.NewSessionID()
 	conn.SetReadLimit(protocol.MaxMessageSize)
 
 	return &client{

@@ -286,4 +286,58 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 	if err != nil || snapPayload.StageID != loadPayload.StageID || len(snapPayload.Entities) == 0 {
 		t.Fatalf("unexpected initial snapshot payload: %+v err=%v", snapPayload, err)
 	}
+
+	readNonSnapshot := func(action string) protocol.Message {
+		t.Helper()
+		for {
+			_, raw, readErr := conn.Read(reqCtx)
+			if readErr != nil {
+				t.Fatalf("read %s failed: %v", action, readErr)
+			}
+			msg, decErr := protocol.Decode(raw)
+			if decErr != nil {
+				t.Fatalf("decode %s failed: %v", action, decErr)
+			}
+			if msg.Action == protocol.ActionSnapshot {
+				continue
+			}
+			if msg.Action != action {
+				t.Fatalf("expected %s, got %+v", action, msg)
+			}
+			return msg
+		}
+	}
+
+	destX, destZ := 22.0, 20.0
+	mvPayload, _ := json.Marshal(protocol.MoveRequestPayload{X: &destX, Z: &destZ})
+	mvReq, _ := (protocol.Message{
+		Type:      protocol.MsgRequest,
+		Action:    protocol.ActionPlayerMove,
+		RequestID: "e2e-move",
+		Payload:   mvPayload,
+	}).Marshal()
+	if err := conn.Write(reqCtx, ws.MessageText, mvReq); err != nil {
+		t.Fatalf("write player.move: %v", err)
+	}
+	mvResp := readNonSnapshot(protocol.ActionPlayerMove)
+	mvBody, err := protocol.DecodePayload[protocol.MoveResponsePayload](mvResp)
+	if err != nil || !mvBody.Success || mvResp.RequestID != "e2e-move" {
+		t.Fatalf("unexpected move response: %+v (%+v) err=%v", mvResp, mvBody, err)
+	}
+
+	chatPayload, _ := json.Marshal(protocol.ChatSendPayload{Text: "Hello Freelands"})
+	chatReq, _ := (protocol.Message{
+		Type:      protocol.MsgRequest,
+		Action:    protocol.ActionChatMessage,
+		RequestID: "e2e-chat",
+		Payload:   chatPayload,
+	}).Marshal()
+	if err := conn.Write(reqCtx, ws.MessageText, chatReq); err != nil {
+		t.Fatalf("write chat.message: %v", err)
+	}
+	chatEvt := readNonSnapshot(protocol.ActionChatMessage)
+	chatBody, err := protocol.DecodePayload[protocol.ChatEventPayload](chatEvt)
+	if err != nil || chatBody.Text != "Hello Freelands" || chatBody.PlayerName != "Aldric" {
+		t.Fatalf("unexpected chat broadcast: %+v (%+v) err=%v", chatEvt, chatBody, err)
+	}
 }

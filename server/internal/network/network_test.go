@@ -15,37 +15,39 @@ import (
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game"
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
 )
 
 type testBusObserver struct {
 	mu           sync.Mutex
-	connected    []events.ClientConnected
-	disconnected []events.ClientDisconnected
-	messages     []events.ClientMessage
-	onMessage    func(events.ClientMessage)
+	connected    []netevents.SessionConnected
+	disconnected []netevents.SessionDisconnected
+	chats        []gameevents.ChatRequested
+	onChat       func(gameevents.ChatRequested)
 }
 
 func newTestBusObserver(bus *events.Bus) *testBusObserver {
 	obs := &testBusObserver{}
-	events.On(bus, func(evt events.ClientConnected) {
+	events.On(bus, func(evt netevents.SessionConnected) {
 		obs.mu.Lock()
 		obs.connected = append(obs.connected, evt)
 		obs.mu.Unlock()
 	})
-	events.On(bus, func(evt events.ClientMessage) {
+	events.On(bus, func(evt gameevents.ChatRequested) {
 		obs.mu.Lock()
-		obs.messages = append(obs.messages, evt)
-		fn := obs.onMessage
+		obs.chats = append(obs.chats, evt)
+		fn := obs.onChat
 		obs.mu.Unlock()
 		if fn != nil {
 			fn(evt)
 		}
 	})
-	events.On(bus, func(evt events.ClientDisconnected) {
+	events.On(bus, func(evt netevents.SessionDisconnected) {
 		obs.mu.Lock()
 		obs.disconnected = append(obs.disconnected, evt)
 		obs.mu.Unlock()
@@ -53,10 +55,10 @@ func newTestBusObserver(bus *events.Bus) *testBusObserver {
 	return obs
 }
 
-func (o *testBusObserver) counts() (connected, messages, disconnected int) {
+func (o *testBusObserver) counts() (connected, chats, disconnected int) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return len(o.connected), len(o.messages), len(o.disconnected)
+	return len(o.connected), len(o.chats), len(o.disconnected)
 }
 
 func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, desc string) {
@@ -365,11 +367,14 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 	}()
 
 	obs.mu.Lock()
-	obs.onMessage = func(evt events.ClientMessage) {
-		resp, err := protocol.NewResponse(evt.Message.Action, evt.Message.RequestID, map[string]bool{"ok": true})
-		if err == nil {
-			netBus.Publish(events.SendMessage{ClientID: evt.ClientID, Message: resp})
-		}
+	obs.onChat = func(evt gameevents.ChatRequested) {
+		netBus.Publish(gameevents.ChatMessageBroadcast{
+			Recipients: []netevents.SessionID{evt.SessionID},
+			StageID:    evt.SessionID,
+			PlayerID:   evt.SessionID,
+			PlayerName: "Aldric",
+			Text:       evt.Text,
+		})
 	}
 	obs.mu.Unlock()
 
@@ -392,7 +397,7 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 	waitUntil(t, time.Second, func() bool {
 		c, _, _ := obs.counts()
 		return netMod.ClientCount() == 1 && c == 1
-	}, "client registered and ClientConnected published")
+	}, "client registered and SessionConnected published")
 
 	req := protocol.Message{
 		Type:      protocol.MsgRequest,
@@ -410,14 +415,53 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 
 	_, respBytes, err := conn.Read(ctx)
 	if err != nil {
-		t.Fatalf("read response: %v", err)
+		t.Fatalf("read chat broadcast event: %v", err)
 	}
 	respMsg, err := protocol.Decode(respBytes)
 	if err != nil {
-		t.Fatalf("decode response: %v", err)
+		t.Fatalf("decode chat event: %v", err)
 	}
-	if respMsg.Type != protocol.MsgResponse || respMsg.Action != protocol.ActionChatMessage || respMsg.RequestID != "req-ws-1" {
-		t.Fatalf("unexpected response message: %+v", respMsg)
+	if respMsg.Type != protocol.MsgEvent || respMsg.Action != protocol.ActionChatMessage {
+		t.Fatalf("unexpected chat broadcast message: %+v", respMsg)
+	}
+
+	// Duplicate handshake and unknown actions are rejected directly by gameAdapter.
+	dupHS, _ := (protocol.Message{
+		Type:      protocol.MsgRequest,
+		Action:    protocol.ActionHandshake,
+		RequestID: "req-dup-hs",
+		Payload:   json.RawMessage(`{"protocol_version":"1.0","client_version":"0.1.0","token":"` + login.Token + `"}`),
+	}).Marshal()
+	if err := conn.Write(ctx, ws.MessageText, dupHS); err != nil {
+		t.Fatalf("write duplicate handshake: %v", err)
+	}
+	_, dupBytes, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("read duplicate handshake error: %v", err)
+	}
+	dupMsg, _ := protocol.Decode(dupBytes)
+	dupErr, _ := protocol.DecodePayload[protocol.ErrorPayload](dupMsg)
+	if dupMsg.Action != protocol.ActionError || dupMsg.RequestID != "req-dup-hs" || dupErr.Code != protocol.ErrAlreadyHandshaked {
+		t.Fatalf("expected ErrAlreadyHandshaked, got %+v (%+v)", dupMsg, dupErr)
+	}
+
+	unknownBytes, _ := (protocol.Message{
+		Type:      protocol.MsgRequest,
+		Action:    "unknown.action",
+		RequestID: "req-unknown",
+		Payload:   json.RawMessage(`{}`),
+	}).Marshal()
+	if err := conn.Write(ctx, ws.MessageText, unknownBytes); err != nil {
+		t.Fatalf("write unknown action: %v", err)
+	}
+	_, unkErrBytes, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("read unknown action error: %v", err)
+	}
+	unkMsg, _ := protocol.Decode(unkErrBytes)
+	unkErr, _ := protocol.DecodePayload[protocol.ErrorPayload](unkMsg)
+	if unkErr.Code != protocol.ErrUnknownAction || unkMsg.RequestID != "req-unknown" {
+		t.Fatalf("expected ErrUnknownAction, got %+v (%+v)", unkMsg, unkErr)
 	}
 
 	if err := conn.Write(ctx, ws.MessageText, []byte("{bad json")); err != nil {
@@ -435,9 +479,9 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 		t.Fatalf("expected error action, got %+v", errMsg)
 	}
 
-	_, msgs, _ := obs.counts()
-	if msgs != 1 {
-		t.Fatalf("expected ClientMessage to be published once, got %d", msgs)
+	_, chats, _ := obs.counts()
+	if chats != 1 {
+		t.Fatalf("expected ChatRequested to be published once, got %d", chats)
 	}
 
 	if err := conn.Close(ws.StatusNormalClosure, "bye"); err != nil {
@@ -446,7 +490,7 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 	waitUntil(t, time.Second, func() bool {
 		_, _, d := obs.counts()
 		return netMod.ClientCount() == 0 && d == 1
-	}, "client unregistered and ClientDisconnected published")
+	}, "client unregistered and SessionDisconnected published")
 }
 
 func TestWebSocketAuthTimeoutAndRejections(t *testing.T) {

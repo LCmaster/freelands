@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/protocol"
 )
 
 type Dialogue struct{}
@@ -18,7 +17,7 @@ func (d *Dialogue) Name() string {
 }
 
 func (d *Dialogue) Talk(s *stage.Stage, playerID stage.PlayerID, actorID, targetID stage.EntityID) (string, error) {
-	if err := s.ResolveInteractable(actorID, targetID, protocol.ActionNPCTalk); err != nil {
+	if err := s.ResolveInteractable(actorID, targetID, stage.ActionNPCTalk); err != nil {
 		return "", err
 	}
 

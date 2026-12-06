@@ -1,8 +1,8 @@
 package game
 
 import (
-	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 )
 
 type sessionState uint8
@@ -13,7 +13,7 @@ const (
 )
 
 type playerSession struct {
-	clientID       events.ClientID
+	sessionID      netevents.SessionID
 	player         *stage.Player
 	stageID        stage.StageID
 	pendingStageID stage.StageID
@@ -22,43 +22,43 @@ type playerSession struct {
 }
 
 type sessionRegistry struct {
-	byClient map[events.ClientID]*playerSession
-	byPlayer map[stage.PlayerID]*playerSession
+	bySession map[netevents.SessionID]*playerSession
+	byPlayer  map[stage.PlayerID]*playerSession
 }
 
 func newSessionRegistry() *sessionRegistry {
 	return &sessionRegistry{
-		byClient: make(map[events.ClientID]*playerSession),
-		byPlayer: make(map[stage.PlayerID]*playerSession),
+		bySession: make(map[netevents.SessionID]*playerSession),
+		byPlayer:  make(map[stage.PlayerID]*playerSession),
 	}
 }
 
 func (r *sessionRegistry) add(sess *playerSession) (evicted *playerSession) {
 	if prev, ok := r.byPlayer[sess.player.ID]; ok {
-		delete(r.byClient, prev.clientID)
+		delete(r.bySession, prev.sessionID)
 		evicted = prev
 	}
-	r.byClient[sess.clientID] = sess
+	r.bySession[sess.sessionID] = sess
 	r.byPlayer[sess.player.ID] = sess
 	return evicted
 }
 
-// removeByClient only deletes byPlayer if it still points to the removed session
-// so a late ClientDisconnected for a kicked client cannot evict its replacement.
-func (r *sessionRegistry) removeByClient(id events.ClientID) *playerSession {
-	sess, ok := r.byClient[id]
+// removeBySession only deletes byPlayer if it still points to the removed session
+// so a late SessionDisconnected for a kicked client cannot evict its replacement.
+func (r *sessionRegistry) removeBySession(id netevents.SessionID) *playerSession {
+	sess, ok := r.bySession[id]
 	if !ok {
 		return nil
 	}
-	delete(r.byClient, id)
+	delete(r.bySession, id)
 	if r.byPlayer[sess.player.ID] == sess {
 		delete(r.byPlayer, sess.player.ID)
 	}
 	return sess
 }
 
-func (r *sessionRegistry) getByClient(id events.ClientID) (*playerSession, bool) {
-	sess, ok := r.byClient[id]
+func (r *sessionRegistry) getBySession(id netevents.SessionID) (*playerSession, bool) {
+	sess, ok := r.bySession[id]
 	return sess, ok
 }
 

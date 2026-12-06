@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/events"
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/protocol"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/google/uuid"
 )
 
@@ -52,6 +53,7 @@ type Game struct {
 	tickLagWarnPercent float64
 	tick               uint64
 	logger             *logger.Logger
+	bus                *events.Bus
 
 	stages         map[stage.StageID]*stage.Stage
 	defaultStageID stage.StageID
@@ -100,6 +102,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		tickRateHz:         tickRateHz,
 		tickLagWarnPercent: lagWarnPercent,
 		logger:             log,
+		bus:                bus,
 		stages:             stages,
 		sessions:           sessions,
 		events:             gameEvents,
@@ -125,19 +128,44 @@ func New(opts Options, bus *events.Bus) *Game {
 
 	if bus != nil {
 		g.unsubs = append(g.unsubs,
-			events.On(bus, func(evt events.ClientConnected) {
+			events.On(bus, func(evt netevents.SessionConnected) {
 				g.enqueue(func() {
 					g.handleConnect(evt)
 				})
 			}),
-			events.On(bus, func(evt events.ClientMessage) {
+			events.On(bus, func(evt netevents.SessionDisconnected) {
 				g.enqueue(func() {
-					g.router.handle(evt.ClientID, evt.Message)
+					g.handleDisconnect(evt.SessionID)
 				})
 			}),
-			events.On(bus, func(evt events.ClientDisconnected) {
+			events.On(bus, func(evt gameevents.StageLoadedRequested) {
 				g.enqueue(func() {
-					g.handleDisconnect(evt.ClientID)
+					g.router.handleStageLoaded(evt)
+				})
+			}),
+			events.On(bus, func(evt gameevents.MoveRequested) {
+				g.enqueue(func() {
+					g.router.handleMove(evt)
+				})
+			}),
+			events.On(bus, func(evt gameevents.ChatRequested) {
+				g.enqueue(func() {
+					g.router.handleChat(evt)
+				})
+			}),
+			events.On(bus, func(evt gameevents.DoorOpenRequested) {
+				g.enqueue(func() {
+					g.router.handleDoorOpen(evt)
+				})
+			}),
+			events.On(bus, func(evt gameevents.DoorCloseRequested) {
+				g.enqueue(func() {
+					g.router.handleDoorClose(evt)
+				})
+			}),
+			events.On(bus, func(evt gameevents.NPCTalkRequested) {
+				g.enqueue(func() {
+					g.router.handleNPCTalk(evt)
 				})
 			}),
 		)
@@ -326,11 +354,11 @@ func (g *Game) step(dt float64) {
 	g.broadcastSnapshots()
 }
 
-func (g *Game) handleConnect(evt events.ClientConnected) {
+func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	defStage, ok := g.stages[g.defaultStageID]
 	if !ok {
-		g.logger.Error("Default stage not found on client connect",
-			logger.String("client_id", evt.ClientID.String()),
+		g.logger.Error("Default stage not found on session connect",
+			logger.String("session_id", evt.SessionID.String()),
 			logger.String("default_stage_id", g.defaultStageID.String()),
 		)
 		return
@@ -343,7 +371,7 @@ func (g *Game) handleConnect(evt events.ClientConnected) {
 	}
 
 	sess := &playerSession{
-		clientID: evt.ClientID,
+		sessionID: evt.SessionID,
 		player: &stage.Player{
 			ID:   playerID,
 			Name: name,
@@ -356,15 +384,11 @@ func (g *Game) handleConnect(evt events.ClientConnected) {
 		g.removePlayerFromStage(evicted)
 	}
 
-	loadEvt, err := protocol.NewEvent(protocol.ActionStageLoad, protocol.LoadStagePayload{
-		StageID:   defStage.ID.String(),
+	g.bus.Publish(gameevents.StageLoadAssigned{
+		SessionID: evt.SessionID,
+		StageID:   uuid.UUID(defStage.ID),
 		StageName: defStage.Name,
 	})
-	if err != nil {
-		g.logger.Error("Failed to encode stage.load event", logger.Err(err))
-		return
-	}
-	g.router.send(evt.ClientID, loadEvt)
 
 	g.logger.Info("Player connected to game",
 		logger.String("player_id", playerID.String()),
@@ -373,8 +397,8 @@ func (g *Game) handleConnect(evt events.ClientConnected) {
 	)
 }
 
-func (g *Game) handleDisconnect(clientID events.ClientID) {
-	sess := g.sessions.removeByClient(clientID)
+func (g *Game) handleDisconnect(sessionID netevents.SessionID) {
+	sess := g.sessions.removeBySession(sessionID)
 	if sess == nil {
 		return
 	}
@@ -390,19 +414,16 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 		return
 	}
 
-	var entityIDStr string
-	if sess.player.EntityID != uuid.Nil {
-		entityIDStr = sess.player.EntityID.String()
-	}
+	entityID := sess.player.EntityID
 	s.RemovePlayer(sess.player.ID)
 
-	leftMsg, err := protocol.NewEvent(protocol.ActionPlayerLeft, protocol.PlayerLeftPayload{
-		StageID:  s.ID.String(),
-		PlayerID: sess.player.ID.String(),
-		EntityID: entityIDStr,
-	})
-	if err == nil {
-		g.router.broadcastStage(s, leftMsg, sess.player.ID)
+	if recipients := g.router.stageRecipients(s, sess.player.ID); len(recipients) > 0 {
+		g.bus.Publish(gameevents.PlayerLeftStage{
+			Recipients: recipients,
+			StageID:    uuid.UUID(s.ID),
+			PlayerID:   uuid.UUID(sess.player.ID),
+			EntityID:   uuid.UUID(entityID),
+		})
 	}
 
 	g.logger.Info("Player removed from stage",
@@ -419,25 +440,20 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 	}
 	destStage, ok := g.stages[evt.TargetStageID]
 	if !ok {
-		g.router.send(sess.clientID, protocol.NewError("", protocol.ErrStageNotFound, "Destination stage does not exist."))
+		g.router.reject(sess.sessionID, "", gameevents.RejectionStageNotFound, "Destination stage does not exist.")
 		return
 	}
 
-	var entityIDStr string
-	if sess.player.EntityID != uuid.Nil {
-		entityIDStr = sess.player.EntityID.String()
-	}
+	entityID := sess.player.EntityID
 	evt.FromStage.RemovePlayer(sess.player.ID)
 
-	leftMsg, err := protocol.NewEvent(protocol.ActionPlayerLeft, protocol.PlayerLeftPayload{
-		StageID:  evt.FromStage.ID.String(),
-		PlayerID: sess.player.ID.String(),
-		EntityID: entityIDStr,
-	})
-	if err != nil {
-		g.logger.Error("Failed to encode player.left event", logger.Err(err))
-	} else {
-		g.router.broadcastStage(evt.FromStage, leftMsg, sess.player.ID)
+	if recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID); len(recipients) > 0 {
+		g.bus.Publish(gameevents.PlayerLeftStage{
+			Recipients: recipients,
+			StageID:    uuid.UUID(evt.FromStage.ID),
+			PlayerID:   uuid.UUID(sess.player.ID),
+			EntityID:   uuid.UUID(entityID),
+		})
 	}
 
 	spawn := evt.TargetSpawn
@@ -449,15 +465,11 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 	sess.pendingSpawn = spawn
 	sess.state = sessionStateStageLoading
 
-	loadEvt, err := protocol.NewEvent(protocol.ActionStageLoad, protocol.LoadStagePayload{
-		StageID:   destStage.ID.String(),
+	g.bus.Publish(gameevents.StageLoadAssigned{
+		SessionID: sess.sessionID,
+		StageID:   uuid.UUID(destStage.ID),
 		StageName: destStage.Name,
 	})
-	if err != nil {
-		g.logger.Error("Failed to encode stage.load transition event", logger.Err(err))
-		return
-	}
-	g.router.send(sess.clientID, loadEvt)
 
 	g.logger.Info("Player transitioning stage",
 		logger.String("player_id", sess.player.ID.String()),
@@ -471,11 +483,16 @@ func (g *Game) broadcastSnapshots() {
 		if !s.IsActive() {
 			continue
 		}
-		snapMsg, err := protocol.NewEvent(protocol.ActionSnapshot, buildStageSnapshot(s, g.tick))
-		if err != nil {
-			g.logger.Error("Failed to encode stage snapshot", logger.String("stage", s.Name), logger.Err(err))
+		recipients := g.router.stageRecipients(s, stage.PlayerID{})
+		if len(recipients) == 0 {
 			continue
 		}
-		g.router.broadcastStageSnapshot(s, snapMsg)
+		g.bus.Publish(gameevents.StageSnapshotUpdated{
+			Recipients: recipients,
+			StageID:    uuid.UUID(s.ID),
+			Tick:       g.tick,
+			Entities:   buildStageEntities(s),
+			Reliable:   false,
+		})
 	}
 }

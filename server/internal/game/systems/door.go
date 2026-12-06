@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/protocol"
 )
 
 type Door struct{}
@@ -30,7 +29,7 @@ func resolveDoor(s *stage.Stage, actorID, targetID stage.EntityID, action string
 }
 
 func (d *Door) Open(s *stage.Stage, playerID stage.PlayerID, actorID, targetID stage.EntityID) error {
-	door, err := resolveDoor(s, actorID, targetID, protocol.ActionDoorOpen)
+	door, err := resolveDoor(s, actorID, targetID, stage.ActionDoorOpen)
 	if err != nil {
 		return err
 	}
@@ -66,7 +65,7 @@ func (d *Door) Open(s *stage.Stage, playerID stage.PlayerID, actorID, targetID s
 
 	door.IsOpen = true
 	if ic, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID); ok {
-		ic.Action = protocol.ActionDoorClose
+		ic.Action = stage.ActionDoorClose
 		ic.Label = door.ResolveCloseLabel()
 	}
 	if s.Events != nil {
@@ -80,14 +79,14 @@ func (d *Door) Open(s *stage.Stage, playerID stage.PlayerID, actorID, targetID s
 }
 
 func (d *Door) Close(s *stage.Stage, playerID stage.PlayerID, actorID, targetID stage.EntityID) error {
-	door, err := resolveDoor(s, actorID, targetID, protocol.ActionDoorClose)
+	door, err := resolveDoor(s, actorID, targetID, stage.ActionDoorClose)
 	if err != nil {
 		return err
 	}
 
 	door.IsOpen = false
 	if ic, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID); ok {
-		ic.Action = protocol.ActionDoorOpen
+		ic.Action = stage.ActionDoorOpen
 		ic.Label = door.ResolveOpenLabel()
 	}
 	if s.Events != nil {

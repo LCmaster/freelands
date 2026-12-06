@@ -15,6 +15,10 @@ type PlayerID uuid.UUID
 const (
 	DefaultSpawnPoint      SpawnPointID = "default"
 	interactRangeTolerance              = 0.15
+
+	ActionDoorOpen  = "door.open"
+	ActionDoorClose = "door.close"
+	ActionNPCTalk   = "npc.talk"
 )
 
 func NewStageID() StageID {

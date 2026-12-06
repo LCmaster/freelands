@@ -2,69 +2,123 @@ package game
 
 import (
 	"context"
-	"encoding/json"
 	"math"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/events"
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/logger"
-	"github.com/LCmaster/freelands/server/internal/protocol"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/google/uuid"
 )
 
 type busRecorder struct {
-	mu        sync.Mutex
-	reliable  map[events.ClientID][]protocol.Message
-	snapshots map[events.ClientID][]protocol.Message
+	mu           sync.Mutex
+	stageLoads   map[uuid.UUID][]gameevents.StageLoadAssigned
+	snapshots    map[uuid.UUID][]gameevents.StageSnapshotUpdated
+	joins        map[uuid.UUID][]gameevents.PlayerJoinedStage
+	leaves       map[uuid.UUID][]gameevents.PlayerLeftStage
+	chats        map[uuid.UUID][]gameevents.ChatMessageBroadcast
+	moves        map[uuid.UUID][]gameevents.MoveResolved
+	interactions map[uuid.UUID][]gameevents.InteractionResolved
+	rejections   map[uuid.UUID][]gameevents.ActionRejected
 }
 
 func newBusRecorder(bus *events.Bus) *busRecorder {
 	rec := &busRecorder{
-		reliable:  make(map[events.ClientID][]protocol.Message),
-		snapshots: make(map[events.ClientID][]protocol.Message),
+		stageLoads:   make(map[uuid.UUID][]gameevents.StageLoadAssigned),
+		snapshots:    make(map[uuid.UUID][]gameevents.StageSnapshotUpdated),
+		joins:        make(map[uuid.UUID][]gameevents.PlayerJoinedStage),
+		leaves:       make(map[uuid.UUID][]gameevents.PlayerLeftStage),
+		chats:        make(map[uuid.UUID][]gameevents.ChatMessageBroadcast),
+		moves:        make(map[uuid.UUID][]gameevents.MoveResolved),
+		interactions: make(map[uuid.UUID][]gameevents.InteractionResolved),
+		rejections:   make(map[uuid.UUID][]gameevents.ActionRejected),
 	}
-	events.On(bus, func(evt events.SendMessage) {
+	events.On(bus, func(evt gameevents.StageLoadAssigned) {
 		rec.mu.Lock()
-		rec.reliable[evt.ClientID] = append(rec.reliable[evt.ClientID], evt.Message)
+		rec.stageLoads[evt.SessionID] = append(rec.stageLoads[evt.SessionID], evt)
 		rec.mu.Unlock()
 	})
-	events.On(bus, func(evt events.SendSnapshot) {
+	events.On(bus, func(evt gameevents.StageSnapshotUpdated) {
 		rec.mu.Lock()
-		rec.snapshots[evt.ClientID] = append(rec.snapshots[evt.ClientID], evt.Message)
+		for _, sid := range evt.Recipients {
+			rec.snapshots[sid] = append(rec.snapshots[sid], evt)
+		}
+		rec.mu.Unlock()
+	})
+	events.On(bus, func(evt gameevents.PlayerJoinedStage) {
+		rec.mu.Lock()
+		for _, sid := range evt.Recipients {
+			rec.joins[sid] = append(rec.joins[sid], evt)
+		}
+		rec.mu.Unlock()
+	})
+	events.On(bus, func(evt gameevents.PlayerLeftStage) {
+		rec.mu.Lock()
+		for _, sid := range evt.Recipients {
+			rec.leaves[sid] = append(rec.leaves[sid], evt)
+		}
+		rec.mu.Unlock()
+	})
+	events.On(bus, func(evt gameevents.ChatMessageBroadcast) {
+		rec.mu.Lock()
+		for _, sid := range evt.Recipients {
+			rec.chats[sid] = append(rec.chats[sid], evt)
+		}
+		rec.mu.Unlock()
+	})
+	events.On(bus, func(evt gameevents.MoveResolved) {
+		rec.mu.Lock()
+		rec.moves[evt.SessionID] = append(rec.moves[evt.SessionID], evt)
+		rec.mu.Unlock()
+	})
+	events.On(bus, func(evt gameevents.InteractionResolved) {
+		rec.mu.Lock()
+		rec.interactions[evt.SessionID] = append(rec.interactions[evt.SessionID], evt)
+		rec.mu.Unlock()
+	})
+	events.On(bus, func(evt gameevents.ActionRejected) {
+		rec.mu.Lock()
+		rec.rejections[evt.SessionID] = append(rec.rejections[evt.SessionID], evt)
 		rec.mu.Unlock()
 	})
 	return rec
 }
 
-func (m *busRecorder) drainReliable(id events.ClientID) []protocol.Message {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := m.reliable[id]
-	m.reliable[id] = nil
+func drainMap[T any](mu *sync.Mutex, m map[uuid.UUID][]T, id uuid.UUID) []T {
+	mu.Lock()
+	defer mu.Unlock()
+	out := m[id]
+	m[id] = nil
 	return out
 }
 
-func (m *busRecorder) latestSnapshot(id events.ClientID) (protocol.StageSnapshotPayload, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	snaps := m.snapshots[id]
-	if len(snaps) == 0 {
-		return protocol.StageSnapshotPayload{}, false
-	}
-	payload, err := protocol.DecodePayload[protocol.StageSnapshotPayload](snaps[len(snaps)-1])
-	if err != nil {
-		return protocol.StageSnapshotPayload{}, false
-	}
-	return payload, true
+func (r *busRecorder) drainStageLoads(id uuid.UUID) []gameevents.StageLoadAssigned {
+	return drainMap(&r.mu, r.stageLoads, id)
 }
 
-func (m *busRecorder) snapshotCount(id events.ClientID) int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.snapshots[id])
+func (r *busRecorder) drainSnapshots(id uuid.UUID) []gameevents.StageSnapshotUpdated {
+	return drainMap(&r.mu, r.snapshots, id)
+}
+
+func (r *busRecorder) latestSnapshot(id uuid.UUID) (gameevents.StageSnapshotUpdated, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	snaps := r.snapshots[id]
+	if len(snaps) == 0 {
+		return gameevents.StageSnapshotUpdated{}, false
+	}
+	return snaps[len(snaps)-1], true
+}
+
+func (r *busRecorder) snapshotCount(id uuid.UUID) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.snapshots[id])
 }
 
 func newStartedTestGame(t *testing.T) (*Game, *events.Bus, *busRecorder) {
@@ -87,133 +141,100 @@ func newStartedTestGame(t *testing.T) (*Game, *events.Bus, *busRecorder) {
 	return g, bus, rec
 }
 
-func newReqMsg(t *testing.T, action, reqID string, payload any) protocol.Message {
+func connectAndLoadStage(t *testing.T, g *Game, bus *events.Bus, rec *busRecorder, sid netevents.SessionID, accountID uuid.UUID, username string) stage.StageID {
 	t.Helper()
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("marshal payload: %v", err)
-	}
-	return protocol.Message{
-		Type:      protocol.MsgRequest,
-		Action:    action,
-		RequestID: reqID,
-		Payload:   raw,
-	}
-}
-
-func connectAndLoadStage(t *testing.T, g *Game, bus *events.Bus, rec *busRecorder, cid events.ClientID, accountID uuid.UUID, username string) stage.StageID {
-	t.Helper()
-	bus.Publish(events.ClientConnected{ClientID: cid, AccountID: accountID, Username: username})
+	bus.Publish(netevents.SessionConnected{SessionID: sid, AccountID: accountID, Username: username})
 	g.step(0.05)
 
-	msgs := rec.drainReliable(cid)
-	if len(msgs) != 1 || msgs[0].Action != protocol.ActionStageLoad {
-		t.Fatalf("expected single stage.load message on connect, got %+v", msgs)
+	loads := rec.drainStageLoads(sid)
+	if len(loads) != 1 {
+		t.Fatalf("expected single StageLoadAssigned on connect, got %+v", loads)
 	}
-	loadPayload, err := protocol.DecodePayload[protocol.LoadStagePayload](msgs[0])
-	if err != nil {
-		t.Fatalf("decode stage.load: %v", err)
-	}
-	sid := stage.StageID(uuid.MustParse(loadPayload.StageID))
+	stageID := loads[0].StageID
 
-	bus.Publish(events.ClientMessage{
-		ClientID: cid,
-		Message: newReqMsg(t, protocol.ActionStageLoaded, "req-loaded", protocol.StageLoadedPayload{
-			StageID: loadPayload.StageID,
-		}),
+	bus.Publish(gameevents.StageLoadedRequested{
+		SessionID:     sid,
+		CorrelationID: "req-loaded",
+		StageID:       stageID,
 	})
 	g.step(0.05)
-	return sid
+	return stage.StageID(stageID)
 }
 
-func findEntity(snap protocol.StageSnapshotPayload, id string) (protocol.EntitySnapshot, bool) {
+func findEntity(snap gameevents.StageSnapshotUpdated, id uuid.UUID) (gameevents.EntityView, bool) {
 	for _, ent := range snap.Entities {
 		if ent.ID == id {
 			return ent, true
 		}
 	}
-	return protocol.EntitySnapshot{}, false
+	return gameevents.EntityView{}, false
 }
 
-func TestConnectLoadMoveChatAndDuplicateHandshake(t *testing.T) {
+func TestConnectLoadMoveChatAndStageStateGuard(t *testing.T) {
 	g, bus, rec := newStartedTestGame(t)
 
-	c1 := events.NewClientID()
+	s1 := netevents.NewSessionID()
 	acc1 := uuid.New()
-	c2 := events.NewClientID()
+	s2 := netevents.NewSessionID()
 	acc2 := uuid.New()
 
-	townID := connectAndLoadStage(t, g, bus, rec, c1, acc1, "Aldric")
-	msgs1 := rec.drainReliable(c1)
-	if len(msgs1) != 1 || msgs1[0].Action != protocol.ActionSnapshot {
-		t.Fatalf("expected initial snapshot for c1, got %+v", msgs1)
-	}
-
-	// Second player joining triggers player.joined broadcast to c1.
-	connectAndLoadStage(t, g, bus, rec, c2, acc2, "Lyra")
-	msgs1AfterJoin := rec.drainReliable(c1)
-	if len(msgs1AfterJoin) != 1 || msgs1AfterJoin[0].Action != protocol.ActionPlayerJoined {
-		t.Fatalf("expected player.joined broadcast to c1, got %+v", msgs1AfterJoin)
-	}
-	_ = rec.drainReliable(c2)
-
-	// Duplicate handshake is rejected with ErrAlreadyHandshaked.
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message: newReqMsg(t, protocol.ActionHandshake, "dup-hs", protocol.HandshakeRequestPayload{
-			ProtocolVersion: protocol.ProtocolVersion,
-			ClientVersion:   "0.1.0",
-			Token:           "tok",
-		}),
-	})
+	// Action before StageLoadedRequested finishes is rejected with RejectionInvalidStageState.
+	bus.Publish(netevents.SessionConnected{SessionID: s1, AccountID: acc1, Username: "Aldric"})
 	g.step(0.05)
-	dupMsgs := rec.drainReliable(c1)
-	if len(dupMsgs) != 1 || dupMsgs[0].Action != protocol.ActionError {
-		t.Fatalf("expected error on duplicate handshake, got %+v", dupMsgs)
+	loads := rec.drainStageLoads(s1)
+	if len(loads) != 1 {
+		t.Fatalf("expected StageLoadAssigned, got %+v", loads)
 	}
-	errPayload, _ := protocol.DecodePayload[protocol.ErrorPayload](dupMsgs[0])
-	if errPayload.Code != protocol.ErrAlreadyHandshaked {
-		t.Fatalf("expected ErrAlreadyHandshaked, got %+v", errPayload)
-	}
-
-	// Chat message broadcasts to both players in stage.
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message: newReqMsg(t, protocol.ActionChatMessage, "chat-1", protocol.ChatSendPayload{
-			Text: "Hail, travelers!",
-		}),
-	})
+	bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "early-mv", X: 1, Z: 1})
 	g.step(0.05)
-	c1Chat := rec.drainReliable(c1)
-	c2Chat := rec.drainReliable(c2)
-	if len(c1Chat) != 1 || len(c2Chat) != 1 || c1Chat[0].Action != protocol.ActionChatMessage {
-		t.Fatalf("expected chat broadcast to both clients, c1=%+v c2=%+v", c1Chat, c2Chat)
+	rejects := drainMap(&rec.mu, rec.rejections, s1)
+	if len(rejects) != 1 || rejects[0].Code != gameevents.RejectionInvalidStageState || rejects[0].CorrelationID != "early-mv" {
+		t.Fatalf("expected RejectionInvalidStageState, got %+v", rejects)
 	}
 
-	// Move player c1 toward (25, 20) and advance several ticks.
-	destX, destZ := 25.0, 20.0
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message: newReqMsg(t, protocol.ActionPlayerMove, "mv-1", protocol.MoveRequestPayload{
-			X: &destX,
-			Z: &destZ,
-		}),
-	})
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: s1, CorrelationID: "load-1", StageID: loads[0].StageID})
+	g.step(0.05)
+	townID := stage.StageID(loads[0].StageID)
+
+	snaps1 := rec.drainSnapshots(s1)
+	if len(snaps1) == 0 || !snaps1[0].Reliable {
+		t.Fatalf("expected reliable initial snapshot for s1, got %+v", snaps1)
+	}
+
+	// Second player joining emits PlayerJoinedStage to s1.
+	connectAndLoadStage(t, g, bus, rec, s2, acc2, "Lyra")
+	joins1 := drainMap(&rec.mu, rec.joins, s1)
+	if len(joins1) != 1 || joins1[0].PlayerName != "Lyra" {
+		t.Fatalf("expected PlayerJoinedStage for Lyra to s1, got %+v", joins1)
+	}
+	_ = rec.drainSnapshots(s2)
+
+	// Chat broadcasts to both players in stage.
+	bus.Publish(gameevents.ChatRequested{SessionID: s1, CorrelationID: "chat-1", Text: "Hail, travelers!"})
+	g.step(0.05)
+	s1Chats := drainMap(&rec.mu, rec.chats, s1)
+	s2Chats := drainMap(&rec.mu, rec.chats, s2)
+	if len(s1Chats) != 1 || len(s2Chats) != 1 || s1Chats[0].Text != "Hail, travelers!" {
+		t.Fatalf("expected chat broadcast to both sessions, s1=%+v s2=%+v", s1Chats, s2Chats)
+	}
+
+	// Move player s1 toward (25, 20) and advance several ticks.
+	bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "mv-1", X: 25.0, Z: 20.0})
 	for range 25 {
 		g.step(0.05)
 	}
-	mvResp := rec.drainReliable(c1)
-	if len(mvResp) != 1 || mvResp[0].Action != protocol.ActionPlayerMove {
-		t.Fatalf("expected player.move response, got %+v", mvResp)
+	mvRes := drainMap(&rec.mu, rec.moves, s1)
+	if len(mvRes) != 1 || !mvRes[0].Success || mvRes[0].CorrelationID != "mv-1" {
+		t.Fatalf("expected MoveResolved success, got %+v", mvRes)
 	}
 
-	snap, ok := rec.latestSnapshot(c1)
-	if !ok || snap.StageID != townID.String() {
-		t.Fatalf("expected latest snapshot in town_square, ok=%v snap=%+v", ok, snap)
+	snap, ok := rec.latestSnapshot(s1)
+	if !ok || snap.StageID != uuid.UUID(townID) || snap.Reliable {
+		t.Fatalf("expected latest droppable tick snapshot in town_square, ok=%v snap=%+v", ok, snap)
 	}
-	p1Ent, ok := findEntity(snap, acc1.String())
+	p1Ent, ok := findEntity(snap, acc1)
 	if !ok {
-		t.Fatal("expected c1 entity in snapshot")
+		t.Fatal("expected s1 entity in snapshot")
 	}
 	if math.Abs(p1Ent.Position.X-25.0) > 0.05 || math.Abs(p1Ent.Position.Z-20.0) > 0.05 {
 		t.Fatalf("expected player to reach (25, 20), got %+v", p1Ent.Position)
@@ -228,116 +249,83 @@ func TestPortalTransitionLockedDoorToggleAndNPCTalk(t *testing.T) {
 	toggleDoorID := uuid.New()
 	town.SpawnEntity(toggleDoorID, stage.EntityObject, "test_door", stage.NewTransform(stage.Vec3{X: 21, Z: 20}))
 	stage.Set(town.ECS, toggleDoorID, stage.DoorComponent{IsOpen: false})
-	stage.Set(town.ECS, toggleDoorID, stage.InteractableComponent{Action: protocol.ActionDoorOpen, Label: "Open", Range: 3.5})
+	stage.Set(town.ECS, toggleDoorID, stage.InteractableComponent{Action: stage.ActionDoorOpen, Label: "Open", Range: 3.5})
 
-	c1 := events.NewClientID()
+	s1 := netevents.NewSessionID()
 	acc1 := uuid.New()
-	connectAndLoadStage(t, g, bus, rec, c1, acc1, "Aldric")
-	_ = rec.drainReliable(c1)
+	connectAndLoadStage(t, g, bus, rec, s1, acc1, "Aldric")
+	_ = rec.drainSnapshots(s1)
 
 	// Open & close non-portal door.
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionDoorOpen, "open-1", protocol.InteractRequestPayload{TargetID: toggleDoorID.String()}),
-	})
+	bus.Publish(gameevents.DoorOpenRequested{SessionID: s1, CorrelationID: "open-1", TargetID: toggleDoorID})
 	g.step(0.05)
-	openResp, _ := protocol.DecodePayload[protocol.InteractResponsePayload](rec.drainReliable(c1)[0])
-	if !openResp.Success {
-		t.Fatalf("expected open toggle door to succeed, got %+v", openResp)
+	openRes := drainMap(&rec.mu, rec.interactions, s1)
+	if len(openRes) != 1 || !openRes[0].Success || openRes[0].Action != stage.ActionDoorOpen {
+		t.Fatalf("expected open toggle door to succeed, got %+v", openRes)
 	}
 	doorComp, _ := stage.Get[stage.DoorComponent](town.ECS, toggleDoorID)
 	if !doorComp.IsOpen {
 		t.Fatal("expected DoorComponent.IsOpen to be true")
 	}
 
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionDoorClose, "close-1", protocol.InteractRequestPayload{TargetID: toggleDoorID.String()}),
-	})
+	bus.Publish(gameevents.DoorCloseRequested{SessionID: s1, CorrelationID: "close-1", TargetID: toggleDoorID})
 	g.step(0.05)
-	closeResp, _ := protocol.DecodePayload[protocol.InteractResponsePayload](rec.drainReliable(c1)[0])
-	if !closeResp.Success || doorComp.IsOpen {
-		t.Fatalf("expected close toggle door to succeed and IsOpen=false, resp=%+v", closeResp)
+	closeRes := drainMap(&rec.mu, rec.interactions, s1)
+	if len(closeRes) != 1 || !closeRes[0].Success || closeRes[0].Action != stage.ActionDoorClose || doorComp.IsOpen {
+		t.Fatalf("expected close toggle door to succeed and IsOpen=false, res=%+v", closeRes)
 	}
 
 	// Move next to Inn Door portal (28, 16) and interact -> transitions to inn.
-	px, pz := 27.0, 16.0
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionPlayerMove, "mv-door", protocol.MoveRequestPayload{X: &px, Z: &pz}),
-	})
+	bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "mv-door", X: 27.0, Z: 16.0})
 	for range 40 {
 		g.step(0.05)
 	}
-	_ = rec.drainReliable(c1)
+	_ = drainMap(&rec.mu, rec.moves, s1)
 
-	innDoorID := "11111111-0000-4000-8000-000000000003"
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionDoorOpen, "portal-1", protocol.InteractRequestPayload{TargetID: innDoorID}),
-	})
+	innDoorID := uuid.MustParse("11111111-0000-4000-8000-000000000003")
+	bus.Publish(gameevents.DoorOpenRequested{SessionID: s1, CorrelationID: "portal-1", TargetID: innDoorID})
 	g.step(0.05)
 
-	portalMsgs := rec.drainReliable(c1)
-	if len(portalMsgs) != 2 || portalMsgs[1].Action != protocol.ActionStageLoad {
-		t.Fatalf("expected interact response + stage.load on portal open, got %+v", portalMsgs)
-	}
-	innLoad, _ := protocol.DecodePayload[protocol.LoadStagePayload](portalMsgs[1])
-	innID := "22222222-2222-4222-8222-222222222222"
-	if innLoad.StageID != innID {
-		t.Fatalf("expected transition to inn (%s), got %+v", innID, innLoad)
+	interRes := drainMap(&rec.mu, rec.interactions, s1)
+	portalLoads := rec.drainStageLoads(s1)
+	innID := uuid.MustParse("22222222-2222-4222-8222-222222222222")
+	if len(interRes) != 1 || !interRes[0].Success || len(portalLoads) != 1 || portalLoads[0].StageID != innID {
+		t.Fatalf("expected portal success + StageLoadAssigned to inn, inter=%+v loads=%+v", interRes, portalLoads)
 	}
 
 	// Finish loading into the inn.
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionStageLoaded, "inn-loaded", protocol.StageLoadedPayload{StageID: innID}),
-	})
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: s1, CorrelationID: "inn-loaded", StageID: innID})
 	g.step(0.05)
-	_ = rec.drainReliable(c1)
+	_ = rec.drainSnapshots(s1)
 
 	// Walk to locked Cellar Door (18, 8) and try opening -> Success=false with locked message.
-	cx, cz := 16.5, 8.0
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionPlayerMove, "mv-cellar", protocol.MoveRequestPayload{X: &cx, Z: &cz}),
-	})
+	bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "mv-cellar", X: 16.5, Z: 8.0})
 	for range 60 {
 		g.step(0.05)
 	}
-	_ = rec.drainReliable(c1)
+	_ = drainMap(&rec.mu, rec.moves, s1)
 
-	cellarDoorID := "22222222-0000-4000-8000-000000000006"
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionDoorOpen, "cellar-1", protocol.InteractRequestPayload{TargetID: cellarDoorID}),
-	})
+	cellarDoorID := uuid.MustParse("22222222-0000-4000-8000-000000000006")
+	bus.Publish(gameevents.DoorOpenRequested{SessionID: s1, CorrelationID: "cellar-1", TargetID: cellarDoorID})
 	g.step(0.05)
-	cellarResp, _ := protocol.DecodePayload[protocol.InteractResponsePayload](rec.drainReliable(c1)[0])
-	if cellarResp.Success || cellarResp.Message == "" {
-		t.Fatalf("expected locked cellar response with message, got %+v", cellarResp)
+	cellarRes := drainMap(&rec.mu, rec.interactions, s1)
+	if len(cellarRes) != 1 || cellarRes[0].Success || cellarRes[0].Message == "" {
+		t.Fatalf("expected locked cellar response with message, got %+v", cellarRes)
 	}
 
 	// Walk to Innkeeper (10, 5) and talk.
-	kx, kz := 10.0, 7.0
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionPlayerMove, "mv-npc", protocol.MoveRequestPayload{X: &kx, Z: &kz}),
-	})
+	bus.Publish(gameevents.MoveRequested{SessionID: s1, CorrelationID: "mv-npc", X: 10.0, Z: 7.0})
 	for range 40 {
 		g.step(0.05)
 	}
-	_ = rec.drainReliable(c1)
+	_ = drainMap(&rec.mu, rec.moves, s1)
 
-	innkeeperID := "22222222-0000-4000-8000-000000000002"
-	bus.Publish(events.ClientMessage{
-		ClientID: c1,
-		Message:  newReqMsg(t, protocol.ActionNPCTalk, "talk-1", protocol.InteractRequestPayload{TargetID: innkeeperID}),
-	})
+	innkeeperID := uuid.MustParse("22222222-0000-4000-8000-000000000002")
+	bus.Publish(gameevents.NPCTalkRequested{SessionID: s1, CorrelationID: "talk-1", TargetID: innkeeperID})
 	g.step(0.05)
-	talkResp, _ := protocol.DecodePayload[protocol.InteractResponsePayload](rec.drainReliable(c1)[0])
-	if !talkResp.Success || talkResp.Message == "" {
-		t.Fatalf("expected npc.talk greeting, got %+v", talkResp)
+	talkRes := drainMap(&rec.mu, rec.interactions, s1)
+	if len(talkRes) != 1 || !talkRes[0].Success || talkRes[0].Message == "" || talkRes[0].Action != stage.ActionNPCTalk {
+		t.Fatalf("expected npc.talk greeting, got %+v", talkRes)
 	}
 }
 
@@ -345,23 +333,23 @@ func TestKickOldLateDisconnectDoesNotEvictReplacementSession(t *testing.T) {
 	g, bus, rec := newStartedTestGame(t)
 
 	accountID := uuid.New()
-	c1 := events.NewClientID()
-	c2 := events.NewClientID()
+	s1 := netevents.NewSessionID()
+	s2 := netevents.NewSessionID()
 
-	connectAndLoadStage(t, g, bus, rec, c1, accountID, "Aldric")
-	_ = rec.drainReliable(c1)
+	connectAndLoadStage(t, g, bus, rec, s1, accountID, "Aldric")
+	_ = rec.drainSnapshots(s1)
 
-	// New client connects for the same account BEFORE old client's ClientDisconnected arrives.
-	connectAndLoadStage(t, g, bus, rec, c2, accountID, "Aldric")
-	_ = rec.drainReliable(c2)
+	// New session connects for the same account BEFORE old session's SessionDisconnected arrives.
+	connectAndLoadStage(t, g, bus, rec, s2, accountID, "Aldric")
+	_ = rec.drainSnapshots(s2)
 
-	// Late ClientDisconnected arrives for kicked c1.
-	bus.Publish(events.ClientDisconnected{ClientID: c1, AccountID: accountID})
+	// Late SessionDisconnected arrives for kicked s1.
+	bus.Publish(netevents.SessionDisconnected{SessionID: s1, AccountID: accountID})
 	g.step(0.05)
 
-	sess, ok := g.sessions.getByClient(c2)
+	sess, ok := g.sessions.getBySession(s2)
 	if !ok || sess.state != sessionStateStageLoaded {
-		t.Fatalf("expected replacement session c2 to remain loaded, ok=%v sess=%+v", ok, sess)
+		t.Fatalf("expected replacement session s2 to remain loaded, ok=%v sess=%+v", ok, sess)
 	}
 	town := g.stages[g.defaultStageID]
 	if town.PlayerCount() != 1 {
@@ -391,47 +379,45 @@ func TestGameRunAndStopLifecycleConcurrency(t *testing.T) {
 		runDone <- g.Run(runCtx)
 	}()
 
-	cid := events.NewClientID()
+	sid := netevents.NewSessionID()
 	accountID := uuid.New()
-	bus.Publish(events.ClientConnected{ClientID: cid, AccountID: accountID, Username: "Aldric"})
+	bus.Publish(netevents.SessionConnected{SessionID: sid, AccountID: accountID, Username: "Aldric"})
 
 	deadline := time.Now().Add(time.Second)
-	var stageID string
+	var stageID uuid.UUID
 	for time.Now().Before(deadline) {
-		for _, m := range rec.drainReliable(cid) {
-			if m.Action == protocol.ActionStageLoad {
-				lp, _ := protocol.DecodePayload[protocol.LoadStagePayload](m)
-				stageID = lp.StageID
-			}
+		for _, m := range rec.drainStageLoads(sid) {
+			stageID = m.StageID
 		}
-		if stageID != "" {
+		if stageID != uuid.Nil {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if stageID == "" {
+	if stageID == uuid.Nil {
 		cancelRun()
-		t.Fatal("timed out waiting for stage.load from Game.Run loop")
+		t.Fatal("timed out waiting for StageLoadAssigned from Game.Run loop")
 	}
 
-	bus.Publish(events.ClientMessage{
-		ClientID: cid,
-		Message:  newReqMsg(t, protocol.ActionStageLoaded, "load-1", protocol.StageLoadedPayload{StageID: stageID}),
+	bus.Publish(gameevents.StageLoadedRequested{
+		SessionID:     sid,
+		CorrelationID: "load-1",
+		StageID:       stageID,
 	})
 
 	deadline = time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if rec.snapshotCount(cid) > 0 {
+		if rec.snapshotCount(sid) > 0 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if rec.snapshotCount(cid) == 0 {
+	if rec.snapshotCount(sid) == 0 {
 		cancelRun()
 		t.Fatal("timed out waiting for simulation snapshots")
 	}
 
-	bus.Publish(events.ClientDisconnected{ClientID: cid, AccountID: accountID})
+	bus.Publish(netevents.SessionDisconnected{SessionID: sid, AccountID: accountID})
 
 	stopCtx, cancelStop := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelStop()

@@ -1,0 +1,148 @@
+package events
+
+import "github.com/google/uuid"
+
+type Vec3 struct {
+	X float64
+	Y float64
+	Z float64
+}
+
+type Quat struct {
+	X float64
+	Y float64
+	Z float64
+	W float64
+}
+
+type InteractableView struct {
+	Action string
+	Label  string
+	Range  float64
+}
+
+type DoorView struct {
+	IsOpen bool
+}
+
+type EntityView struct {
+	ID           uuid.UUID
+	Kind         string
+	ArchetypeID  string
+	Position     Vec3
+	Rotation     Quat
+	Interactable *InteractableView
+	Door         *DoorView
+}
+
+type RejectionCode uint8
+
+const (
+	RejectionInvalidStageState RejectionCode = iota + 1
+	RejectionStageNotFound
+	RejectionEntityNotFound
+	RejectionCannotMove
+	RejectionNotInteractable
+	RejectionOutOfRange
+	RejectionInternal
+)
+
+// Inbound gameplay requests.
+
+type StageLoadedRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	StageID       uuid.UUID
+}
+
+type MoveRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	X             float64
+	Z             float64
+}
+
+type ChatRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Text          string
+}
+
+type DoorOpenRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+}
+
+type DoorCloseRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+}
+
+type NPCTalkRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+}
+
+// Outbound gameplay facts.
+
+type StageLoadAssigned struct {
+	SessionID uuid.UUID
+	StageID   uuid.UUID
+	StageName string
+}
+
+type StageSnapshotUpdated struct {
+	Recipients []uuid.UUID
+	StageID    uuid.UUID
+	Tick       uint64
+	Entities   []EntityView
+	Reliable   bool
+}
+
+type PlayerJoinedStage struct {
+	Recipients []uuid.UUID
+	StageID    uuid.UUID
+	PlayerID   uuid.UUID
+	PlayerName string
+	Entity     EntityView
+}
+
+type PlayerLeftStage struct {
+	Recipients []uuid.UUID
+	StageID    uuid.UUID
+	PlayerID   uuid.UUID
+	EntityID   uuid.UUID
+}
+
+type ChatMessageBroadcast struct {
+	Recipients []uuid.UUID
+	StageID    uuid.UUID
+	PlayerID   uuid.UUID
+	PlayerName string
+	Text       string
+}
+
+type MoveResolved struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Success       bool
+}
+
+type InteractionResolved struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Action        string
+	TargetID      uuid.UUID
+	Success       bool
+	Message       string
+}
+
+type ActionRejected struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Code          RejectionCode
+	Message       string
+}
