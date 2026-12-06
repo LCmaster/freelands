@@ -582,7 +582,7 @@ func (g *Game) finalizeShutdown(emergency bool) {
 			}
 		}
 		g.mu.Lock()
-		g.discardedDisconnects = discarded
+		g.discardedDisconnects += discarded
 		g.mu.Unlock()
 		g.logger.Warn("Game emergency shutdown discarding pending inbox without disconnect drain",
 			logger.Int("pending_items", len(pending)),
@@ -599,7 +599,7 @@ func (g *Game) finalizeShutdown(emergency bool) {
 			}
 		}
 		g.mu.Lock()
-		g.drainedDisconnects = drained
+		g.drainedDisconnects += drained
 		g.mu.Unlock()
 	}
 
@@ -617,6 +617,22 @@ func (g *Game) unsubscribe() {
 	}
 }
 
+func (g *Game) isStopRequested() bool {
+	select {
+	case <-g.stopCh:
+		return true
+	default:
+		return false
+	}
+}
+
+// drainTickBatch runs items taken from the inbox in FIFO order on the single Game.Run goroutine.
+// Active-batch shutdown/fault policy:
+//   - Any operation already executing finishes to completion (never preempted mid-mutation).
+//   - If EmergencyStop is requested mid-batch, execution stops immediately after the in-flight
+//     item returns and remaining disconnects in the batch are counted in discardedDisconnects.
+//   - If graceful Stop or faulted state begins mid-batch, remaining gameplay and connect items
+//     in the batch are skipped while remaining disconnects execute in FIFO order.
 func (g *Game) drainTickBatch() {
 	batch := g.inbox.takeBatch()
 	if batch == nil {
@@ -624,11 +640,35 @@ func (g *Game) drainTickBatch() {
 	}
 	defer g.inbox.releaseBatch(batch)
 
-	for _, item := range batch {
+	drainedWhileDegraded := 0
+	discardedEmergency := 0
+	for i, item := range batch {
 		if item.kind == 0 || item.run == nil {
 			continue
 		}
+		if g.emergencyStop.Load() {
+			for _, rem := range batch[i:] {
+				if rem.kind == inboxKindDisconnect {
+					discardedEmergency++
+				}
+			}
+			break
+		}
+		if g.faulted.Load() || g.isStopRequested() {
+			if item.kind != inboxKindDisconnect {
+				continue
+			}
+			item.run()
+			drainedWhileDegraded++
+			continue
+		}
 		item.run()
+	}
+	if drainedWhileDegraded > 0 || discardedEmergency > 0 {
+		g.mu.Lock()
+		g.drainedDisconnects += drainedWhileDegraded
+		g.discardedDisconnects += discardedEmergency
+		g.mu.Unlock()
 	}
 }
 

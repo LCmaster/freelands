@@ -1167,3 +1167,267 @@ func TestGameStopBeforeRunRaceAndFaultedBeforeRun(t *testing.T) {
 		}
 	})
 }
+
+func TestGameActiveBatchShutdownSemantics(t *testing.T) {
+	t.Run("graceful Stop mid-batch completes in-flight item skips remaining gameplay and connects and drains disconnects", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		rec := newBusRecorder(bus)
+
+		g := New(Options{
+			TickRateHz:   200,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		sLoaded := netevents.NewSessionID()
+		connectAndLoadStage(t, g, bus, rec, sLoaded, uuid.New(), "Aldric")
+		_ = rec.drainSnapshots(sLoaded)
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var relOnce sync.Once
+		unblock := func() { relOnce.Do(func() { close(release) }) }
+		t.Cleanup(unblock)
+
+		var (
+			barrierFinished  bool
+			activeGameplay   bool
+			activeConnect    bool
+			activeDisconnect bool
+			lateDisconnect   bool
+		)
+
+		g.enqueueGameplay("barrier", sLoaded, "c0", func() {
+			close(entered)
+			<-release
+			barrierFinished = true
+		})
+		g.enqueueGameplay("active-gp", sLoaded, "c1", func() { activeGameplay = true })
+		g.enqueueLifecycle(inboxKindConnect, "session.connected", netevents.NewSessionID(), func() { activeConnect = true })
+		g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() { activeDisconnect = true })
+
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- g.Run(context.Background())
+		}()
+		<-entered
+
+		stopDone := make(chan error, 1)
+		go func() {
+			stopDone <- g.Stop(context.Background())
+		}()
+		<-g.stopCh
+
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {
+			lateDisconnect = true
+		}); res != enqueueOK {
+			unblock()
+			t.Fatalf("expected late disconnect accepted during graceful stop, got %v", res)
+		}
+
+		unblock()
+
+		if err := <-stopDone; err != nil {
+			t.Fatalf("Stop failed: %v", err)
+		}
+		if err := <-runDone; err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+
+		if !barrierFinished {
+			t.Fatal("expected in-flight item to finish to completion")
+		}
+		if activeGameplay {
+			t.Fatal("expected remaining active-batch gameplay to be skipped after Stop")
+		}
+		if activeConnect {
+			t.Fatal("expected remaining active-batch connect to be skipped after Stop")
+		}
+		if !activeDisconnect || !lateDisconnect {
+			t.Fatalf("expected both active-batch and waiting disconnects to drain, active=%v late=%v", activeDisconnect, lateDisconnect)
+		}
+		g.mu.Lock()
+		drained, discarded := g.drainedDisconnects, g.discardedDisconnects
+		g.mu.Unlock()
+		if drained != 2 || discarded != 0 {
+			t.Fatalf("expected drainedDisconnects=2 discardedDisconnects=0, got drained=%d discarded=%d", drained, discarded)
+		}
+		if snaps := rec.drainSnapshots(sLoaded); len(snaps) != 0 {
+			t.Fatalf("expected zero snapshots after mid-batch Stop, got %d", len(snaps))
+		}
+	})
+
+	t.Run("EmergencyStop mid-batch stops immediately after in-flight item and discards remaining batch and inbox disconnects", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+
+		g := New(Options{
+			TickRateHz:   200,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var relOnce sync.Once
+		unblock := func() { relOnce.Do(func() { close(release) }) }
+		t.Cleanup(unblock)
+
+		var (
+			barrierFinished   bool
+			activeGameplay    bool
+			activeConnect     bool
+			activeDisconnect  bool
+			waitingDisconnect bool
+		)
+
+		sid := netevents.NewSessionID()
+		g.enqueueGameplay("barrier", sid, "c0", func() {
+			close(entered)
+			<-release
+			barrierFinished = true
+		})
+		g.enqueueGameplay("active-gp", sid, "c1", func() { activeGameplay = true })
+		g.enqueueLifecycle(inboxKindConnect, "session.connected", netevents.NewSessionID(), func() { activeConnect = true })
+		g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() { activeDisconnect = true })
+
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- g.Run(context.Background())
+		}()
+		<-entered
+
+		// Queue another disconnect in the waiting inbox before EmergencyStop begins.
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {
+			waitingDisconnect = true
+		}); res != enqueueOK {
+			unblock()
+			t.Fatalf("expected waiting disconnect OK, got %v", res)
+		}
+
+		stopDone := make(chan error, 1)
+		go func() {
+			stopDone <- g.EmergencyStop(context.Background())
+		}()
+		<-g.stopCh
+
+		if res := g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {}); res != enqueueStopping {
+			unblock()
+			t.Fatalf("expected late disconnect rejected with enqueueStopping in EmergencyStop, got %v", res)
+		}
+
+		unblock()
+
+		if err := <-stopDone; err != nil {
+			t.Fatalf("EmergencyStop failed: %v", err)
+		}
+		if err := <-runDone; err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+
+		if !barrierFinished {
+			t.Fatal("expected in-flight item to finish to completion")
+		}
+		if activeGameplay || activeConnect || activeDisconnect || waitingDisconnect {
+			t.Fatalf("expected all remaining active and waiting items discarded under EmergencyStop, got gp=%v conn=%v actDisc=%v waitDisc=%v",
+				activeGameplay, activeConnect, activeDisconnect, waitingDisconnect)
+		}
+		g.mu.Lock()
+		drained, discarded := g.drainedDisconnects, g.discardedDisconnects
+		g.mu.Unlock()
+		if drained != 0 || discarded != 2 {
+			t.Fatalf("expected drainedDisconnects=0 discardedDisconnects=2, got drained=%d discarded=%d", drained, discarded)
+		}
+	})
+
+	t.Run("failFatal mid-batch skips remaining gameplay and connects but drains active-batch disconnects", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		rec := newBusRecorder(bus)
+
+		g := New(Options{
+			TickRateHz:   200,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, bus)
+		if err := g.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+
+		sLoaded := netevents.NewSessionID()
+		connectAndLoadStage(t, g, bus, rec, sLoaded, uuid.New(), "Aldric")
+		_ = rec.drainSnapshots(sLoaded)
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var relOnce sync.Once
+		unblock := func() { relOnce.Do(func() { close(release) }) }
+		t.Cleanup(unblock)
+
+		var (
+			barrierFinished bool
+			activeGameplay  bool
+			activeConnect   bool
+		)
+		activeDiscDone := make(chan struct{})
+
+		g.enqueueGameplay("barrier", sLoaded, "c0", func() {
+			close(entered)
+			<-release
+			barrierFinished = true
+		})
+		g.enqueueGameplay("active-gp", sLoaded, "c1", func() { activeGameplay = true })
+		g.enqueueLifecycle(inboxKindConnect, "session.connected", netevents.NewSessionID(), func() { activeConnect = true })
+		g.enqueueLifecycle(inboxKindDisconnect, "session.disconnected", netevents.NewSessionID(), func() {
+			close(activeDiscDone)
+		})
+
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- g.Run(context.Background())
+		}()
+		<-entered
+
+		g.failFatal(ErrLifecycleOverflow)
+		unblock()
+
+		select {
+		case <-activeDiscDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for active-batch disconnect to drain while faulted")
+		}
+
+		if err := g.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop failed: %v", err)
+		}
+		if err := <-runDone; !errors.Is(err, ErrLifecycleOverflow) {
+			t.Fatalf("expected ErrLifecycleOverflow from Run, got %v", err)
+		}
+
+		if !barrierFinished {
+			t.Fatal("expected in-flight item to complete")
+		}
+		if activeGameplay || activeConnect {
+			t.Fatalf("expected remaining active gameplay and connect skipped while faulted, got gp=%v conn=%v", activeGameplay, activeConnect)
+		}
+		g.mu.Lock()
+		drained, discarded := g.drainedDisconnects, g.discardedDisconnects
+		g.mu.Unlock()
+		if drained != 1 || discarded != 0 {
+			t.Fatalf("expected drainedDisconnects=1 discardedDisconnects=0, got drained=%d discarded=%d", drained, discarded)
+		}
+		if snaps := rec.drainSnapshots(sLoaded); len(snaps) != 0 {
+			t.Fatalf("expected zero snapshots after mid-batch fault, got %d", len(snaps))
+		}
+	})
+}
