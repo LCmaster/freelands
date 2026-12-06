@@ -1161,3 +1161,106 @@ func TestNetworkStopNonTimeoutFailureAndStopBeforeRun(t *testing.T) {
 		}
 	})
 }
+
+func TestNetworkStartStopLifecycle(t *testing.T) {
+	t.Run("start after stop is rejected and keeps ready closed false", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		netMod := network.New(network.Options{
+			Host:   "127.0.0.1",
+			Port:   0,
+			Logger: logger.Nop(),
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+
+		if err := netMod.Stop(context.Background()); err != nil {
+			t.Fatalf("initial Stop failed: %v", err)
+		}
+		if err := netMod.Start(context.Background()); !errors.Is(err, network.ErrAlreadyStopped) {
+			t.Fatalf("expected ErrAlreadyStopped when starting after Stop, got %v", err)
+		}
+		if netMod.Addr() != "" {
+			t.Fatalf("expected empty Addr after rejected Start, got %q", netMod.Addr())
+		}
+		select {
+		case <-netMod.Ready():
+			t.Fatal("expected Ready() to remain open when Start fails after Stop")
+		default:
+		}
+		if !netMod.IsQuiescent() {
+			t.Fatal("expected Network quiescent after Stop")
+		}
+	})
+
+	t.Run("duplicate start is rejected and repeated stop is idempotent", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		netMod := network.New(network.Options{
+			Host:   "127.0.0.1",
+			Port:   0,
+			Logger: logger.Nop(),
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+
+		if err := netMod.Start(context.Background()); err != nil {
+			t.Fatalf("first Start failed: %v", err)
+		}
+		if err := netMod.Start(context.Background()); !errors.Is(err, network.ErrAlreadyStarted) {
+			t.Fatalf("expected ErrAlreadyStarted on duplicate Start, got %v", err)
+		}
+
+		for i := range 3 {
+			if err := netMod.Stop(context.Background()); err != nil {
+				t.Fatalf("Stop call %d failed: %v", i+1, err)
+			}
+		}
+		if !netMod.IsQuiescent() {
+			t.Fatal("expected Network quiescent after repeated Stop")
+		}
+		if err := netMod.Start(context.Background()); !errors.Is(err, network.ErrAlreadyStopped) {
+			t.Fatalf("expected ErrAlreadyStopped after Stop, got %v", err)
+		}
+	})
+
+	t.Run("normal start run and stop lifecycle", func(t *testing.T) {
+		bus := events.NewBus()
+		defer bus.Close()
+		netMod := network.New(network.Options{
+			Host:   "127.0.0.1",
+			Port:   0,
+			Logger: logger.Nop(),
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+
+		if err := netMod.Start(context.Background()); err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		<-netMod.Ready()
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- netMod.Run(context.Background())
+		}()
+
+		resp, err := newTestHTTPClient().Get("http://" + netMod.Addr() + "/api/health")
+		if err != nil {
+			t.Fatalf("GET /api/health failed: %v", err)
+		}
+		closeResponse(resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
+		}
+
+		if err := netMod.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop failed: %v", err)
+		}
+		if err := <-runDone; err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+		if err := netMod.Stop(context.Background()); err != nil {
+			t.Fatalf("second Stop failed: %v", err)
+		}
+		if !netMod.IsQuiescent() {
+			t.Fatal("expected IsQuiescent=true")
+		}
+		if err := netMod.Start(context.Background()); !errors.Is(err, network.ErrAlreadyStopped) {
+			t.Fatalf("expected ErrAlreadyStopped after normal lifecycle stop, got %v", err)
+		}
+	})
+}

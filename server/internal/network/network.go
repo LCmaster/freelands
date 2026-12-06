@@ -29,8 +29,19 @@ const (
 )
 
 var (
+	ErrAlreadyStarted     = errors.New("network: already started")
+	ErrAlreadyStopped     = errors.New("network: already stopped")
 	ErrShutdownIncomplete = errors.New("network: shutdown incomplete")
 	ErrShutdownTimeout    = errors.New("network: shutdown timed out")
+)
+
+type networkState uint8
+
+const (
+	networkStateIdle networkState = iota
+	networkStateStarting
+	networkStateStarted
+	networkStateStopped
 )
 
 type ShutdownStatus struct {
@@ -72,6 +83,7 @@ type Network struct {
 	ws             *wsHandler
 	httpServer     *http.Server
 	customListener net.Listener
+	listen         func(network, address string) (net.Listener, error)
 	readyCh        chan struct{}
 	readyOnce      sync.Once
 
@@ -79,7 +91,7 @@ type Network struct {
 	listener     net.Listener
 	unsubs       []func()
 	started      bool
-	stopped      bool
+	state        networkState
 	httpQuiesced atomic.Bool
 	unsubbed     atomic.Bool
 
@@ -162,6 +174,7 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 		hub:            clientHub,
 		ws:             wsH,
 		customListener: opts.Listener,
+		listen:         net.Listen,
 		readyCh:        make(chan struct{}),
 		httpQuiescedCh: make(chan struct{}),
 		unsubs:         adapter.subscribe(),
@@ -202,24 +215,52 @@ func (n *Network) SetAuthTimeout(d time.Duration) {
 }
 
 func (n *Network) Start(ctx context.Context) error {
+	n.mu.Lock()
+	switch n.state {
+	case networkStateStopped:
+		n.mu.Unlock()
+		return ErrAlreadyStopped
+	case networkStateStarting, networkStateStarted:
+		n.mu.Unlock()
+		return ErrAlreadyStarted
+	}
+	n.state = networkStateStarting
+	listener := n.customListener
+	listenFn := n.listen
+	n.mu.Unlock()
+
+	if listenFn == nil {
+		listenFn = net.Listen
+	}
+
 	n.logger.Info(
 		"Starting HTTP server",
 		logger.String("host", n.host),
 		logger.Int("port", n.port),
 	)
 
-	listener := n.customListener
 	if listener == nil {
 		var err error
-		listener, err = net.Listen("tcp", n.httpServer.Addr)
+		listener, err = listenFn("tcp", n.httpServer.Addr)
 		if err != nil {
+			n.mu.Lock()
+			if n.state == networkStateStarting {
+				n.state = networkStateIdle
+			}
+			n.mu.Unlock()
 			return err
 		}
 	}
 
 	n.mu.Lock()
+	if n.state != networkStateStarting {
+		n.mu.Unlock()
+		_ = listener.Close()
+		return ErrAlreadyStopped
+	}
 	n.listener = listener
 	n.started = true
+	n.state = networkStateStarted
 	n.mu.Unlock()
 
 	n.readyOnce.Do(func() { close(n.readyCh) })
@@ -230,7 +271,7 @@ func (n *Network) Start(ctx context.Context) error {
 func (n *Network) Run(ctx context.Context) error {
 	n.mu.Lock()
 	started := n.started
-	stopped := n.stopped
+	stopped := n.state == networkStateStopped
 	listener := n.listener
 	n.mu.Unlock()
 	if !started {
@@ -257,6 +298,10 @@ func (n *Network) Run(ctx context.Context) error {
 // events can be published. Returning ErrShutdownIncomplete (wrapping ErrShutdownTimeout when
 // triggered by ctx expiration) means handlers may still be unwinding or listener cleanup failed.
 func (n *Network) Stop(ctx context.Context) error {
+	n.mu.Lock()
+	n.state = networkStateStopped
+	n.mu.Unlock()
+
 	n.beginHTTPShutdown()
 	n.ws.beginShutdown()
 	httpErr := n.httpServer.Shutdown(ctx)
@@ -267,7 +312,6 @@ func (n *Network) Stop(ctx context.Context) error {
 	httpDrainErr := n.waitHTTPQuiescent(ctx)
 
 	n.mu.Lock()
-	n.stopped = true
 	unsubs := n.unsubs
 	n.unsubs = nil
 	listener := n.listener

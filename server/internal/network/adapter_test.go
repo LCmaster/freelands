@@ -1,8 +1,12 @@
 package network
 
 import (
+	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -199,4 +203,114 @@ func TestWSHandlerRejectsAdmissionAfterBeginShutdown(t *testing.T) {
 		t.Fatalf("second waitQuiescent failed: %v", err)
 	}
 	_ = time.Second
+}
+
+type spyCloseListener struct {
+	net.Listener
+	closed atomic.Bool
+}
+
+func (l *spyCloseListener) Close() error {
+	l.closed.Store(true)
+	return l.Listener.Close()
+}
+
+func TestNetworkStartLosesRaceToConcurrentStopClosesListener(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	netMod := New(Options{
+		Host:   "127.0.0.1",
+		Port:   0,
+		Logger: logger.Nop(),
+	}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	spy := &spyCloseListener{Listener: rawLn}
+
+	listenEntered := make(chan struct{})
+	releaseListen := make(chan struct{})
+	netMod.listen = func(_, _ string) (net.Listener, error) {
+		close(listenEntered)
+		<-releaseListen
+		return spy, nil
+	}
+
+	startErrCh := make(chan error, 1)
+	go func() {
+		startErrCh <- netMod.Start(context.Background())
+	}()
+
+	<-listenEntered
+
+	// A concurrent second Start while already starting is rejected deterministically.
+	if err := netMod.Start(context.Background()); !errors.Is(err, ErrAlreadyStarted) {
+		close(releaseListen)
+		t.Fatalf("expected ErrAlreadyStarted during concurrent Start, got %v", err)
+	}
+
+	// Stop wins the race before listener registration completes.
+	if err := netMod.Stop(context.Background()); err != nil {
+		close(releaseListen)
+		t.Fatalf("Stop during concurrent Start failed: %v", err)
+	}
+	if !netMod.IsQuiescent() {
+		close(releaseListen)
+		t.Fatal("expected IsQuiescent=true after Stop")
+	}
+
+	close(releaseListen)
+	if err := <-startErrCh; !errors.Is(err, ErrAlreadyStopped) {
+		t.Fatalf("expected Start losing race to Stop to return ErrAlreadyStopped, got %v", err)
+	}
+	if !spy.closed.Load() {
+		t.Fatal("expected listener acquired during losing Start race to be closed")
+	}
+	if netMod.Addr() != "" {
+		t.Fatalf("expected empty Addr after losing Start race, got %q", netMod.Addr())
+	}
+	select {
+	case <-netMod.Ready():
+		t.Fatal("expected Ready() NOT to close when Start lost race to Stop")
+	default:
+	}
+	if err := netMod.Stop(context.Background()); err != nil {
+		t.Fatalf("repeated Stop failed: %v", err)
+	}
+}
+
+func TestNetworkStartFailureResetsIdleAndAllowsCleanupStop(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	netMod := New(Options{
+		Host:   "127.0.0.1",
+		Port:   0,
+		Logger: logger.Nop(),
+	}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+
+	errListen := errors.New("bind failed")
+	netMod.listen = func(_, _ string) (net.Listener, error) {
+		return nil, errListen
+	}
+
+	if err := netMod.Start(context.Background()); !errors.Is(err, errListen) {
+		t.Fatalf("expected errListen from Start, got %v", err)
+	}
+	netMod.mu.Lock()
+	st := netMod.state
+	netMod.mu.Unlock()
+	if st != networkStateIdle {
+		t.Fatalf("expected state reset to networkStateIdle on listen failure, got %v", st)
+	}
+
+	if err := netMod.Stop(context.Background()); err != nil {
+		t.Fatalf("cleanup Stop after failed Start failed: %v", err)
+	}
+	if err := netMod.Start(context.Background()); !errors.Is(err, ErrAlreadyStopped) {
+		t.Fatalf("expected ErrAlreadyStopped after cleanup Stop, got %v", err)
+	}
 }
