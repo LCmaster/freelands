@@ -62,19 +62,19 @@ sequenceDiagram
     Trigger->>App: Wake select loop
     Note over Game: If game.Fatal() closed:<br/>inbox purges non-disconnects & enters faulted mode,<br/>Game.Run halts ticks and runs drainDisconnectsOnly()
 
-    App->>Net: Stop(netStopCtx)
+    App->>Net: Stop(netStopCtx) (sets stopped; Start rejected cleanly thereafter)
     Net->>Net: beginHTTPShutdown() & ws.beginShutdown() (503, cancelStop, CloseAll)
     Net->>Net: httpServer.Shutdown + waitQuiescent (WS & HTTP WGs)
     Net->>Bus: unsub gameAdapter
-    Net-->>App: nil (Quiescent=true) OR ErrShutdownIncomplete (+ ErrShutdownTimeout)
+    Net-->>App: nil (Quiescent=true) OR ErrShutdownIncomplete (+ ErrShutdownTimeout on deadline)
 
     alt netStatus.Quiescent == true (and Stop == nil)
-        App->>Game: Stop(gameStopCtx) (enterStopping(false): purge non-disconnects, admit disconnects)
+        App->>Game: Stop(gameStopCtx) (enterStopping(false): skip active/waiting non-disconnects)
         Game->>Bus: unsubscribe()
         Game->>Game: inbox.closeAndDrain() -> execute Disconnects ONLY
         Game->>Game: events.Close(), close(stoppedCh)
-    else Network timed out, failed, or still unwinding
-        App->>Game: EmergencyStop(gameStopCtx) (enterStopping(true): reject all new admissions)
+    else Network timed out, canceled, failed, or still unwinding
+        App->>Game: EmergencyStop(gameStopCtx) (enterStopping(true): halt after in-flight item)
         Game->>Bus: unsubscribe()
         Game->>Game: inbox.closeAndDrain() -> DISCARD all pending items
         Game->>Game: events.Close(), close(stoppedCh)

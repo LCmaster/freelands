@@ -1,6 +1,6 @@
 # ADR 004: Coordinator-Owned Shutdown and Network Quiescence
 
-**Status:** Implemented (`38809a9`, `f0fc9e5`, `9b9d8c9`)
+**Status:** Implemented (`38809a9`, `f0fc9e5`, `9b9d8c9`, `11b880d`, `823e4fb`)
 
 ## Context & Current Behavior
 
@@ -10,10 +10,10 @@ In the current implementation:
 * [`App.Run`](../../server/internal/app/app.go) is the sole coordinator for all stop triggers: root `ctx.Done()`, unexpected exit on `fatalErr`, and `<-game.Fatal()`.
 * **Strict order:** `App.Run` stops `Network` first (`netBudget = ShutdownTimeout / 2`), inspects `Network.ShutdownStatus()`, then stops `Game` (`gameBudget = max(ShutdownTimeout - elapsed, ShutdownTimeout - netBudget)`), and calls `bus.Close()` last.
 * **Accurate HTTP + WS quiescence (`Network.ShutdownStatus` / `IsQuiescent`):** `Network` tracks both hijacked WebSocket connections (`wsHandler.wg`) and HTTP request handlers (`trackHTTP` + `httpWG` + `httpQuiescedCh`). Even if `httpServer.Shutdown` times out and calls `httpServer.Close()` (after which `net/http` stops tracking in-flight requests), `IsQuiescent()` and `ShutdownStatus()` continue reporting `false` (`HTTPQuiesced: false`, `ActiveHTTPRequests > 0`) on subsequent calls until every HTTP handler actually exits.
-* **Explicit shutdown classification:** `Network.Stop` wraps `ErrShutdownTimeout` alongside `ErrShutdownIncomplete` when deadlines expire, distinguishing timeouts from non-timeout failures (such as listener close errors). `App.Run` surfaces `ErrNetworkShutdownTimeout` vs. `ErrIncompleteNetworkShutdown` vs. `ShutdownStatus` unwinding indicators and logs whether Network timed out, failed, or remained unwinding.
-* If `Network.Stop` returns `nil` and `ShutdownStatus().Quiescent` is `true`, `App.Run` calls `Game.Stop` (graceful disconnect drain only). Otherwise `App.Run` returns `ErrIncompleteNetworkShutdown` (plus `ErrNetworkShutdownTimeout` on timeout) and calls `Game.EmergencyStop` (discards pending inbox without running disconnect drain).
-* If `Game` detects `ErrLifecycleOverflow`, `failFatal` marks `Game` *faulted* (halting gameplay/connects, purging non-disconnect queue items, and draining incoming disconnects in `Game.Run`) and closes `Game.Fatal()`, letting `App.Run` shut down `Network` before closing `gameInbox`.
-* **Startup-vs-shutdown race safety:** Both `Game.Run` (`runCalled`) and `Network.Run` (`started`/`stopped`) handle `Stop()` winning the race right after `Start()` without returning spurious startup errors. `Network.Ready()` signals listener readiness without polling.
+* **Explicit shutdown classification:** `Network.Stop` wraps `ErrShutdownTimeout` alongside `ErrShutdownIncomplete` only on deadline expiration (`context.DeadlineExceeded`), keeping explicit context cancellation (`context.Canceled`) and non-timeout errors (such as listener close errors) wrapped under `ErrShutdownIncomplete` without mislabeling them as timeouts. `App.Run` surfaces `ErrNetworkShutdownTimeout` vs. `ErrIncompleteNetworkShutdown` vs. `ShutdownStatus` unwinding indicators and logs `"timeout"`, `"canceled"`, `"failure"`, or `"unwinding"`.
+* If `Network.Stop` returns `nil` and `ShutdownStatus().Quiescent` is `true`, `App.Run` calls `Game.Stop` (graceful disconnect drain only). Otherwise `App.Run` returns `ErrIncompleteNetworkShutdown` (plus `ErrNetworkShutdownTimeout` on deadline expiry) and calls `Game.EmergencyStop` (discards pending inbox without running disconnect drain).
+* If `Game` detects `ErrLifecycleOverflow`, `failFatal` marks `Game` *faulted* (halting gameplay/connects, purging non-disconnect queue items, and draining incoming disconnects in `Game.Run` and mid-batch) and closes `Game.Fatal()`, letting `App.Run` shut down `Network` before closing `gameInbox`.
+* **One-shot Network Start/Stop & startup-vs-shutdown race safety:** `Network` transitions through `idle -> starting -> started -> stopped` under `n.mu`: a stopped `Network` returns `ErrAlreadyStopped`, concurrent or duplicate `Start` returns `ErrAlreadyStarted`, listener bind failure resets `state` to `idle`, and if `Start` acquires a listener while losing a race to `Stop`, it closes that listener and returns `ErrAlreadyStopped` without opening `Ready()`. Both `Game.Run` (`runCalled`) and `Network.Run` (`started`/`stopped`) handle `Stop()` winning the race right after `Start()` without returning spurious startup errors. Repeated `Stop` calls remain safe and idempotent. `Network.Ready()` signals listener readiness without polling.
 
 ## Constraint / Problem Addressed
 

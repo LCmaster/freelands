@@ -95,12 +95,13 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
    |    ... running until <-ctx.Done(), <-fatalErr, or <-game.Fatal() ...
    |
    +--> 5. network.Stop(netStopCtx)         (netBudget = ShutdownTimeout/2)
+   |       - transitions state = stopped (closes any racing Start listener & rejects future Start)
    |       - beginHTTPShutdown() (trackHTTP rejects new HTTP 503) + wsHandler.beginShutdown() (503, cancelStop, CloseAll)
    |       - httpServer.Shutdown(netStopCtx) (on err -> httpServer.Close())
    |       - wsHandler.waitQuiescent(netStopCtx) + waitHTTPQuiescent(netStopCtx)
    |       - detach & call unsubs (unsubbed=true) -> close listener
    |       - ShutdownStatus().Quiescent == true only when ws.isQuiescent() && httpQuiesced && isHTTPDrained() && unsubbed
-   |       - wraps ErrShutdownTimeout on ctx expiry alongside ErrShutdownIncomplete
+   |       - wraps ErrShutdownTimeout on context.DeadlineExceeded (not context.Canceled) alongside ErrShutdownIncomplete
    |
    +--> 6. Game shutdown (gameBudget = max(remaining, ShutdownTimeout - netBudget))
    |       [IF Network reached quiescence (netStatus.Quiescent == true && Stop == nil)]:
@@ -122,8 +123,8 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
 Note why `App.Run` coordinates all triggers through this single shutdown path and gates normal `game.Stop` on `network.ShutdownStatus()`:
 * `http.Server.Shutdown` ignores hijacked WebSocket connections (and stops tracking connections once `httpServer.Close()` is called after a timeout), so [`Network`](../server/internal/network/network.go) tracks HTTP requests (`trackHTTP` + `httpWG`) alongside [`wsHandler`](../server/internal/network/ws_handler.go)'s tracked WebSocket handlers (`activeConns` + `wg`). `Network.IsQuiescent()` / `ShutdownStatus()` require WS quiescence, clean `httpServer.Shutdown` + HTTP handler WaitGroup drain, listener closure, and bus unsubscription completion — never false-reporting quiescence on a subsequent `Stop` while handlers are still unwinding.
 * **Fatal Game conditions stay coordinator-driven:** `Game.failFatal(err)` does **not** self-close `gameInbox` or prematurely exit `Game.Run`. Instead it sets `Game.faulted`, transitions `gameInbox` to faulted mode (purging dead queued connects and gameplay to reclaim full `LifecycleInboxSize` headroom for disconnects), and closes `Game.Fatal()`. While `App` stops `Network`, `Game.Run` halts gameplay simulation and continuously drains incoming disconnects (`drainDisconnectsOnly()`). Only after `Network` stops (or times out) does `App` call `Game.Stop` or `Game.EmergencyStop` to close `gameInbox` and finalize `Game`.
-* Network receives `netBudget = ShutdownTimeout / 2`. Game receives `max(ShutdownTimeout - elapsed, ShutdownTimeout - netBudget)` so a stalled Network shutdown never starves Game with an already-expired context. Both `Network.Run` and `Game.Run` handle `Stop()` winning the race right after `Start()` without returning spurious startup errors.
-* Normal `Game.Stop` only runs if `Network.Stop` returns `nil` and `Network.ShutdownStatus().Quiescent` is `true`; otherwise `App.Run` enters `Game.EmergencyStop` and returns `ErrIncompleteNetworkShutdown` (plus `ErrNetworkShutdownTimeout` on deadline expiry). A shutdown timeout guarantees bounded waiting and honest failure/unwinding reporting, never forced preemption of externally blocked HTTP or bus callbacks, which continue unwinding until they return on their own. All shutdown finalization paths (`finalizeOnce`, `stopOnce`, `quiesceOnce`, `httpQuiesceOnce`) are idempotent under repeated or concurrent calls.
+* Network receives `netBudget = ShutdownTimeout / 2`. Game receives `max(ShutdownTimeout - elapsed, ShutdownTimeout - netBudget)` so a stalled Network shutdown never starves Game with an already-expired context. `Network.Start`/`Stop` enforce one-shot transitions (`idle -> starting -> started -> stopped`): a stopped `Network` rejects future `Start` with `ErrAlreadyStopped`, concurrent/duplicate `Start` returns `ErrAlreadyStarted`, and a `Start` that loses a race with `Stop` closes its listener cleanly. Both `Network.Run` and `Game.Run` handle `Stop()` winning the race right after `Start()` without returning spurious startup errors.
+* Normal `Game.Stop` only runs if `Network.Stop` returns `nil` and `Network.ShutdownStatus().Quiescent` is `true`; otherwise `App.Run` enters `Game.EmergencyStop` and returns `ErrIncompleteNetworkShutdown` (wrapping `ErrNetworkShutdownTimeout` on deadline expiry, while explicit `context.Canceled` and non-timeout errors stay distinguishable without `ErrNetworkShutdownTimeout`). A shutdown timeout guarantees bounded waiting and honest failure/unwinding reporting, never forced preemption of externally blocked HTTP or bus callbacks, which continue unwinding until they return on their own. All shutdown finalization paths (`finalizeOnce`, `stopOnce`, `quiesceOnce`, `httpQuiesceOnce`) are idempotent under repeated or concurrent calls.
 
 ---
 
@@ -194,7 +195,7 @@ All asynchronous events destined for `Game` enter a single mutex-protected, doub
    * **`SessionDisconnected` overflow (fail-closed, coordinator-driven):** cannot be silently dropped or block Network handlers; returns `enqueueFullLifecycle`, logs an `Error`, and calls `failFatal(ErrLifecycleOverflow)`. `Game` enters faulted mode (`faulted = true`, calling `purgeNonDisconnectLocked` to clear dead queued connects/gameplay and reclaim full `maxLifecycle` capacity for disconnects, rejecting new gameplay & connects with `enqueueFaulted` -> `ActionRejected{RejectionServerBusy}`, halting simulation ticks) and closes `Game.Fatal()` so `App` initiates coordinated `Network -> Game -> Bus` shutdown while `Game.Run` drains disconnects (`drainDisconnectsOnly()`).
    * **Stopping & post-closure semantics (`enqueueStopping`, `enqueueClosed`):** Graceful `Game.Stop` calls `enterStopping(false)` (purging queued connects/gameplay, rejecting new gameplay/connects with `enqueueStopping`, and admitting late disconnects), whereas `Game.EmergencyStop` calls `enterStopping(true)` (monotonically rejecting all new admissions including disconnects while keeping existing queued items intact for discard accounting). Being accepted into `gameInbox` means an event entered the queue before `stopping`/`closed`, not that gameplay execution is guaranteed if `Game` subsequently faults or stops before the next tick runs (if `stopCh` closes mid-batch during `step()`, tick systems, `events.Flush()`, and snapshots are skipped). Post-closure admissions return `enqueueClosed`, increment `rejectedClosed`, never publish onto a closing/closed bus, and log at `Warn` (lifecycle) or `Debug` (gameplay).
 4. **Gameplay backpressure:** Overflowing gameplay requests never block WS reader goroutines and never publish while holding `inbox.mu`; `Game.enqueueGameplay` emits `gameevents.ActionRejected` (`RejectionRateLimited` -> `1301`, or `RejectionServerBusy` -> `5001`) and rate-limits `Warn` logs to at most once per `1s` (reporting `dropped_total` and `suppressed`).
-5. **Double-buffered tick batches:** `takeBatch()` atomically swaps `items` and `spare` while resetting all queued counters. Items arriving while `drainTickBatch()` executes stay buffered for the next tick rather than starving the tick loop. `releaseBatch()` calls `clear(batch)` so stale closures are GC-eligible.
+5. **Double-buffered tick batches & active-batch shutdown policy:** `takeBatch()` atomically swaps `items` and `spare` while resetting all queued counters. Items arriving while `drainTickBatch()` executes stay buffered for the next tick rather than starving the tick loop. `releaseBatch()` calls `clear(batch)` so stale closures are GC-eligible. Inside `drainTickBatch()`, an item already executing always runs to completion; between items, `EmergencyStop` halts immediately (counting remaining active disconnects in `discardedDisconnects`), while graceful `Stop` or `faulted` mode skips remaining active-batch gameplay/connect items and executes remaining active-batch disconnects in FIFO order.
 
 ### Tick Pipeline (`Game.step(dt)` at `GAME_TICK_RATE_HZ`, default `20 Hz`)
 
@@ -322,29 +323,28 @@ Requests can fail or be throttled at four distinct boundaries, each preserving `
   Case C: Graceful Shutdown (SIGINT / SIGTERM, Network Quiescent)
   ----------------------------------------------------------------
   App.Run -> network.Stop(netStopCtx):
-    1. beginHTTPShutdown() (sets httpClosed=true -> 503, starts httpWG waiter) &
-       wsHandler.beginShutdown(): sets h.closed=true, cancelStop() cancels all connCtxs,
-       hub.CloseAll() closes sockets, quiesceOnce starts wg.Wait() -> close(quiescedCh)
+    1. state = stopped (rejects future Start & closes any racing Start listener);
+       beginHTTPShutdown() (503, httpWG) & wsHandler.beginShutdown() (503, cancelStop, CloseAll, wg)
     2. httpServer.Shutdown(netStopCtx) (on err -> httpServer.Close())
     3. wsHandler.waitQuiescent(netStopCtx) (waits for ALL WS defers to publish
        SessionDisconnected) + waitHTTPQuiescent(netStopCtx) -> unsub gameAdapter -> close listener
   App.Run (verified netStatus.Quiescent == true && netStopErr == nil) -> game.Stop(gameStopCtx):
-    1. enterStopping(false) (purges non-disconnects; admits late disconnects), close stopCh -> Run exits -> finishShutdownOnce():
+    1. enterStopping(false) (purges non-disconnects; admits late disconnects), close stopCh ->
+       in-flight batch item completes, remaining active/pending non-disconnects skipped -> finishShutdownOnce():
     2. g.unsubscribe() -> pending := g.inbox.closeAndDrain()
-    3. executes ONLY inboxKindDisconnect items from pending (removes players; runs future disconnect
-       saves; skips queued gameplay moves/chats and unprocessed SessionConnected events)
+    3. executes remaining inboxKindDisconnect items (removes players; ignores queued gameplay/connects)
     4. g.events.Close() -> close(stoppedCh)
   App.Run -> bus.Close()
 
-  Case D: Emergency Shutdown (Network Shutdown Timed Out / Failed)
-  ----------------------------------------------------------------
-  App.Run -> network.Stop(netStopCtx) returns ErrShutdownIncomplete (+ ErrShutdownTimeout) or !ShutdownStatus().Quiescent:
+  Case D: Emergency Shutdown (Network Shutdown Timed Out / Canceled / Failed)
+  ---------------------------------------------------------------------------
+  App.Run -> network.Stop(netStopCtx) returns ErrShutdownIncomplete (+ ErrShutdownTimeout on deadline only) or !ShutdownStatus().Quiescent:
     1. App.Run does NOT treat Network as quiescent and logs Error (reason, unwinding, active counts)
     2. Calls game.EmergencyStop(gameStopCtx) (guaranteed >= ShutdownTimeout/2 budget):
-       - enterStopping(true) (rejects all new admissions including disconnects) -> g.unsubscribe() -> g.inbox.closeAndDrain()
-       - Discards ALL pending inbox items WITHOUT running disconnect drain (logs counts)
+       - enterStopping(true) -> halts drainTickBatch after in-flight item -> g.unsubscribe() -> g.inbox.closeAndDrain()
+       - Discards ALL remaining active and waiting inbox items WITHOUT running disconnect drain (logs counts)
        - g.events.Close() -> close(stoppedCh)
-    3. App.Run -> bus.Close() -> returns ErrIncompleteNetworkShutdown (+ ErrNetworkShutdownTimeout if timed out)
+    3. App.Run -> bus.Close() -> returns ErrIncompleteNetworkShutdown (+ ErrNetworkShutdownTimeout on deadline expiry)
 
   Case E: Fatal Game Condition (e.g. ErrLifecycleOverflow)
   -------------------------------------------------------
