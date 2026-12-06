@@ -1,0 +1,367 @@
+# Freelands — Server Architecture & Interaction Flows
+
+Engineering reference for how the Go game server ([`server/`](../server/)) is structured, how its modules and goroutines communicate, and how player actions travel from transport frames through the ECS simulation and back.
+
+* **Wire specification:** [docs/NETWORK_PROTOCOL.md](NETWORK_PROTOCOL.md)
+* **Setup & configuration:** [server/README.md](../server/README.md)
+
+---
+
+## 1. Module Topology & Dependency Boundaries
+
+Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own `Options` struct and knows nothing about `internal/config`. Cross-module communication uses either a narrow 1-way interface (`network.AuthService`) or pure domain contracts published across the app-scoped `events.Bus`.
+
+```text
+                      +------------------------+
+                      |  cmd/server/main.go    |  (composition root; sole consumer
+                      |  loads internal/config |   of config + logger.Options)
+                      +-----------+------------+
+                                  |
+              constructs & injects into app.New(opts, bus, netMod, gameMod)
+                                  |
+                                  v
+                      +------------------------+
+                      |      internal/app      |  Start: game -> network
+                      |         App.Run        |  Stop:  network -> game -> bus
+                      +------+------------+----+
+                             |            |
+           +-----------------+            +------------------+
+           v                                                 v
++---------------------+   events.Bus   +-----------------------------------+
+|  internal/network   | <============> |          internal/game            |
+|                     |                |                                   |
+| - http/ws handlers  |  net/events    | - Game tick loop & gameInbox      |
+| - hub & client      |  game/events   | - router & sessionRegistry        |
+| - gameAdapter       |                | - stage.Stage (per-stage ECS)     |
++---+-------------+---+                | - stage.EventBus (tick-deferred)  |
+    |             |                    | - systems (Movement,Door,Dialogue)|
+    | AuthService |                    +-----------------------------------+
+    | interface   v
+    |    +----------------+            Leaf Contracts (no module imports):
+    |    | internal/auth  |            - internal/events        (stdlib only)
+    |    +----------------+            - internal/network/events (uuid only)
+    |                                  - internal/game/events   (uuid only)
+    +--------------------------------> - internal/protocol      (wire JSON)
+```
+
+| Package | Owns | Communicates Via | Forbidden Imports |
+|---|---|---|---|
+| `cmd/server` | Wiring, signal handling, build `Version` | Constructs modules & calls `App.Run` | — |
+| `internal/config` | `.env` / env / CLI flags (`Config.Validate`) | Returned value passed to `main` | Anything outside stdlib + flag/env libs |
+| `internal/app` | Module startup, rollback, ordered teardown | Direct calls on `game`, `network`, `events.Bus` | `internal/protocol`, `internal/config`, `internal/auth` |
+| `internal/events` | App-scoped synchronous pub/sub `Bus` | `events.On[T]`, `bus.Publish`, `bus.Close` | Any project package (stdlib only) |
+| `internal/network` | HTTP REST, WS upgrade & auth gate, `hub`, `client`, `gameAdapter` | `network.AuthService` -> `auth`; `events.Bus` <-> `game` | `internal/game` (except `internal/game/events`), `internal/config` |
+| `internal/network/events` | `SessionID`, `SessionConnected`, `SessionDisconnected` | Value types on `events.Bus` | `internal/protocol`, `internal/network`, `internal/game`, `internal/auth` |
+| `internal/protocol` | Wire envelopes, `Action*`, CSNN errors, JSON payloads | Used solely by `internal/network` (+ integration tests) | Any `internal/*` package |
+| `internal/auth` | Account registration, Bearer sessions, `PasswordHasher` | Sync methods matching `network.AuthService` | `net/http`, `websocket`, `internal/network`, `internal/game`, `internal/events` |
+| `internal/game` | Simulation loop, `gameInbox`, `sessionRegistry`, `router`, snapshots | `events.Bus` (`network/events`, `game/events`); `stage.EventBus` | `internal/protocol`, `internal/network`, `internal/auth`, `internal/config` |
+| `internal/game/events` | Inbound `*Requested`, outbound facts, `EntityView`, `RejectionCode` | Value types on `events.Bus` | `internal/protocol`, `internal/network`, `internal/game` |
+| `internal/game/stage` | Stage catalog loader, ECS `Store`/`Query`, `Transform`, `stage.EventBus` | Mutated synchronously by `game` / `systems`; emits `stage.*Event` | `internal/events`, `internal/network`, `internal/protocol`, `internal/game/events` |
+| `internal/game/systems` | Gameplay logic (`Movement`, `Door`, `Dialogue`) | Called by `game.router` and `Game.tickSystems`; emits onto `s.Events` | `internal/events`, `internal/network`, `internal/protocol`, `internal/game/events` |
+| `internal/logger` | Structured `log/slog` wrapper with typed fields | Passed explicitly via `Options.Logger` | Any `internal/*` package |
+
+---
+
+## 2. Composition Root, Startup & Ordered Shutdown
+
+### Construction (`server/cmd/server/main.go`)
+
+1. `config.Load()` parses `.env` / `server/.env`, environment variables, and CLI flags, then validates invariants.
+2. `logger.New(...)` builds the root logger; each module receives `log.WithModule("<name>")`.
+3. `events.NewBus()` creates the shared app-scoped bus.
+4. `auth.NewInMemory(...)` initializes `AccountStore`, `TokenStore`, and `SaltedSHA256Hasher`.
+5. `network.New(opts, bus, authSvc)` configures REST routes, builds `hub`, `wsHandler`, and `gameAdapter`, and **subscribes `gameAdapter`'s outbound handlers to `bus` immediately**. It does not open a socket yet.
+6. `game.New(opts, bus)` builds `sessionRegistry`, `stage.EventBus`, `systems`, `router`, and `gameInbox`, and wires internal `stage.On(gameEvents, g.handleStageTransition)`. **`Game` does not subscribe to `events.Bus` in `New()`.**
+7. `app.New(opts, bus, netMod, gameMod)` validates non-nil dependencies and `ShutdownTimeout > 0`.
+
+### Startup & Teardown Timeline (`internal/app/app.go`)
+
+```text
+  App.Run(ctx)
+   |
+   +--> 1. game.Start(ctx)
+   |       - LoadCatalog(dataDir) + ResolveStage(defaultStage)
+   |       - Attach s.Events = g.events, Seal() stage.EventBus
+   |       - subscribeLocked() attaches 8 inbound handlers to events.Bus
+   |       [on failure: bus.Close(), return error]
+   |
+   +--> 2. go game.Run(gameCtx)          (20 Hz ticker loop)
+   |
+   +--> 3. network.Start(ctx)            (net.Listen TCP + record uptime)
+   |       [on failure: game.Stop(rollbackCtx) -> cancelGame -> <-gameDone -> bus.Close()]
+   |
+   +--> 4. go network.Run(netCtx)        (httpServer.Serve)
+   |
+   |    ... running until <-ctx.Done() or <-fatalErr ...
+   |
+   +--> 5. network.Stop(shutdownCtx)
+   |       - wsHandler.closeAndWait: cancelStop -> hub.CloseAll() -> wg.Wait()
+   |         (waits until every hijacked WS handler's defer publishes SessionDisconnected!)
+   |       - httpServer.Shutdown(ctx) -> unsub gameAdapter -> close listener
+   |
+   +--> 6. game.Stop(shutdownCtx)
+   |       - close stopCh -> Run exits -> finalizeShutdown():
+   |         a) g.unsubscribe()           (detaches from events.Bus)
+   |         b) g.inbox.closeAndDrain()   (atomic lock handoff)
+   |         c) execute inboxKindDisconnect items ONLY
+   |         d) g.events.Close()
+   |       - close(stoppedCh)
+   |
+   +--> 7. bus.Close()
+```
+
+Note why `App.Run` stops `network` **before** `game`: `http.Server.Shutdown` ignores hijacked WebSocket connections, so [`wsHandler.closeAndWait`](../server/internal/network/ws_handler.go#L113-L133) tracks active WebSocket handlers with a `sync.WaitGroup` and blocks until their deferred `bus.Publish(netevents.SessionDisconnected{...})` calls have returned. Only then does `App.Run` stop `game` and finally close `bus`.
+
+---
+
+## 3. Two-Scope Event Model & Protocol Adapter Boundary
+
+Freelands intentionally isolates two separate event scopes plus one translation adapter:
+
+### A. App-Scoped Bus (`internal/events/bus.go`)
+
+* Pure stdlib synchronous pub/sub keyed by concrete Go event type (`reflect.TypeFor[T]()`).
+* `events.On[T](bus, fn)` appends a typed wrapper under `b.mu.Lock()` and returns an idempotent `sync.Once` unsubscribe closure.
+* `bus.Publish(evt)` snapshots matching handlers into a fresh slice under `b.mu.RLock()`, releases `RLock()`, and invokes handlers **outside any lock**.
+  * *Consequence 1:* Nested `Publish` and unsubscribes inside handlers never deadlock.
+  * *Consequence 2:* An in-flight `Publish` that already snapshotted a handler can still invoke that handler concurrently while `game.unsubscribe()` is running — which is why `Game` serializes `enqueue` and `closeAndDrain` inside `gameInbox.mu`.
+
+### B. Domain-Owned Contracts & `network/game_adapter.go`
+
+* [`server/internal/network/events/events.go`](../server/internal/network/events/events.go): owns `SessionID = uuid.UUID`, `SessionConnected`, and `SessionDisconnected`. `game` understands sessions only as opaque `SessionID`s plus `AccountID` and `Username`.
+* [`server/internal/game/events/events.go`](../server/internal/game/events/events.go): owns all gameplay requests (`StageLoadedRequested`, `MoveRequested`, `ChatRequested`, `DoorOpenRequested`, `DoorCloseRequested`, `NPCTalkRequested`) and gameplay facts (`StageLoadAssigned`, `StageSnapshotUpdated`, `PlayerJoinedStage`, `PlayerLeftStage`, `ChatMessageBroadcast`, `MoveResolved`, `InteractionResolved`, `ActionRejected`). Requests carry an opaque `CorrelationID string` (never tied to WebSocket JSON). Broadcast facts carry explicit `Recipients []uuid.UUID` computed inside `game`.
+* [`server/internal/network/game_adapter.go`](../server/internal/network/game_adapter.go): the **only** file allowed to translate between `internal/protocol` wire JSON and `internal/game/events`.
+  * **Inbound (`handleInbound`):** checks `msg.Type == MsgRequest`, rejects duplicate `session.handshake` with `ErrAlreadyHandshaked` (`2002`) and unknown actions with `ErrUnknownAction` (`1201`), decodes JSON payloads (`protocol.DecodePayload`), parses UUIDs, and publishes pure `gameevents.*Requested`.
+  * **Outbound (`subscribe`):** translates each `gameevents.*` fact into a `protocol.Message` **once** before iterating over `Recipients`, routing `StageSnapshotUpdated{Reliable: false}` to `hub.SendSnapshot` and all other messages to `hub.Send`.
+
+### C. Game-Scoped Deferred Bus (`internal/game/stage/event_bus.go`)
+
+* Owned exclusively by `Game` (`g.events`) and shared across every `Stage` via `s.Events = g.events`.
+* Subscribers are registered at construction time (`stage.On(gameEvents, g.handleStageTransition)`) and `g.events.Seal()` locks registration before ticks begin.
+* Systems emit domain events (`MovementStartedEvent`, `DoorOpenedEvent`, `DoorClosedEvent`, `DoorLockedEvent`, `NPCSpokeEvent`, `StageTransitionEvent`) via `s.Events.Emit(evt)`. Events sit in an internal queue until the end of the current simulation tick (`g.events.Flush()`), where they are processed in waves (up to `maxFlushWaves = 64` to panic fast on accidental cycles).
+
+---
+
+## 4. Concurrency Model, Thread Ownership & Simulation Loop
+
+### Goroutine & Lock Ownership Map
+
+```text
+  Goroutine Class                 Owns / Executes                     Locks Acquired (Order)
+  --------------------------------------------------------------------------------------------
+  HTTP/REST Handlers (net/http)   authHandler -> auth.Service         auth stores -> hub.mu (logout)
+                                                                      [never holds hub.mu across I/O]
+
+  WS Conn Goroutine (1/conn)      wsHandler.ServeHTTP                 wsHandler.mu (trackConn)
+                                    -> authenticate (5s timer)        hub.mu (Add / Remove)
+                                    -> client.readPump                events.Bus.mu (RLock -> release)
+                                    -> adapter.handleInbound          gameInbox.mu (enqueue)
+
+  WS Write Goroutine (1/conn)     client.writePump                    ctx / channel select only
+                                    -> priority: reliable > snapshots client.conn.Write (writeTimeout)
+
+  Game Simulation Goroutine (1)   Game.Run -> step(dt)                Game.mu (lifecycle transitions)
+                                    - EXCLUSIVE unsynchronized        gameInbox.mu (takeBatch / releaseBatch)
+                                      owner of:                       stage.EventBus.mu (Flush wave pop)
+                                      g.stages, g.sessions,           events.Bus.mu (RLock -> release)
+                                      g.router, g.tick, ECS Stores
+```
+
+### Bounded Atomic `gameInbox` (`server/internal/game/inbox.go`)
+
+All asynchronous events destined for `Game` enter a single mutex-protected, double-buffered FIFO slice (`items` / `spare`):
+
+1. **Single ordered slice:** Connect, gameplay, and disconnect events preserve strict causal arrival order within a tick (for example, `SessionConnected` -> `StageLoadedRequested` -> `MoveRequested` -> `SessionDisconnected`).
+2. **Lifecycle reliability:** `inboxKindConnect` (`SessionConnected`) and `inboxKindDisconnect` (`SessionDisconnected`) bypass gameplay caps and always append while open.
+3. **Two-tier gameplay backpressure:** Gameplay requests (`inboxKindGameplay`) enforce:
+   * Per-session pending cap: `Options.MaxSessionInboxSize` (default `16`/tick, clamped to `<= InboxBufferSize`) — isolates noisy neighbors so one flooding socket cannot exhaust the shared buffer for other players.
+   * Global pending cap: `Options.InboxBufferSize` (default `256`/tick).
+   * Overflow never blocks WS reader goroutines and never holds `inbox.mu` across `bus.Publish` or logging I/O; `Game.enqueueGameplay` emits `gameevents.ActionRejected` back to the client and rate-limits `Warn` logs to at most once per `1s` (reporting `dropped_total` and `suppressed`).
+4. **Double-buffered tick batches:** `takeBatch()` atomically swaps `items` and `spare` while resetting per-tick counters (`gameplayCount = 0`, `clear(bySession)`). Items arriving while `drainTickBatch()` executes stay buffered for the next tick rather than starving the tick loop. `releaseBatch()` calls `clear(batch)` so stale closures are GC-eligible.
+
+### Tick Pipeline (`Game.step(dt)` at `GAME_TICK_RATE_HZ`, default `20 Hz`)
+
+1. **`g.drainTickBatch()`:** runs each queued item in FIFO order:
+   * `SessionConnected` -> `Game.handleConnect`: allocates `*playerSession` (`sessionStateStageLoading`), evicts any older session for the same player via `sessions.add`, publishes `StageLoadAssigned` for `defaultStage`.
+   * Gameplay requests (`stage.loaded`, `player.move`, `chat.message`, `door.open`, `door.close`, `npc.talk`) -> `router.handle*`: verifies session + `sessionStateStageLoaded` (for in-stage actions), executes systems (`Movement`, `Door`, `Dialogue`), and publishes immediate domain responses/broadcasts (`MoveResolved`, `InteractionResolved`, `ChatMessageBroadcast`, `PlayerJoinedStage`, reliable initial `StageSnapshotUpdated`, or `ActionRejected`).
+   * `SessionDisconnected` -> `Game.handleDisconnect`: removes session via `sessions.removeBySession`, removes player entity from active `Stage`, and publishes `PlayerLeftStage` to remaining stage players.
+2. **Active stage tick (`g.tickSystems`):** increments `g.tick`, skips stages where `!s.IsActive()` (`len(s.Players) == 0`), and ticks `systems.Movement.Tick(s, dt)` across entities matching `movingQuery` (`MovementComponent` + `Transform`).
+3. **`g.events.Flush()`:** dispatches deferred `stage.EventBus` events emitted during steps 1–2 (for instance `StageTransitionEvent`).
+4. **`g.broadcastSnapshots()`:** for each active stage with loaded sessions, queries all entities having `IdentityComponent` + `Transform` (`buildStageEntities`), projects only client-safe views (`InteractableView`, `DoorView` — keeping `LockComponent`, `PortalComponent`, and `DialogueComponent` server-only), and publishes `StageSnapshotUpdated{Reliable: false}` once per stage.
+
+---
+
+## 5. End-to-End Player Interaction Flows
+
+### Flow 1: Auth + WebSocket Connect + Stage Load
+
+```text
+Client                    authHandler / auth.Service      wsHandler / hub / client         events.Bus              Game (inbox -> step -> router)
+  | -- POST /api/auth/login -> |                                |                              |                              |
+  | <- 200 { token, ... } ---- |                                |                              |                              |
+  |                             (WS upgrade + 5s auth timer)    |                              |                              |
+  | === req: session.handshake ==============================>  |                              |                              |
+  |                            ValidateToken(token) <-----------|                              |                              |
+  |                                                             |-- hub.Add(c)                 |                              |
+  |                                                             |-- start client.run()         |                              |
+  | <== resp: session.handshake ==============================  |                              |                              |
+  |                                                             |-- Publish(SessionConnected)->|                              |
+  |                                                             |                              |-- enqueueLifecycle(connect)->|
+  |                                                             |                              |                    [next tick: handleConnect]
+  |                                                             |                              |                    set state = StageLoading
+  |                                                             |   gameAdapter.subscribe <----|-- Publish(StageLoadAssigned)-|
+  | <== evt: stage.load (reliable) ===========================  |                              |
+  |   [client loads 3D stage]                                   |                              |
+  | === req: stage.loaded ===================================>  |-- gameAdapter.handleInbound  |                              |
+  |                                                             |-- Publish(StageLoadedReq)--->|-- enqueueGameplay ---------->|
+  |                                                             |                              |                    [next tick: handleStageLoaded]
+  |                                                             |                              |                    s.AddPlayer -> state = StageLoaded
+  | <== evt: snapshot (Reliable: true) =======================  |<- gameAdapter.subscribe <----|-- Publish(StageSnapshotUpdated{Reliable:true})
+  | <== evt: player.joined (to other loaded players in stage) = |<- gameAdapter.subscribe <----|-- Publish(PlayerJoinedStage) |
+  |                                                             |                              |
+  | <== evt: snapshot (20 Hz, Latest-wins) ===================  |<- gameAdapter.subscribe <----|-- [step() step 4: broadcastSnapshots]
+```
+
+Key invariants in this flow:
+* A client cannot publish any gameplay action before `session.handshake` succeeds (`wsHandler.authenticate` replies with `ErrHandshakeRequired = 2001` or `ErrUnauthorized = 2003` / `ErrAuthTimeout = 2004`).
+* After `SessionConnected`, the player is held in `sessionStateStageLoading` until the client sends `stage.loaded` matching `pendingStageID`; any premature gameplay action is rejected with `RejectionInvalidStageState` (`3001`), and other players do not receive `player.joined` until spawn completes.
+
+---
+
+### Flow 2: Cross-Stage Portal Transition via `stage.EventBus`
+
+Portal doors demonstrate why `Game` separates immediate tick-input handling from tick-end deferred `stage.EventBus` flushes: mutating `s.Players` and stage membership happens **outside** active `systems.Door` iteration.
+
+```text
+Client             gameAdapter              Game.step() / router            systems.Door             stage.EventBus         Game.handleStageTransition
+  | == door.open ===> |                            |                              |                        |                          |
+  |                   |-- DoorOpenRequested ------>| (queued in gameInbox)        |                        |                          |
+  |                                                |                              |                        |                          |
+  |                        [Step 1: drainTickBatch]|                              |                        |                          |
+  |                                                |-- handleDoorOpen ----------->|                        |                          |
+  |                                                |                              |-- ResolveInteractable  |                          |
+  |                                                |                              |-- has PortalComponent! |                          |
+  |                                                |                              |-- Emit(StageTransition)|                          |
+  |                                                |<-- return nil ---------------|                        |                          |
+  | <== resp: door.open {success:true} <-----------|-- Publish(InteractionResolved)                        |                          |
+  |                                                |                                                       |                          |
+  |                        [Step 2: tickSystems]   |  Movement.Tick advances entities on old stage         |                          |
+  |                                                |                                                       |                          |
+  |                        [Step 3: events.Flush]  |------------------------------------------------------>|                          |
+  |                                                |                                                       |-- StageTransitionEvent ->|
+  |                                                |                                                       |     FromStage.RemovePlayer
+  | <== evt: player.left (to remaining players on FromStage) <---- gameAdapter <-- bus.Publish(PlayerLeftStage) ----------------------|
+  |                                                |                                                       |     state = StageLoading
+  |                                                |                                                       |     set pendingStage/Spawn
+  | <== evt: stage.load (new StageID, new StageName) <------------ gameAdapter <-- bus.Publish(StageLoadAssigned) --------------------|
+```
+
+The destination stage does **not** spawn the player entity until the client finishes loading the new scene and sends `stage.loaded` for the new `StageID` (resuming Flow 1 from `stage.loaded`). Note that `step 4` (`broadcastSnapshots`) on the transition tick no longer includes the transitioning player on `FromStage` because `RemovePlayer` already ran in step 3.
+
+---
+
+### Flow 3: Error, Backpressure & Overload Paths
+
+Requests can fail or be throttled at four distinct boundaries, each preserving `request_id` correlation where applicable and keeping simulation locks unblocked:
+
+1. **Network / Wire Decode Gate (`wsHandler.authenticate`, `client.readPump`, `gameAdapter.handleInbound`):**
+   * Unauthenticated bad envelope / non-handshake request -> `writeDirectMsg` returns `ErrInvalidMessage` (`1001`) / `ErrHandshakeRequired` (`2001`).
+   * Post-handshake invalid JSON, invalid `msg.Type`, duplicate `session.handshake` (`ErrAlreadyHandshaked = 2002`), unknown `action` (`ErrUnknownAction = 1201`), malformed payload (`ErrInvalidPayload = 1002`), or bad UUID -> `gameAdapter.handleInbound` / `client.readPump` replies directly on `hub.Send(sessionID, ...)` without touching `events.Bus` or `game`.
+2. **Simulation Inbox Backpressure (`Game.enqueueGameplay` + `gameInbox.enqueue`):**
+   * Runs synchronously on the publisher's goroutine when `events.Bus` invokes `Game`'s handler:
+   * If session pending gameplay requests >= `Options.MaxSessionInboxSize` (default `16`): `enqueueFullSession` -> `Game` logs rate-limited `Warn` (`1s`) and publishes `ActionRejected{RejectionRateLimited}` -> `gameAdapter` sends `ErrRateLimited` (`1301`) with matching `request_id`.
+   * If total pending gameplay requests >= `Options.InboxBufferSize` (default `256`): `enqueueFullGlobal` -> `Game` logs rate-limited `Warn` (`1s`) and publishes `ActionRejected{RejectionServerBusy}` -> `gameAdapter` sends `ErrServerBusy` (`5001`) with matching `request_id`.
+   * `SessionConnected` and `SessionDisconnected` skip gameplay caps and are never dropped while `gameInbox` is open.
+3. **Domain Guards & Gameplay Failures (`router` & `systems`):**
+   * `router.requireActiveStage`: session still in `sessionStateStageLoading` -> `RejectionInvalidStageState` (`3001`); missing stage -> `RejectionStageNotFound` (`3002`).
+   * `router.rejectDomainErr`: maps typed stage errors (`ErrCannotMove` -> `4101`, `ErrEntityNotFound` -> `3101`, `ErrNotInteractable` -> `4201`, `ErrOutOfRange` -> `4202`, unexpected -> `ErrInternal` `5000`).
+   * Expected gameplay outcomes like locked doors (`*stage.DoorLockedError` in `router.handleDoorOpen`) return a normal action `response` with `Success: false` and `Message` (`stage.DoorLockedEvent` is also emitted on `stage.EventBus`), rather than an `error` envelope.
+4. **Outbound Slow-Client Protection (`client.go`):**
+   * `client.snapshots` is a 1-slot channel (`sendSnapshot`): if full, the older unconsumed snapshot is evicted and replaced by the latest tick's snapshot.
+   * `client.reliable` is a bounded channel (`SERVER_WS_SEND_BUFFER_SIZE`, default `64`): if a slow client cannot drain reliable frames (`response`, `stage.load`, `player.joined`, `player.left`, `chat.message`, `error`), `client.send` logs a warning and triggers `c.close()`, tearing down the slow socket rather than growing memory without bound.
+
+---
+
+### Flow 4: Disconnect, Kick-Old Account Eviction & Graceful Shutdown
+
+```text
+  Case A: Second WS login kicks older socket (same AccountID)
+  ------------------------------------------------------------
+  conn2 authenticates ---> hub.Add(c2): swaps byAccount[acc]=c2, deletes c1,
+                           calls c1.closeWith(1008, "logged in from another location")
+                      ---> wsHandler publishes SessionConnected{c2}
+                             [on tick: sessions.add(c2) sees prev c1 for playerID,
+                              calls removePlayerFromStage(c1) immediately!]
+  c1 readPump exits   ---> wsHandler defer: hub.Remove(c1) (no-op for byAccount)
+                      ---> wsHandler publishes SessionDisconnected{c1}
+                             [on tick: sessions.removeBySession(c1) returns nil
+                              OR only cleans up if byPlayer[pid] == c1 -> c2 untouched!]
+
+  Case B: HTTP Logout
+  -------------------
+  POST /api/auth/logout -> auth.Service.Logout(token) -> hub.DisconnectAccount(accID)
+                        -> c.closeWith(1000, "logged out") -> WS closes -> SessionDisconnected
+
+  Case C: Process Shutdown (SIGINT / SIGTERM)
+  -------------------------------------------
+  App.Run -> network.Stop:
+    1. wsHandler.closeAndWait: sets h.closed=true, cancelStop() cancels all connCtxs,
+       hub.CloseAll() closes sockets, h.wg.Wait() blocks until ALL WS defers publish
+       SessionDisconnected{...} -> enqueued into gameInbox (still open!)
+    2. httpServer.Shutdown -> unsubscribe gameAdapter -> close listener
+  App.Run -> game.Stop:
+    1. close stopCh -> Run exits -> finalizeShutdown():
+    2. g.unsubscribe() (no new Publish snapshots can attach)
+    3. pending := g.inbox.closeAndDrain() (atomic mutex barrier against any in-flight Publish)
+    4. executes ONLY inboxKindDisconnect items from pending (removes players; runs future disconnect saves;
+       skips queued gameplay moves/chats and unprocessed SessionConnected events)
+    5. g.events.Close() -> close(stoppedCh)
+  App.Run -> bus.Close()
+```
+
+---
+
+## 6. Dependency Boundaries & Concurrency Invariants
+
+Keep these invariants intact on every change:
+
+1. **Strict import direction:**
+   * Only `cmd/server/main.go` imports `internal/config`. Modules accept self-contained `Options` structs.
+   * Only `internal/network` (plus integration tests) imports `internal/protocol`.
+   * `internal/events`, `internal/network/events`, and `internal/game/events` never import `internal/network`, `internal/game`, `internal/auth`, or `internal/protocol`. `internal/events` uses stdlib only.
+   * `internal/game` (including `stage` and `systems`) never imports `internal/network` (only `network/events`), `internal/auth`, or `internal/protocol`.
+   * `internal/auth` never imports HTTP, WebSocket, `network`, or `game` packages.
+2. **Single-writer simulation rule:** Never read or mutate `g.stages`, `Stage.ECS`, `Stage.Players`, `g.sessions`, or `g.tick` from any goroutine other than `Game.Run` (or `finalizeShutdown` after `Game.Run` exits). Every external interaction goes through `gameInbox`.
+3. **Lock-ordering / no-I/O-under-lock rules:**
+   * Never call `events.Bus.Publish` while holding `gameInbox.mu`, `hub.mu`, or `events.Bus.mu`.
+   * Never perform WebSocket/network writes (`ws.Conn.Write`, `ws.Conn.Close`) while holding `hub.mu` or `client.mu`.
+   * Never check `stopCh` inside `gameInbox.enqueue` — `gameInbox.mu` (`enqueue` vs `closeAndDrain`) is the sole atomic shutdown barrier after `g.unsubscribe()`.
+4. **Sealed intra-game subscriptions:** Register all `stage.On(...)` handlers before `Game.Start()` seals `g.events`.
+5. **Protocol client/server parity:** Any change to `internal/protocol` must be reflected in [`client/src/lib/protocol/index.ts`](../client/src/lib/protocol/index.ts), [`docs/NETWORK_PROTOCOL.md`](NETWORK_PROTOCOL.md), and protocol fixture/unit tests.
+
+---
+
+## 7. Contributor Recipe: Adding a New Player Action
+
+Example: adding an action like `emote.perform` (request -> validation -> gameplay system -> stage broadcast / response).
+
+1. **Wire Contract (`internal/protocol/`, `client/src/lib/protocol/index.ts`, `docs/NETWORK_PROTOCOL.md`):**
+   * Add `Action*` constant in `server/internal/protocol/actions.go`, request/response/event payload structs in `server/internal/protocol/payloads.go`, and any new CSNN error code in `server/internal/protocol/errors.go`.
+   * Mirror constants/types in `client/src/lib/protocol/index.ts` and document them in `docs/NETWORK_PROTOCOL.md`.
+2. **Domain Events (`server/internal/game/events/events.go`):**
+   * Add `<Action>Requested` struct (`SessionID uuid.UUID`, `CorrelationID string`, plus domain inputs) and outbound fact struct(s) (`*Resolved` with `CorrelationID`, or `*Broadcast` with `Recipients []uuid.UUID`).
+   * If adding a new `RejectionCode`, add it to `RejectionCode` in `internal/game/events` and map it inside `mapRejectionCode` in `server/internal/network/game_adapter.go`.
+3. **Stage Data / Components / Stage Events (`server/internal/game/stage/` — if needed):**
+   * Define new `Component` types (with value receivers on `ComponentName() string`) in `components.go` and register JSON loaders in `loader.go`.
+   * Define intra-game domain events in `stage/events.go` and action constants in `stage/stage.go`.
+4. **Gameplay System (`server/internal/game/systems/`):**
+   * Implement pure gameplay logic operating on `*stage.Stage` (validating via `s.ResolveInteractable(...)`, querying/updating ECS pools, and emitting internal events onto `s.Events`).
+5. **Inbox Subscription, Router & Snapshot (`server/internal/game/`):**
+   * Register `events.On(g.bus, func(evt gameevents.<Action>Requested) { g.enqueueGameplay(...) })` in `Game.subscribeLocked()` in `server/internal/game/game.go`.
+   * Add a `handle<Action>` method in `server/internal/game/router.go` guarded by `r.requireActiveStage(...)`, dispatching to your system, mapping domain errors via `r.rejectDomainErr(...)`, and publishing the pure outbound domain fact onto `r.bus`.
+   * If tick-driven, add the system to `g.tickSystems` in `game.New()`. If component state must be replicated to clients, extend `gameevents.EntityView`, `snapshot.go`, and `encodeEntityView` in `network/game_adapter.go`.
+6. **Protocol Translation (`server/internal/network/game_adapter.go`):**
+   * In `gameAdapter.handleInbound`, add a `case` decoding the wire payload, validating UUID/shape, and publishing `gameevents.<Action>Requested`.
+   * In `gameAdapter.subscribe`, translate the outbound domain fact into `protocol.Message` and send via `hub.Send` / `hub.SendSnapshot`.
+7. **Tests:**
+   * Add domain & backpressure tests in `server/internal/game/` (zero JSON, testing via `events.Bus` + `g.step()`), wire mapping tests in `server/internal/network/network_test.go`, end-to-end flow tests in `server/internal/app/app_test.go`, and run `cd server && go test -race -count=1 ./...`.

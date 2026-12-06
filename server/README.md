@@ -14,7 +14,8 @@ server/
 │   ├── events/                    # Pure app-scoped synchronous pub/sub bus (stdlib only)
 │   ├── game/
 │   │   ├── events/                # Pure gameplay domain requests and facts (zero protocol)
-│   │   ├── game.go                # Game lifecycle, app-bus subscriptions, bounded inbox, tick loop
+│   │   ├── game.go                # Game lifecycle, app-bus subscriptions, tick loop
+│   │   ├── inbox.go               # Mutex-protected double-buffered FIFO gameInbox with backpressure
 │   │   ├── router.go              # Domain action guards, system dispatch, domain fact publishing
 │   │   ├── sessions.go            # Active player session registry with kick-old eviction safety
 │   │   ├── snapshot.go            # Domain EntityView snapshot builders
@@ -38,16 +39,18 @@ server/
 
 ## Architecture
 
+For a deep-dive engineering reference covering module boundaries, goroutine/lock ownership, `gameInbox` backpressure, and step-by-step player interaction flows, see [docs/SERVER_ARCHITECTURE.md](../docs/SERVER_ARCHITECTURE.md).
+
 - **Self-contained modules & domain-owned events:** Each internal module (`logger`, `auth`, `network`, `game`, `app`) defines its own `Options` struct, and only `cmd/server/main.go` imports `internal/config`. Synchronous 1-way RPCs (`network` → `auth`) use narrow consumer interfaces. Runtime cross-module events travel over `internal/events.Bus` (pure stdlib) using domain-owned leaf contracts in `internal/network/events` and `internal/game/events`; `internal/network/game_adapter.go` is the sole module component translating `internal/protocol` wire JSON.
 - **Game-scoped deferred bus (`internal/game/stage.EventBus`):** Intra-simulation gameplay domain facts (`StageTransitionEvent`, `DoorOpenedEvent`, `NPCSpokeEvent`, etc.) remain scoped inside `game` and flush deterministically at the end of each simulation tick.
 - **WebSocket auth gate (`internal/network`):** Unauthenticated sockets must send a valid `session.handshake` with a login Bearer `token` within `SERVER_WS_AUTH_TIMEOUT` (default `5s`) before joining `hub` or publishing `netevents.SessionConnected`. Duplicate logins for the same account evict the previous connection.
-- **Stage-per-world simulation (`internal/game`):** Each `stage.Stage` owns an isolated ECS `Store`, entities, spawn points, and players. `Game` runs a single-goroutine tick loop over its bounded `inbox` and active stages without cross-stage locks.
+- **Stage-per-world simulation (`internal/game`):** Each `stage.Stage` owns an isolated ECS `Store`, entities, spawn points, and players. `Game` runs a single-goroutine tick loop over its bounded `gameInbox` and active stages without cross-stage locks.
 
 ### Simulation Tick (`Game.step`)
 
 Each tick (`GAME_TICK_RATE_HZ`, default `20 Hz`):
 
-1. **`drainInbox()`** — processes queued `netevents.SessionConnected`, `netevents.SessionDisconnected`, and `game/events` request closures, dispatching gameplay actions and publishing pure domain facts (`MoveResolved`, `InteractionResolved`, `ChatMessageBroadcast`, etc.).
+1. **`drainTickBatch()`** — swaps the double-buffered FIFO `gameInbox` and processes queued `netevents.SessionConnected`, `netevents.SessionDisconnected`, and `game/events` request handlers, dispatching gameplay actions and publishing pure domain facts (`MoveResolved`, `InteractionResolved`, `ChatMessageBroadcast`, etc.).
 2. **Tick systems** — advances active stages through ordered `tickSystem`s (e.g. `systems.Movement`).
 3. **`events.Flush()`** — delivers deferred domain events buffered on `stage.EventBus` (e.g. `StageTransitionEvent`).
 4. **`broadcastSnapshots()`** — encodes active stage snapshots onto each loaded player's 1-slot latest-wins `Snapshots` channel.
@@ -116,7 +119,9 @@ World content lives in `../data/`:
 
 ## Adding a Gameplay Feature
 
-1. Define any new ECS component and domain event in `internal/game/stage/components.go` and `internal/game/stage/events.go`, and register data-loaded components in `internal/game/stage/loader.go`.
-2. Add wire action constants and payloads in `internal/protocol/`.
+See the detailed step-by-step recipe in [docs/SERVER_ARCHITECTURE.md](../docs/SERVER_ARCHITECTURE.md#7-contributor-recipe-adding-a-new-player-action). In short:
+
+1. Add wire actions/payloads in `internal/protocol/` (and mirror in `client/src/lib/protocol/` + `docs/NETWORK_PROTOCOL.md`) plus domain request/fact structs in `internal/game/events/`.
+2. Define any new ECS components/stage events in `internal/game/stage/` and register data-loaded components in `internal/game/stage/loader.go`.
 3. Implement gameplay behavior in `internal/game/systems/` (operating on `*stage.Stage`, emitting domain events onto `s.Events`).
-4. Wire the system in `internal/game/game.go` (and `tickSystems` if tickable), route client requests in `internal/game/router.go`, and expose any client-visible component fields in `internal/game/snapshot.go`.
+4. Subscribe in `Game.subscribeLocked()`, dispatch in `internal/game/router.go`, expose client-visible state in `internal/game/snapshot.go`, and translate wire JSON in `internal/network/game_adapter.go`.
