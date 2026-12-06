@@ -60,22 +60,21 @@ sequenceDiagram
     participant Bus as events.Bus
 
     Trigger->>App: Wake select loop
-    Note over Game: If game.Fatal() closed:<br/>inbox enters faulted mode, gameplay/connects reject,<br/>Game.Run halts ticks and runs drainDisconnectsOnly()
+    Note over Game: If game.Fatal() closed:<br/>inbox purges non-disconnects & enters faulted mode,<br/>Game.Run halts ticks and runs drainDisconnectsOnly()
 
     App->>Net: Stop(netStopCtx)
-    Net->>Net: ws.beginShutdown() (reject new WS 503, cancelStop, CloseAll)
-    Net->>Net: httpServer.Shutdown(netStopCtx)
-    Net->>Net: ws.waitQuiescent() -> all WS defers publish SessionDisconnected
+    Net->>Net: beginHTTPShutdown() & ws.beginShutdown() (503, cancelStop, CloseAll)
+    Net->>Net: httpServer.Shutdown + waitQuiescent (WS & HTTP WGs)
     Net->>Bus: unsub gameAdapter
-    Net-->>App: nil (IsQuiescent=true) OR ErrShutdownIncomplete
+    Net-->>App: nil (Quiescent=true) OR ErrShutdownIncomplete (+ ErrShutdownTimeout)
 
-    alt netQuiescent == true
-        App->>Game: Stop(gameStopCtx)
+    alt netStatus.Quiescent == true (and Stop == nil)
+        App->>Game: Stop(gameStopCtx) (enterStopping(false): purge non-disconnects, admit disconnects)
         Game->>Bus: unsubscribe()
         Game->>Game: inbox.closeAndDrain() -> execute Disconnects ONLY
         Game->>Game: events.Close(), close(stoppedCh)
-    else Network timed out or failed
-        App->>Game: EmergencyStop(gameStopCtx)
+    else Network timed out, failed, or still unwinding
+        App->>Game: EmergencyStop(gameStopCtx) (enterStopping(true): reject all new admissions)
         Game->>Bus: unsubscribe()
         Game->>Game: inbox.closeAndDrain() -> DISCARD all pending items
         Game->>Game: events.Close(), close(stoppedCh)

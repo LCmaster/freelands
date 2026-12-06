@@ -1,6 +1,6 @@
 # ADR 001: Single-Writer Game Loop and Bounded `gameInbox`
 
-**Status:** Implemented (`9ce6571`, `38809a9`, `f0fc9e5`)
+**Status:** Implemented (`9ce6571`, `38809a9`, `f0fc9e5`, `48cf80a`)
 
 ## Context & Current Behavior
 
@@ -10,7 +10,12 @@ In the current implementation:
 * `Game.Run` runs a single goroutine ticking at `TickRateHz` (`20 Hz` by default), iterating over active stages and owning all writes to `stages`, `Stage.ECS`, `Stage.Players`, `sessions`, and `tick`.
 * Incoming cross-module events enter through [`gameInbox`](../../server/internal/game/inbox.go), a mutex-protected, double-buffered FIFO slice (`items` / `spare`).
 * Gameplay requests are bounded at **queued-for-next-tick** level (`MaxSessionInboxSize` = `16`, `InboxBufferSize` = `256`); overflow returns correlated `ActionRejected` events (`RejectionRateLimited` or `RejectionServerBusy`).
-* Session lifecycle events (`SessionConnected`, `SessionDisconnected`) have an independent bound (`LifecycleInboxSize` = `1024`, reserving `512` slots for connects), deduplicate repeat disconnects, coalesce unconsumed same-tick connect+disconnect pairs, and fail closed (`ErrLifecycleOverflow`) if a distinct disconnect overflows.
+* Session lifecycle events (`SessionConnected`, `SessionDisconnected`) have an independent bound (`LifecycleInboxSize` = `1024`, with `maxConnects` capped at `512` to match `Network.Options.MaxConnections = 512` headroom and leave `512` slots reserved for disconnects), deduplicate repeat disconnects, coalesce unconsumed same-tick connect+disconnect pairs, and fail closed (`ErrLifecycleOverflow`) if a distinct disconnect overflows.
+* Explicit admission states govern fault and teardown:
+  * **Faulted (`enterFaulted`):** Purges queued gameplay and unstarted connect items (`purgeNonDisconnectLocked`) so the full `maxLifecycle` capacity is reclaimed exclusively for incoming disconnects, rejects new gameplay/connects with `enqueueFaulted` -> `ActionRejected{RejectionServerBusy}`, and accepts disconnects while `App` stops `Network`.
+  * **Graceful Stopping (`enterStopping(false)`):** Purges queued non-disconnects, rejects new gameplay/connects with `enqueueStopping` (without emitting `ActionRejected` onto a shutting-down bus), and continues admitting disconnects until `closeAndDrain()`.
+  * **Emergency Stopping (`enterStopping(true)`):** Monotonically rejects all new admissions (including disconnects) with `enqueueStopping` while preserving already-queued disconnects so `finalizeShutdown(true)` accurately reports `discardedDisconnects`.
+  * **Closed (`closeAndDrain`):** Rejects all further admissions with `enqueueClosed`.
 
 ## Constraint / Problem Addressed
 
@@ -34,7 +39,8 @@ Keep mutable gameplay state strictly single-writer on `Game.Run` and serialize c
 ## Limitations Developers Should Understand
 
 * **Queued vs. total uncompleted work:** `gameplayCount` and `bySession` reset at `takeBatch()`, so waiting + currently executing gameplay work can reach `2 * InboxBufferSize` across tick boundaries.
-* **Accepted does not mean executed:** If `Game` faults or shuts down before the next tick runs, already-queued gameplay actions and unstarted connects are intentionally skipped (graceful shutdown drains disconnects only; emergency shutdown discards all pending items).
+* **Accepted does not mean executed:** If `Game` faults or stops before the next tick runs, already-queued gameplay actions and unstarted connects are purged/skipped (graceful stop drains disconnects only; emergency stop discards all pending items); if `stopCh` closes mid-batch during `step()`, tick systems, `events.Flush()`, and `broadcastSnapshots()` are skipped for that partial tick.
+* **`LifecycleInboxSize` capacity trade-off:** `1024` allows a full wave of `MaxConnections = 512` connects plus `512` disconnects without overflow under healthy ticking. If configured smaller than active connections or overloaded by synthetic disconnect bursts before a tick drains, distinct disconnect overflow triggers fail-closed coordinator shutdown rather than unbounded queue growth or blocking `wsHandler` goroutines.
 * `MaxSessionInboxSize` and `LifecycleInboxSize` are set on `game.Options` defaults (`16` and `1024`) and are not currently exposed in `internal/config` (whether they should be configurable via `.env`/CLI has not been decided yet).
 
 ## Related Code

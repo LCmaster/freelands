@@ -1,6 +1,6 @@
 # ADR 003: Wire Protocol Isolation Inside `network/game_adapter.go`
 
-**Status:** Implemented (`2eb7bba`, `38809a9`)
+**Status:** Implemented (`2eb7bba`, `38809a9`, `998d78f`)
 
 ## Context & Current Behavior
 
@@ -9,7 +9,7 @@ Clients and the server exchange JSON messages over WebSockets matching [`interna
 In the current implementation:
 * [`internal/network/game_adapter.go`](../../server/internal/network/game_adapter.go) is the **only** production file in the server that translates between `internal/protocol` JSON envelopes and `internal/game/events` domain structs.
 * Inbound wire errors (`ErrInvalidMessage`, `ErrAlreadyHandshaked`, `ErrUnknownAction`, `ErrInvalidPayload`) are answered directly by `gameAdapter` via `hub.Send` without waking `Game`.
-* Outbound domain events use typed domain values such as `gameevents.InteractionAction` (`InteractionDoorOpen`, `InteractionDoorClose`, `InteractionNPCTalk`) and `StageSnapshotUpdated.Initial`. `gameAdapter` maps supported `InteractionAction` values explicitly (rejecting unknown values with `ErrInternal` rather than forwarding arbitrary strings) and decides reliable vs. 1-slot droppable delivery from `evt.Initial`.
+* Outbound domain events use typed domain values such as `gameevents.InteractionAction` (`InteractionDoorOpen`, `InteractionDoorClose`, `InteractionNPCTalk`) on both `InteractionResolved.Action` and `InteractableView.Action`, alongside `StageSnapshotUpdated.Initial`. `snapshot.go` (`mapStageInteractionAction`) converts stage interactable action strings at the ECS snapshot boundary (omitting unsupported actions cleanly), and `gameAdapter` (`mapInteractionAction`) maps `InteractionAction` to wire constants rather than forwarding arbitrary strings. `gameAdapter` also decides reliable vs. 1-slot droppable snapshot delivery from `evt.Initial`.
 
 ## Constraint / Problem Addressed
 
@@ -33,7 +33,7 @@ Keep `internal/protocol` isolated strictly inside `internal/network` (with `game
 
 ## Limitations Developers Should Understand
 
-* Two transport-independent types (`InteractableView.Action` in snapshots and `InteractableComponent.Action` in `data/` JSON) still store action strings (`"door.open"`, `"door.close"`, `"npc.talk"`) matching [`internal/game/stage/stage.go`](../../server/internal/game/stage/stage.go) constants; only `InteractionResolved.Action` was converted to `gameevents.InteractionAction`. Changing `InteractableComponent` in `data/` was outside recent lifecycle refactors.
+* `stage.InteractableComponent.Action` (loaded from `data/` JSON and mutated by `systems.Door`) still stores action strings (`"door.open"`, `"door.close"`, `"npc.talk"`) matching [`internal/game/stage/stage.go`](../../server/internal/game/stage/stage.go) constants; both cross-module event contracts (`InteractionResolved.Action` and `InteractableView.Action`) now convert at the boundary to typed `gameevents.InteractionAction`. Changing `InteractableComponent` in `data/` JSON was left untouched.
 
 ## Related Code
 

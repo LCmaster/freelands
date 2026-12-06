@@ -37,7 +37,7 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 
 ### [`internal/app`](../../server/internal/app/app.go)
 * **Owns:** Top-level application lifecycle coordination (`App.Run`).
-* **Responsible for:** Ordered startup (`Game` -> `Network`), startup rollback, listening for `ctx.Done()` / `fatalErr` / `game.Fatal()`, splitting `ShutdownTimeout`, enforcing `Network` -> `Game` -> `events.Bus` shutdown, switching to `Game.EmergencyStop` when Network does not quiesce, and joining errors cleanly.
+* **Responsible for:** Ordered startup (`Game` -> `Network`), startup rollback, listening for `ctx.Done()` / `fatalErr` / `game.Fatal()`, splitting `ShutdownTimeout`, checking `Network.ShutdownStatus()`, enforcing `Network` -> `Game` -> `events.Bus` shutdown, switching to `Game.EmergencyStop` (`ErrIncompleteNetworkShutdown` / `ErrNetworkShutdownTimeout`) when Network fails or times out, and joining errors cleanly.
 * **Should NOT do:** Inspect WebSocket messages, game entities, or auth credentials.
 * **Key dependencies:** `events`, `game`, `network`, `logger`.
 
@@ -61,7 +61,7 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 
 ### [`internal/network`](../../server/internal/network/network.go) & [`internal/network/events`](../../server/internal/network/events/events.go)
 * **Owns:** HTTP router (`/api/*`), CORS/logging middleware, active WebSocket connections (`hub`, `client`), 5-second handshake gate (`wsHandler`), transport lifecycle events (`SessionConnected`, `SessionDisconnected`), and protocol translation ([`game_adapter.go`](../../server/internal/network/game_adapter.go)).
-* **Responsible for:** Admitting connections within `MaxConnections`, calling `AuthService`, enforcing one socket per account, prioritizing `reliable` frames over 1-slot `snapshots`, reaching quiescence on `Stop`, and converting wire frames <-> `game/events`.
+* **Responsible for:** Admitting connections within `MaxConnections`, calling `AuthService`, enforcing one socket per account, prioritizing `reliable` frames over 1-slot `snapshots`, tracking HTTP and WS handlers to report honest `ShutdownStatus()` / `IsQuiescent()`, signaling `Ready()`, and converting wire frames <-> `game/events`.
 * **Should NOT do:** Track stage state, validate gameplay rules (range, locks, bounds), or import `internal/game` implementation packages.
 * **Key dependencies:** `auth` (for types; REST handlers use the narrow `AuthService` interface), `events`, `network/events`, `game/events`, `protocol`, `logger`.
 

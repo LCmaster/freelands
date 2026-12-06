@@ -32,7 +32,7 @@ Notice we do **not** add interfaces where there is only one concrete caller/owne
 A goroutine is a lightweight concurrent execution path started with `go fn()`. Channels pass values or signal events between goroutines safely, and `select` lets a goroutine wait on whichever channel becomes ready first:
 
 * **Running modules concurrently (`App.Run`):** [`server/internal/app/app.go`](../../server/internal/app/app.go) launches `go a.game.Run(gameCtx)` and `go a.network.Run(netCtx)`, then waits in a `select` on `<-ctx.Done()`, `<-fatalErr`, and `<-a.game.Fatal()`.
-* **Signal channels (close-to-broadcast):** Closing a `chan struct{}` wakes *every* goroutine waiting on it without sending values. Freelands uses `stopCh`, `runningCh`, `stoppedCh`, and `fatalCh` in [`game.go`](../../server/internal/game/game.go), plus `quiescedCh` in [`ws_handler.go`](../../server/internal/network/ws_handler.go).
+* **Signal channels (close-to-broadcast):** Closing a `chan struct{}` wakes *every* goroutine waiting on it without sending values. Freelands uses `stopCh`, `runningCh`, `stoppedCh`, and `fatalCh` in [`game.go`](../../server/internal/game/game.go), plus `readyCh`, `httpQuiescedCh` ([`network.go`](../../server/internal/network/network.go)), and `quiescedCh` ([`ws_handler.go`](../../server/internal/network/ws_handler.go)).
 * **Prioritized non-blocking reads (`client.writePump`):** In [`internal/network/client.go`](../../server/internal/network/client.go), `writePump` runs an inner `select` with `default:` checking `c.reliable` *first*, and only falls back to reading either `c.reliable` or `c.snapshots` if `c.reliable` is currently empty. In `sendSnapshot`, a 2-step `select` evicts an unread stale snapshot so the channel always holds at most the latest tick.
 
 ---
@@ -61,7 +61,7 @@ Go gives explicit primitives for synchronizing shared memory:
 
 ## 6. Errors: Sentinels, Wrapping, `Is`, `As`, and `Join`
 
-* **Sentinel errors (`var Err... = errors.New(...)`):** Fixed exported values callers can match programmatically using `errors.Is(err, target)` even across layers — e.g., `auth.ErrUsernameTaken`, `game.ErrLifecycleOverflow`, `network.ErrShutdownIncomplete`, `app.ErrIncompleteNetworkShutdown`.
+* **Sentinel errors (`var Err... = errors.New(...)`):** Fixed exported values callers can match programmatically using `errors.Is(err, target)` even across layers — e.g., `auth.ErrUsernameTaken`, `game.ErrLifecycleOverflow`, `network.ErrShutdownIncomplete`, `network.ErrShutdownTimeout`, `app.ErrIncompleteNetworkShutdown`, `app.ErrNetworkShutdownTimeout`.
 * **Error wrapping (`fmt.Errorf("...: %w", err)`):** Adds module/phase context while keeping the underlying sentinel inspectable via `errors.Is`.
 * **Typed error structs (`errors.As`):** Used when an error carries structured fields, such as [`*protocol.ProtocolError`](../../server/internal/protocol/errors.go) (Wire `Code` + `Message`) and [`*stage.DoorLockedError`](../../server/internal/game/stage/errors.go) (locked door greeting text inspected in `router.handleDoorOpen`).
 * **`errors.Join(...)`:** Combines multiple independent errors into one without losing any sentinel check (`errors.Is` checks every joined branch) — used in `App.Run` shutdown and `Network.Stop`.

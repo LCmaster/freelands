@@ -1,6 +1,6 @@
 # ADR 004: Coordinator-Owned Shutdown and Network Quiescence
 
-**Status:** Implemented (`38809a9`, `f0fc9e5`)
+**Status:** Implemented (`38809a9`, `f0fc9e5`, `9b9d8c9`)
 
 ## Context & Current Behavior
 
@@ -8,9 +8,12 @@ During server shutdown, hijacked WebSocket handlers run asynchronously (`wsHandl
 
 In the current implementation:
 * [`App.Run`](../../server/internal/app/app.go) is the sole coordinator for all stop triggers: root `ctx.Done()`, unexpected exit on `fatalErr`, and `<-game.Fatal()`.
-* **Strict order:** `App.Run` stops `Network` first (`netBudget = ShutdownTimeout / 2`), checks `Network.IsQuiescent()` (`ws.isQuiescent() && httpQuiesced && unsubbed`), then stops `Game` (`gameBudget = max(ShutdownTimeout - elapsed, ShutdownTimeout - netBudget)`), and calls `bus.Close()` last.
-* If `Network.IsQuiescent()` is `true` and `Network.Stop` returned `nil`, `App.Run` calls `Game.Stop` (graceful disconnect drain only). Otherwise `App.Run` returns `ErrIncompleteNetworkShutdown` and calls `Game.EmergencyStop` (discards pending inbox without running disconnect drain).
-* If `Game` detects `ErrLifecycleOverflow`, `failFatal` marks `Game` *faulted* (halting gameplay/connects and draining incoming disconnects in `Game.Run`) and closes `Game.Fatal()`, letting `App.Run` shut down `Network` before closing `gameInbox`.
+* **Strict order:** `App.Run` stops `Network` first (`netBudget = ShutdownTimeout / 2`), inspects `Network.ShutdownStatus()`, then stops `Game` (`gameBudget = max(ShutdownTimeout - elapsed, ShutdownTimeout - netBudget)`), and calls `bus.Close()` last.
+* **Accurate HTTP + WS quiescence (`Network.ShutdownStatus` / `IsQuiescent`):** `Network` tracks both hijacked WebSocket connections (`wsHandler.wg`) and HTTP request handlers (`trackHTTP` + `httpWG` + `httpQuiescedCh`). Even if `httpServer.Shutdown` times out and calls `httpServer.Close()` (after which `net/http` stops tracking in-flight requests), `IsQuiescent()` and `ShutdownStatus()` continue reporting `false` (`HTTPQuiesced: false`, `ActiveHTTPRequests > 0`) on subsequent calls until every HTTP handler actually exits.
+* **Explicit shutdown classification:** `Network.Stop` wraps `ErrShutdownTimeout` alongside `ErrShutdownIncomplete` when deadlines expire, distinguishing timeouts from non-timeout failures (such as listener close errors). `App.Run` surfaces `ErrNetworkShutdownTimeout` vs. `ErrIncompleteNetworkShutdown` vs. `ShutdownStatus` unwinding indicators and logs whether Network timed out, failed, or remained unwinding.
+* If `Network.Stop` returns `nil` and `ShutdownStatus().Quiescent` is `true`, `App.Run` calls `Game.Stop` (graceful disconnect drain only). Otherwise `App.Run` returns `ErrIncompleteNetworkShutdown` (plus `ErrNetworkShutdownTimeout` on timeout) and calls `Game.EmergencyStop` (discards pending inbox without running disconnect drain).
+* If `Game` detects `ErrLifecycleOverflow`, `failFatal` marks `Game` *faulted* (halting gameplay/connects, purging non-disconnect queue items, and draining incoming disconnects in `Game.Run`) and closes `Game.Fatal()`, letting `App.Run` shut down `Network` before closing `gameInbox`.
+* **Startup-vs-shutdown race safety:** Both `Game.Run` (`runCalled`) and `Network.Run` (`started`/`stopped`) handle `Stop()` winning the race right after `Start()` without returning spurious startup errors. `Network.Ready()` signals listener readiness without polling.
 
 ## Constraint / Problem Addressed
 
@@ -35,8 +38,9 @@ Make `App.Run` the single coordinator for both graceful and fatal shutdown paths
 
 ## Limitations Developers Should Understand
 
-* Synchronous `events.Bus.Publish` callbacks and HTTP handlers that ignore `ctx.Done()` cannot be forcibly preempted in Go; if they outlive `ShutdownTimeout`, `App.Run` returns `ErrIncompleteNetworkShutdown` / `ErrIncompleteGameShutdown` within the deadline while the blocked external handler goroutine continues until it unblocks on its own.
-* `EmergencyStop` deliberately skips draining pending disconnects rather than risking inconsistent state or indefinite delay after an un-quiesced `Network` timeout.
+* Synchronous `events.Bus.Publish` callbacks and HTTP handlers that ignore `ctx.Done()` cannot be forcibly preempted in Go; **a shutdown timeout guarantees only bounded waiting and honest failure/unwinding reporting, not forced goroutine termination**. If a handler outlives `ShutdownTimeout`, `App.Run` returns `ErrIncompleteNetworkShutdown` (and `ErrNetworkShutdownTimeout`) / `ErrIncompleteGameShutdown` within the deadline while the blocked handler goroutine continues unwinding asynchronously until it unblocks on its own.
+* `EmergencyStop` deliberately skips draining pending disconnects rather than risking inconsistent state or indefinite delay after an un-quiesced `Network` timeout or failure.
+* Note on `wsHandler.ServeHTTP` vs. `trackHTTP`: every WebSocket request passes through `trackHTTP`, so `ShutdownStatus().ActiveHTTPRequests` subtracts `ws.activeCount()` so active WebSocket sessions are not double-counted as plain HTTP requests.
 
 ## Related Code
 
