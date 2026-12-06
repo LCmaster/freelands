@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -23,8 +24,9 @@ const (
 )
 
 type AppConfig struct {
-	Env   Env  `arg:"--env,env:APP_ENV" default:"development" help:"application environment (development, staging, production)"`
-	Debug bool `arg:"--debug,env:APP_DEBUG" default:"false" help:"enable debug diagnostics"`
+	Name  string `arg:"--app-name,env:APP_NAME" default:"Freelands" help:"application display name"`
+	Env   Env    `arg:"--env,env:APP_ENV" default:"development" help:"application environment (development, staging, production)"`
+	Debug bool   `arg:"--debug,env:APP_DEBUG" default:"false" help:"enable debug diagnostics"`
 }
 
 type LogConfig struct {
@@ -32,22 +34,36 @@ type LogConfig struct {
 	Format string `arg:"--log-format,env:LOG_FORMAT" default:"text" help:"log format (text, json)"`
 }
 
+type AuthConfig struct {
+	TokenTTL time.Duration `arg:"--auth-token-ttl,env:AUTH_TOKEN_TTL" default:"24h" help:"auth session token lifetime"`
+}
+
 type ServerConfig struct {
-	Host            string        `arg:"-H,--host,env:SERVER_HOST" default:"localhost" help:"server host interface"`
-	Port            int           `arg:"-p,--port,env:SERVER_PORT" default:"4321" help:"server listening port"`
-	ShutdownTimeout time.Duration `arg:"--shutdown-timeout,env:SERVER_SHUTDOWN_TIMEOUT" default:"10s" help:"graceful shutdown timeout"`
-	AllowedOrigins  []string      `arg:"--cors,env:SERVER_CORS_ALLOWED_ORIGINS" envSeparator:"," help:"comma-separated or repeated allowed CORS origins"`
+	Host              string        `arg:"-H,--host,env:SERVER_HOST" default:"localhost" help:"server host interface"`
+	Port              int           `arg:"-p,--port,env:SERVER_PORT" default:"4321" help:"server listening port"`
+	ShutdownTimeout   time.Duration `arg:"--shutdown-timeout,env:SERVER_SHUTDOWN_TIMEOUT" default:"10s" help:"graceful shutdown timeout"`
+	AllowedOrigins    []string      `arg:"--cors,env:SERVER_CORS_ALLOWED_ORIGINS" envSeparator:"," help:"comma-separated or repeated allowed CORS origins"`
+	APIEndpoint       string        `arg:"--api-endpoint,env:SERVER_API_ENDPOINT" default:"/api" help:"HTTP API base path"`
+	WebsocketEndpoint string        `arg:"--ws-endpoint,env:SERVER_WEBSOCKET_ENDPOINT" default:"/ws" help:"WebSocket endpoint path"`
+	WSAuthTimeout     time.Duration `arg:"--ws-auth-timeout,env:SERVER_WS_AUTH_TIMEOUT" default:"5s" help:"WebSocket authentication handshake timeout"`
+	ReadHeaderTimeout time.Duration `arg:"--read-header-timeout,env:SERVER_READ_HEADER_TIMEOUT" default:"5s" help:"HTTP read header timeout"`
+	IdleTimeout       time.Duration `arg:"--idle-timeout,env:SERVER_IDLE_TIMEOUT" default:"60s" help:"HTTP keep-alive idle timeout"`
+	WSWriteTimeout    time.Duration `arg:"--ws-write-timeout,env:SERVER_WS_WRITE_TIMEOUT" default:"5s" help:"WebSocket per-frame write timeout"`
+	WSSendBufferSize  int           `arg:"--ws-send-buffer,env:SERVER_WS_SEND_BUFFER_SIZE" default:"64" help:"WebSocket reliable outbound buffer size per client"`
 }
 
 type GameConfig struct {
-	TickRateHz   int    `arg:"--tick-rate,env:GAME_TICK_RATE_HZ" default:"20" help:"game world simulation tick rate in Hz"`
-	DataDir      string `arg:"--data-dir,env:GAME_DATA_DIR" default:"data" help:"path to game data directory"`
-	DefaultStage string `arg:"--default-stage,env:GAME_DEFAULT_STAGE" default:"town_square" help:"default stage slug or UUID"`
+	TickRateHz         int     `arg:"--tick-rate,env:GAME_TICK_RATE_HZ" default:"20" help:"game world simulation tick rate in Hz"`
+	DataDir            string  `arg:"--data-dir,env:GAME_DATA_DIR" default:"data" help:"path to game data directory"`
+	DefaultStage       string  `arg:"--default-stage,env:GAME_DEFAULT_STAGE" default:"town_square" help:"default stage slug or UUID"`
+	InboxBufferSize    int     `arg:"--game-inbox-buffer,env:GAME_INBOX_BUFFER_SIZE" default:"256" help:"game simulation inbox channel capacity"`
+	TickLagWarnPercent float64 `arg:"--tick-lag-warn-percent,env:GAME_TICK_LAG_WARN_PERCENT" default:"0.5" help:"fraction of tick duration before logging a lag warning (0 < x <= 1)"`
 }
 
 type Config struct {
 	AppConfig
 	LogConfig
+	AuthConfig
 	ServerConfig
 	GameConfig
 }
@@ -76,6 +92,7 @@ func Load() (Config, error) {
 }
 
 func (c *Config) Validate() error {
+	c.Name = strings.TrimSpace(c.Name)
 	c.Env = Env(strings.ToLower(strings.TrimSpace(string(c.Env))))
 	c.Level = strings.ToLower(strings.TrimSpace(c.Level))
 	c.Format = strings.ToLower(strings.TrimSpace(c.Format))
@@ -92,6 +109,10 @@ func (c *Config) Validate() error {
 	c.AllowedOrigins = origins
 
 	var errs []error
+	if c.Name == "" {
+		errs = append(errs, errors.New("APP_NAME cannot be empty"))
+	}
+
 	switch c.Env {
 	case EnvDevelopment, EnvStaging, EnvProduction:
 	default:
@@ -110,6 +131,10 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("LOG_FORMAT must be text or json (got %q)", c.Format))
 	}
 
+	if c.TokenTTL <= 0 {
+		errs = append(errs, fmt.Errorf("AUTH_TOKEN_TTL must be > 0 (got %s)", c.TokenTTL))
+	}
+
 	if c.Host == "" {
 		errs = append(errs, errors.New("SERVER_HOST cannot be empty"))
 	}
@@ -119,6 +144,41 @@ func (c *Config) Validate() error {
 	if c.ShutdownTimeout <= 0 {
 		errs = append(errs, fmt.Errorf("SERVER_SHUTDOWN_TIMEOUT must be > 0 (got %s)", c.ShutdownTimeout))
 	}
+
+	apiEP, apiErr := normalizeEndpoint(c.APIEndpoint)
+	if apiErr != nil {
+		errs = append(errs, fmt.Errorf("SERVER_API_ENDPOINT %w", apiErr))
+	} else {
+		c.APIEndpoint = apiEP
+	}
+
+	wsEP, wsErr := normalizeEndpoint(c.WebsocketEndpoint)
+	if wsErr != nil {
+		errs = append(errs, fmt.Errorf("SERVER_WEBSOCKET_ENDPOINT %w", wsErr))
+	} else {
+		c.WebsocketEndpoint = wsEP
+	}
+
+	if apiErr == nil && wsErr == nil && c.APIEndpoint == c.WebsocketEndpoint {
+		errs = append(errs, fmt.Errorf("SERVER_API_ENDPOINT and SERVER_WEBSOCKET_ENDPOINT cannot both be %q", c.APIEndpoint))
+	}
+
+	if c.WSAuthTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("SERVER_WS_AUTH_TIMEOUT must be > 0 (got %s)", c.WSAuthTimeout))
+	}
+	if c.ReadHeaderTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("SERVER_READ_HEADER_TIMEOUT must be > 0 (got %s)", c.ReadHeaderTimeout))
+	}
+	if c.IdleTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("SERVER_IDLE_TIMEOUT must be > 0 (got %s)", c.IdleTimeout))
+	}
+	if c.WSWriteTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("SERVER_WS_WRITE_TIMEOUT must be > 0 (got %s)", c.WSWriteTimeout))
+	}
+	if c.WSSendBufferSize <= 0 {
+		errs = append(errs, fmt.Errorf("SERVER_WS_SEND_BUFFER_SIZE must be > 0 (got %d)", c.WSSendBufferSize))
+	}
+
 	if c.TickRateHz <= 0 {
 		errs = append(errs, fmt.Errorf("GAME_TICK_RATE_HZ must be > 0 (got %d)", c.TickRateHz))
 	}
@@ -128,9 +188,35 @@ func (c *Config) Validate() error {
 	if c.DefaultStage == "" {
 		errs = append(errs, errors.New("GAME_DEFAULT_STAGE cannot be empty"))
 	}
+	if c.InboxBufferSize <= 0 {
+		errs = append(errs, fmt.Errorf("GAME_INBOX_BUFFER_SIZE must be > 0 (got %d)", c.InboxBufferSize))
+	}
+	if math.IsNaN(c.TickLagWarnPercent) || c.TickLagWarnPercent <= 0 || c.TickLagWarnPercent > 1 {
+		errs = append(errs, fmt.Errorf("GAME_TICK_LAG_WARN_PERCENT must be in (0, 1] (got %v)", c.TickLagWarnPercent))
+	}
 	if c.Env == EnvProduction && slices.Contains(c.AllowedOrigins, "*") {
 		errs = append(errs, errors.New("SERVER_CORS_ALLOWED_ORIGINS cannot contain wildcard '*' in production"))
 	}
 
 	return errors.Join(errs...)
+}
+
+func normalizeEndpoint(raw string) (string, error) {
+	ep := strings.TrimSpace(raw)
+	if ep == "" {
+		return "", errors.New("cannot be empty")
+	}
+	if strings.ContainsAny(ep, " \t\r\n") {
+		return "", errors.New("cannot contain whitespace")
+	}
+	if !strings.HasPrefix(ep, "/") {
+		return "", fmt.Errorf("must start with '/' (got %q)", raw)
+	}
+	if len(ep) > 1 {
+		ep = strings.TrimRight(ep, "/")
+		if ep == "" {
+			ep = "/"
+		}
+	}
+	return ep, nil
 }
