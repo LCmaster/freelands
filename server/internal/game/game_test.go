@@ -252,10 +252,28 @@ func TestPortalTransitionLockedDoorToggleAndNPCTalk(t *testing.T) {
 	stage.Set(town.ECS, toggleDoorID, stage.DoorComponent{IsOpen: false})
 	stage.Set(town.ECS, toggleDoorID, stage.InteractableComponent{Action: stage.ActionDoorOpen, Label: "Open", Range: 3.5})
 
+	// Add an unsupported interactable action entity to verify snapshots omit invalid actions cleanly.
+	invalidInteractID := uuid.New()
+	town.SpawnEntity(invalidInteractID, stage.EntityObject, "mystery_object", stage.NewTransform(stage.Vec3{X: 22, Z: 20}))
+	stage.Set(town.ECS, invalidInteractID, stage.InteractableComponent{Action: "custom.unsupported", Label: "Unknown", Range: 2.0})
+
 	s1 := netevents.NewSessionID()
 	acc1 := uuid.New()
 	connectAndLoadStage(t, g, bus, rec, s1, acc1, "Aldric")
-	_ = rec.drainSnapshots(s1)
+	initSnaps := rec.drainSnapshots(s1)
+	if len(initSnaps) == 0 || !initSnaps[0].Initial {
+		t.Fatalf("expected initial snapshot for s1, got %+v", initSnaps)
+	}
+	if doorEnt, ok := findEntity(initSnaps[0], toggleDoorID); !ok || doorEnt.Interactable == nil || doorEnt.Interactable.Action != gameevents.InteractionDoorOpen {
+		t.Fatalf("expected typed InteractionDoorOpen in initial snapshot, got %+v", doorEnt)
+	}
+	townGuardID := uuid.MustParse("11111111-0000-4000-8000-000000000004")
+	if npcEnt, ok := findEntity(initSnaps[0], townGuardID); !ok || npcEnt.Interactable == nil || npcEnt.Interactable.Action != gameevents.InteractionNPCTalk {
+		t.Fatalf("expected typed InteractionNPCTalk in initial snapshot, got %+v", npcEnt)
+	}
+	if badEnt, ok := findEntity(initSnaps[0], invalidInteractID); !ok || badEnt.Interactable != nil {
+		t.Fatalf("expected unsupported InteractableComponent action omitted from EntityView, got %+v", badEnt)
+	}
 
 	// Open & close non-portal door.
 	bus.Publish(gameevents.DoorOpenRequested{SessionID: s1, CorrelationID: "open-1", TargetID: toggleDoorID})
@@ -267,6 +285,11 @@ func TestPortalTransitionLockedDoorToggleAndNPCTalk(t *testing.T) {
 	doorComp, _ := stage.Get[stage.DoorComponent](town.ECS, toggleDoorID)
 	if !doorComp.IsOpen {
 		t.Fatal("expected DoorComponent.IsOpen to be true")
+	}
+	if snapAfterOpen, ok := rec.latestSnapshot(s1); !ok {
+		t.Fatal("expected snapshot after open")
+	} else if doorEnt, ok := findEntity(snapAfterOpen, toggleDoorID); !ok || doorEnt.Interactable == nil || doorEnt.Interactable.Action != gameevents.InteractionDoorClose {
+		t.Fatalf("expected typed InteractionDoorClose after opening door, got %+v", doorEnt)
 	}
 
 	bus.Publish(gameevents.DoorCloseRequested{SessionID: s1, CorrelationID: "close-1", TargetID: toggleDoorID})

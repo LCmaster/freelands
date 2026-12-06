@@ -129,6 +129,37 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 	if tickMsg.Action != protocol.ActionSnapshot {
 		t.Fatalf("expected periodic snapshot on droppable channel, got %+v", tickMsg)
 	}
+
+	// InteractableView.Action maps domain InteractionAction -> wire string, and drops invalid values safely.
+	for _, tc := range supported {
+		snap := adapter.encodeEntityView(gameevents.EntityView{
+			ID:          target,
+			Kind:        "object",
+			ArchetypeID: "test",
+			Interactable: &gameevents.InteractableView{
+				Action: tc.domain,
+				Label:  "Interact",
+				Range:  3.0,
+			},
+		})
+		if snap.Interactable == nil || snap.Interactable.Action != tc.wire {
+			t.Fatalf("encodeEntityView(%v) interactable = %+v, want action %q", tc.domain, snap.Interactable, tc.wire)
+		}
+	}
+	for _, bad := range []gameevents.InteractionAction{0, gameevents.InteractionAction(99)} {
+		snap := adapter.encodeEntityView(gameevents.EntityView{
+			ID:   target,
+			Kind: "object",
+			Interactable: &gameevents.InteractableView{
+				Action: bad,
+				Label:  "Invalid",
+				Range:  1.0,
+			},
+		})
+		if snap.Interactable != nil {
+			t.Fatalf("expected unsupported InteractableView action %v omitted, got %+v", bad, snap.Interactable)
+		}
+	}
 }
 
 func TestWSHandlerRejectsAdmissionAfterBeginShutdown(t *testing.T) {

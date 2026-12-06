@@ -48,7 +48,7 @@ func (a *gameAdapter) subscribe() []func() {
 			msg, err := protocol.NewEvent(protocol.ActionSnapshot, protocol.StageSnapshotPayload{
 				StageID:  evt.StageID.String(),
 				Tick:     evt.Tick,
-				Entities: encodeEntityViews(evt.Entities),
+				Entities: a.encodeEntityViews(evt.Entities),
 			})
 			if err != nil {
 				a.logger.Error("Failed to encode snapshot event", logger.Err(err))
@@ -67,7 +67,7 @@ func (a *gameAdapter) subscribe() []func() {
 				StageID:    evt.StageID.String(),
 				PlayerID:   evt.PlayerID.String(),
 				PlayerName: evt.PlayerName,
-				Entity:     encodeEntityView(evt.Entity),
+				Entity:     a.encodeEntityView(evt.Entity),
 			})
 			if err != nil {
 				a.logger.Error("Failed to encode player.joined event", logger.Err(err))
@@ -236,15 +236,15 @@ func (a *gameAdapter) sendDecodeError(sessionID netevents.SessionID, requestID s
 	a.hub.Send(sessionID, protocol.NewError(requestID, protocol.ErrInvalidPayload, "Invalid request payload."))
 }
 
-func encodeEntityViews(views []gameevents.EntityView) []protocol.EntitySnapshot {
+func (a *gameAdapter) encodeEntityViews(views []gameevents.EntityView) []protocol.EntitySnapshot {
 	out := make([]protocol.EntitySnapshot, len(views))
 	for i, v := range views {
-		out[i] = encodeEntityView(v)
+		out[i] = a.encodeEntityView(v)
 	}
 	return out
 }
 
-func encodeEntityView(v gameevents.EntityView) protocol.EntitySnapshot {
+func (a *gameAdapter) encodeEntityView(v gameevents.EntityView) protocol.EntitySnapshot {
 	snap := protocol.EntitySnapshot{
 		ID:          v.ID.String(),
 		Kind:        v.Kind,
@@ -262,10 +262,17 @@ func encodeEntityView(v gameevents.EntityView) protocol.EntitySnapshot {
 		},
 	}
 	if v.Interactable != nil {
-		snap.Interactable = &protocol.InteractableSnapshot{
-			Action: v.Interactable.Action,
-			Label:  v.Interactable.Label,
-			Range:  v.Interactable.Range,
+		if action, ok := mapInteractionAction(v.Interactable.Action); ok {
+			snap.Interactable = &protocol.InteractableSnapshot{
+				Action: action,
+				Label:  v.Interactable.Label,
+				Range:  v.Interactable.Range,
+			}
+		} else {
+			a.logger.Error("Unsupported interaction action in InteractableView",
+				logger.Int("action_code", int(v.Interactable.Action)),
+				logger.String("entity_id", v.ID.String()),
+			)
 		}
 	}
 	if v.Door != nil {

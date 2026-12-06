@@ -16,7 +16,7 @@ type Quat struct {
 }
 
 type InteractableView struct {
-	Action string
+	Action InteractionAction
 	Label  string
 	Range  float64
 }

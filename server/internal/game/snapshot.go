@@ -52,10 +52,12 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 		},
 	}
 	if ic, ok := stage.Get[stage.InteractableComponent](s.ECS, id); ok {
-		view.Interactable = &gameevents.InteractableView{
-			Action: ic.Action,
-			Label:  ic.Label,
-			Range:  ic.Range,
+		if action, valid := mapStageInteractionAction(ic.Action); valid {
+			view.Interactable = &gameevents.InteractableView{
+				Action: action,
+				Label:  ic.Label,
+				Range:  ic.Range,
+			}
 		}
 	}
 	if door, ok := stage.Get[stage.DoorComponent](s.ECS, id); ok {
@@ -64,4 +66,17 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 		}
 	}
 	return view
+}
+
+func mapStageInteractionAction(action string) (gameevents.InteractionAction, bool) {
+	switch action {
+	case stage.ActionDoorOpen:
+		return gameevents.InteractionDoorOpen, true
+	case stage.ActionDoorClose:
+		return gameevents.InteractionDoorClose, true
+	case stage.ActionNPCTalk:
+		return gameevents.InteractionNPCTalk, true
+	default:
+		return 0, false
+	}
 }
