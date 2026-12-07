@@ -248,8 +248,9 @@ func TestMigrateLegacyDatabaseWithoutChecksumColumn(t *testing.T) {
 			t.Fatalf("insert legacy row: %v", err)
 		}
 
-		// Intentionally ship modified SQL for version 1 to confirm legacy NULL-checksum rows are not
-		// retroactively backfilled or falsely verified, while version 2 gets a real checksum.
+		// Intentionally ship modified SQL for version 1 to confirm explicitly marked
+		// legacy-unverified rows are exempt without fabricating historical checksums,
+		// while version 2 gets a real checksum.
 		mfs := fstest.MapFS{
 			"migrations/0001_legacy.sql": &fstest.MapFile{Data: []byte(`-- historical SQL cannot be verified retroactively`)},
 			"migrations/0002_next.sql":   &fstest.MapFile{Data: []byte(`INSERT INTO legacy_items (id, val) VALUES (1, 'two');`)},
@@ -267,8 +268,8 @@ func TestMigrateLegacyDatabaseWithoutChecksumColumn(t *testing.T) {
 		if err := sqlDB.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version = 1").Scan(&c1); err != nil {
 			t.Fatalf("query legacy row checksum: %v", err)
 		}
-		if c1.Valid {
-			t.Fatalf("expected legacy migration checksum to remain NULL, got %q", c1.String)
+		if !c1.Valid || c1.String != legacyUnverifiedChecksum {
+			t.Fatalf("expected legacy migration checksum to be %q, got valid=%v val=%q", legacyUnverifiedChecksum, c1.Valid, c1.String)
 		}
 
 		var c2 sql.NullString
@@ -286,6 +287,17 @@ func TestMigrateLegacyDatabaseWithoutChecksumColumn(t *testing.T) {
 		}
 		if err := migrate(ctx, sqlDB, d, tamperedV2, "migrations", nil, logger.Nop()); !errors.Is(err, ErrMigrationChecksumMismatch) {
 			t.Fatalf("expected ErrMigrationChecksumMismatch on subsequent migration 2, got %v", err)
+		}
+
+		// Clearing version 2's checksum to NULL, "", or whitespace on the upgraded legacy table
+		// must fail verification instead of treating it as legacy.
+		for _, badVal := range []any{nil, "", "   "} {
+			if _, err := sqlDB.ExecContext(ctx, "UPDATE schema_migrations SET checksum = ? WHERE version = 2", badVal); err != nil {
+				t.Fatalf("corrupt version 2 checksum to %v: %v", badVal, err)
+			}
+			if err := migrate(ctx, sqlDB, d, mfs, "migrations", nil, logger.Nop()); !errors.Is(err, ErrMigrationChecksumMismatch) {
+				t.Fatalf("expected ErrMigrationChecksumMismatch when version 2 checksum is %#v, got %v", badVal, err)
+			}
 		}
 	})
 
@@ -338,6 +350,94 @@ func TestMigrateLegacyDatabaseWithoutChecksumColumn(t *testing.T) {
 		hasCol, colErr := schemaMigrationsHasColumn(ctx, sqlDB, "checksum")
 		if colErr != nil || hasCol {
 			t.Fatalf("expected legacy table not to be altered on validation failure, hasCol=%v err=%v", hasCol, colErr)
+		}
+	})
+}
+
+func TestMigrateRejectsNullEmptyAndWhitespaceChecksums(t *testing.T) {
+	ctx := context.Background()
+	d := sqliteDialect{}
+
+	t.Run("fresh table enforces non-null and rejects empty or whitespace checksums", func(t *testing.T) {
+		sqlDB, err := d.open(ctx, ":memory:")
+		if err != nil {
+			t.Fatalf("open sqlite memory db: %v", err)
+		}
+		defer sqlDB.Close()
+
+		initialFS := fstest.MapFS{
+			"migrations/0001_first.sql": &fstest.MapFile{Data: []byte(`CREATE TABLE items (id INTEGER PRIMARY KEY);`)},
+		}
+		if err := migrate(ctx, sqlDB, d, initialFS, "migrations", nil, logger.Nop()); err != nil {
+			t.Fatalf("initial migrate failed: %v", err)
+		}
+
+		if _, err := sqlDB.ExecContext(ctx, "UPDATE schema_migrations SET checksum = NULL WHERE version = 1"); err == nil {
+			t.Fatal("expected NOT NULL constraint to reject setting checksum to NULL")
+		}
+
+		nextFS := fstest.MapFS{
+			"migrations/0001_first.sql":  initialFS["migrations/0001_first.sql"],
+			"migrations/0002_second.sql": &fstest.MapFile{Data: []byte(`CREATE TABLE items_two (id INTEGER PRIMARY KEY);`)},
+		}
+
+		for _, badChecksum := range []string{"", "  \t "} {
+			if _, err := sqlDB.ExecContext(ctx, "UPDATE schema_migrations SET checksum = ? WHERE version = 1", badChecksum); err != nil {
+				t.Fatalf("set bad checksum %q: %v", badChecksum, err)
+			}
+			err = migrate(ctx, sqlDB, d, nextFS, "migrations", nil, logger.Nop())
+			if !errors.Is(err, ErrMigrationChecksumMismatch) {
+				t.Fatalf("expected ErrMigrationChecksumMismatch for checksum %q, got %v", badChecksum, err)
+			}
+			if !strings.Contains(err.Error(), "empty checksum") || !strings.Contains(err.Error(), legacyUnverifiedChecksum) {
+				t.Fatalf("expected clear empty checksum error mentioning %q, got %v", legacyUnverifiedChecksum, err)
+			}
+		}
+
+		var count int
+		if err := sqlDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'items_two'").Scan(&count); err != nil || count != 0 {
+			t.Fatalf("expected pending migration 0002 not to apply, count=%d err=%v", count, err)
+		}
+	})
+
+	t.Run("nullable schema_migrations rejects NULL checksum", func(t *testing.T) {
+		sqlDB, err := d.open(ctx, ":memory:")
+		if err != nil {
+			t.Fatalf("open sqlite memory db: %v", err)
+		}
+		defer sqlDB.Close()
+
+		const nullableDDL = `CREATE TABLE schema_migrations (
+			version    BIGINT PRIMARY KEY,
+			name       TEXT NOT NULL,
+			checksum   TEXT,
+			applied_at BIGINT NOT NULL
+		)`
+		if _, err := sqlDB.ExecContext(ctx, nullableDDL); err != nil {
+			t.Fatalf("create nullable schema_migrations: %v", err)
+		}
+		if _, err := sqlDB.ExecContext(ctx,
+			"INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, NULL, ?)",
+			1, "0001_first.sql", int64(12345),
+		); err != nil {
+			t.Fatalf("insert NULL-checksum migration row: %v", err)
+		}
+
+		mfs := fstest.MapFS{
+			"migrations/0001_first.sql":  &fstest.MapFile{Data: []byte(`CREATE TABLE items (id INTEGER PRIMARY KEY);`)},
+			"migrations/0002_second.sql": &fstest.MapFile{Data: []byte(`CREATE TABLE items_two (id INTEGER PRIMARY KEY);`)},
+		}
+		err = migrate(ctx, sqlDB, d, mfs, "migrations", nil, logger.Nop())
+		if !errors.Is(err, ErrMigrationChecksumMismatch) {
+			t.Fatalf("expected ErrMigrationChecksumMismatch for NULL checksum, got %v", err)
+		}
+		if !strings.Contains(err.Error(), "NULL checksum") || !strings.Contains(err.Error(), legacyUnverifiedChecksum) {
+			t.Fatalf("expected clear NULL checksum error mentioning %q, got %v", legacyUnverifiedChecksum, err)
+		}
+
+		var count int
+		if err := sqlDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'items_two'").Scan(&count); err != nil || count != 0 {
+			t.Fatalf("expected pending migration 0002 not to apply on NULL checksum, count=%d err=%v", count, err)
 		}
 	})
 }

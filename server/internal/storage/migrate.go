@@ -18,6 +18,8 @@ import (
 	"github.com/LCmaster/freelands/server/internal/logger"
 )
 
+const legacyUnverifiedChecksum = "legacy-unverified"
+
 var (
 	ErrMigrationChecksumMismatch = errors.New("storage: migration checksum mismatch")
 	ErrUnknownMigrationVersion   = errors.New("storage: unknown migration version")
@@ -34,10 +36,11 @@ type migrationFile struct {
 }
 
 type appliedMigration struct {
-	version     int
-	name        string
-	checksum    string
-	hasChecksum bool
+	version          int
+	name             string
+	checksum         string
+	checksumValid    bool
+	legacyUnverified bool
 }
 
 func migrate(ctx context.Context, db *sql.DB, d dialect, mfs fs.FS, dir string, now func() time.Time, log *logger.Logger) error {
@@ -56,7 +59,7 @@ func migrate(ctx context.Context, db *sql.DB, d dialect, mfs fs.FS, dir string, 
 	const createTableSQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    BIGINT PRIMARY KEY,
 		name       TEXT NOT NULL,
-		checksum   TEXT,
+		checksum   TEXT NOT NULL,
 		applied_at BIGINT NOT NULL
 	)`
 	if _, err := db.ExecContext(ctx, createTableSQL); err != nil {
@@ -98,26 +101,53 @@ func migrate(ctx context.Context, db *sql.DB, d dialect, mfs fs.FS, dir string, 
 				ErrUnknownMigrationVersion, rec.version, rec.name,
 			)
 		}
-		if rec.hasChecksum && rec.checksum != m.checksum {
-			return fmt.Errorf(
-				"%w: migration %d (%s) was modified after being applied (recorded checksum %s, shipped checksum %s); applied migration files must not be modified — add a new migration file instead",
-				ErrMigrationChecksumMismatch, m.version, m.name, rec.checksum, m.checksum,
-			)
+		if !rec.legacyUnverified {
+			if !rec.checksumValid {
+				return fmt.Errorf(
+					"%w: migration %d (%s) has a NULL checksum (shipped checksum %s); only migrations explicitly marked %q are exempt from checksum verification",
+					ErrMigrationChecksumMismatch, m.version, m.name, m.checksum, legacyUnverifiedChecksum,
+				)
+			}
+			if strings.TrimSpace(rec.checksum) == "" {
+				return fmt.Errorf(
+					"%w: migration %d (%s) has an empty checksum (shipped checksum %s); only migrations explicitly marked %q are exempt from checksum verification",
+					ErrMigrationChecksumMismatch, m.version, m.name, m.checksum, legacyUnverifiedChecksum,
+				)
+			}
+			if rec.checksum != m.checksum {
+				return fmt.Errorf(
+					"%w: migration %d (%s) was modified after being applied (recorded checksum %s, shipped checksum %s); applied migration files must not be modified — add a new migration file instead",
+					ErrMigrationChecksumMismatch, m.version, m.name, rec.checksum, m.checksum,
+				)
+			}
 		}
 	}
 
 	if !hasChecksumCol {
-		if _, err := db.ExecContext(ctx, "ALTER TABLE schema_migrations ADD COLUMN checksum TEXT"); err != nil {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin schema_migrations checksum upgrade: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE schema_migrations ADD COLUMN checksum TEXT"); err != nil {
+			_ = tx.Rollback()
 			return fmt.Errorf("upgrade schema_migrations table with checksum column: %w", err)
 		}
-		log.Warn("Upgraded schema_migrations table with checksum column; previously applied migrations have no recorded checksum and cannot be verified",
+		if _, err := tx.ExecContext(ctx, d.rebind("UPDATE schema_migrations SET checksum = ?"), legacyUnverifiedChecksum); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("mark legacy migrations as %s: %w", legacyUnverifiedChecksum, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit schema_migrations checksum upgrade: %w", err)
+		}
+		log.Warn("Upgraded schema_migrations table with checksum column and marked previously applied migrations as legacy-unverified",
 			logger.String("driver", d.name()),
 			logger.Int("legacy_migrations", len(appliedRows)),
+			logger.String("marker", legacyUnverifiedChecksum),
 		)
 	}
 	for _, rec := range appliedRows {
-		if !rec.hasChecksum {
-			log.Warn("Skipping checksum verification for legacy migration without recorded checksum",
+		if rec.legacyUnverified {
+			log.Warn("Skipping checksum verification for legacy-unverified migration",
 				logger.String("driver", d.name()),
 				logger.Int("version", rec.version),
 				logger.String("name", rec.name),
@@ -197,15 +227,14 @@ func queryAppliedMigrations(ctx context.Context, db *sql.DB, hasChecksumCol bool
 			if err := rows.Scan(&rec.version, &rec.name, &checksum); err != nil {
 				return nil, fmt.Errorf("scan applied migration: %w", err)
 			}
-			trimmed := strings.TrimSpace(checksum.String)
-			if checksum.Valid && trimmed != "" {
-				rec.checksum = trimmed
-				rec.hasChecksum = true
-			}
+			rec.checksumValid = checksum.Valid
+			rec.checksum = checksum.String
+			rec.legacyUnverified = checksum.Valid && checksum.String == legacyUnverifiedChecksum
 		} else {
 			if err := rows.Scan(&rec.version, &rec.name); err != nil {
 				return nil, fmt.Errorf("scan legacy applied migration: %w", err)
 			}
+			rec.legacyUnverified = true
 		}
 		applied = append(applied, rec)
 	}
