@@ -39,6 +39,7 @@ Both the Go server ([server/internal/protocol](../server/internal/protocol/proto
 | `POST /api/auth/register` | None | Body `{ username, password }` → `201 Created` `{ account_id, username }`; `400` validation error; `409` username taken |
 | `POST /api/auth/login` | None | Body `{ username, password }` → `200 OK` `{ token, expires_at, account_id, username }`; `401` invalid credentials |
 | `POST /api/auth/logout` | `Authorization: Bearer <token>` | `204 No Content` (revokes token and closes active WebSocket for that account); `401` missing/invalid token |
+| `GET /api/auth/me` | `Authorization: Bearer <token>` | `200 OK` `{ account_id, username }`; `401` missing, invalid, or expired token |
 
 ---
 

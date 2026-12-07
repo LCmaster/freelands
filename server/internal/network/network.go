@@ -163,6 +163,7 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 	mux.Handle("POST "+apiPrefix+"/auth/register", loggingMiddleware(log, http.HandlerFunc(authH.handleRegister)))
 	mux.Handle("POST "+apiPrefix+"/auth/login", loggingMiddleware(log, http.HandlerFunc(authH.handleLogin)))
 	mux.Handle("POST "+apiPrefix+"/auth/logout", loggingMiddleware(log, http.HandlerFunc(authH.handleLogout)))
+	mux.Handle("GET "+apiPrefix+"/auth/me", loggingMiddleware(log, http.HandlerFunc(authH.handleMe)))
 	mux.Handle("GET "+wsEndpoint, wsH)
 
 	n := &Network{

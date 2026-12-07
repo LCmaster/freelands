@@ -27,7 +27,7 @@ server/
 │   │   ├── events/                # Transport session lifecycle events (SessionConnected / SessionDisconnected)
 │   │   ├── network.go             # HTTP server lifecycle, routing, and Options
 │   │   ├── game_adapter.go        # Sole WebSocket/protocol codec bridging wire JSON and game/events
-│   │   ├── auth_handler.go        # REST auth endpoints (/auth/register, /auth/login, /auth/logout)
+│   │   ├── auth_handler.go        # REST auth endpoints (/auth/register, /auth/login, /auth/logout, /auth/me)
 │   │   ├── ws_handler.go          # WebSocket upgrade, 5s token handshake gate, session event publishing
 │   │   ├── hub.go                 # Active WebSocket client registry and single-session-per-account policy
 │   │   ├── client.go              # Per-connection read/write pumps (Reliable + droppable Snapshots)
@@ -80,6 +80,7 @@ Endpoints (mounted under `SERVER_API_ENDPOINT`, default `/api`, and `SERVER_WEBS
 - `POST /api/auth/register` — create account (`username`, `password`)
 - `POST /api/auth/login` — obtain Bearer session token
 - `POST /api/auth/logout` — revoke Bearer token and disconnect active WebSocket
+- `GET /api/auth/me` — validate Bearer token and return current `{ account_id, username }`
 - `GET /ws` — authenticated WebSocket gameplay endpoint
 
 ## Configuration

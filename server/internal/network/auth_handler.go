@@ -37,6 +37,11 @@ type LoginResponse struct {
 	Username  string    `json:"username"`
 }
 
+type MeResponse struct {
+	AccountID string `json:"account_id"`
+	Username  string `json:"username"`
+}
+
 type HTTPErrorResponse struct {
 	Error string `json:"error"`
 }
@@ -138,6 +143,37 @@ func (h *authHandler) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 	h.hub.DisconnectAccount(identity.AccountID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *authHandler) handleMe(w http.ResponseWriter, r *http.Request) {
+	if h.auth == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "authentication service unavailable")
+		return
+	}
+
+	token, ok := bearerToken(r.Header.Get("Authorization"))
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "missing or invalid authorization header")
+		return
+	}
+
+	identity, err := h.auth.ValidateToken(r.Context(), token)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInvalidToken):
+			writeJSONError(w, http.StatusUnauthorized, "invalid token")
+		case errors.Is(err, auth.ErrTokenExpired):
+			writeJSONError(w, http.StatusUnauthorized, "token expired")
+		default:
+			writeJSONError(w, http.StatusInternalServerError, "session validation failed")
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusOK, MeResponse{
+		AccountID: identity.AccountID.String(),
+		Username:  identity.Username,
+	})
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {

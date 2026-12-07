@@ -23,6 +23,7 @@ import (
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type testBusObserver struct {
@@ -360,6 +361,132 @@ func TestHTTPAuthRegisterLoginLogoutEndpoints(t *testing.T) {
 	if logoutAgainResp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 on second logout, got %d", logoutAgainResp.StatusCode)
 	}
+}
+
+func TestHTTPAuthMeEndpoint(t *testing.T) {
+	t.Run("valid, missing, invalid, and logged-out tokens", func(t *testing.T) {
+		netMod, _, _, cancel, runDone := startTestApp(t, []string{"*"})
+		defer func() {
+			cancel()
+			if err := <-runDone; err != nil {
+				t.Fatalf("app.Run returned error: %v", err)
+			}
+		}()
+
+		baseURL := "http://" + netMod.Addr()
+
+		missingResp := doHTTP(t, http.MethodGet, baseURL+"/api/auth/me", "", nil)
+		closeResponse(missingResp)
+		if missingResp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 without Authorization header, got %d", missingResp.StatusCode)
+		}
+
+		invalidResp := doHTTP(t, http.MethodGet, baseURL+"/api/auth/me", "not-a-valid-token", nil)
+		closeResponse(invalidResp)
+		if invalidResp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for invalid token, got %d", invalidResp.StatusCode)
+		}
+
+		login := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+
+		okResp := doHTTP(t, http.MethodGet, baseURL+"/api/auth/me", login.Token, nil)
+		if okResp.StatusCode != http.StatusOK {
+			closeResponse(okResp)
+			t.Fatalf("expected 200 on valid token, got %d", okResp.StatusCode)
+		}
+		var me network.MeResponse
+		if err := json.NewDecoder(okResp.Body).Decode(&me); err != nil {
+			closeResponse(okResp)
+			t.Fatalf("decode MeResponse: %v", err)
+		}
+		okResp.Body.Close()
+		if me.AccountID != login.AccountID || me.Username != login.Username {
+			t.Fatalf("unexpected MeResponse %+v, want AccountID=%s Username=%s", me, login.AccountID, login.Username)
+		}
+
+		logoutResp := doHTTP(t, http.MethodPost, baseURL+"/api/auth/logout", login.Token, nil)
+		closeResponse(logoutResp)
+		if logoutResp.StatusCode != http.StatusNoContent {
+			t.Fatalf("expected 204 on logout, got %d", logoutResp.StatusCode)
+		}
+
+		afterLogoutResp := doHTTP(t, http.MethodGet, baseURL+"/api/auth/me", login.Token, nil)
+		closeResponse(afterLogoutResp)
+		if afterLogoutResp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 after logout, got %d", afterLogoutResp.StatusCode)
+		}
+	})
+
+	t.Run("expired token returns 401", func(t *testing.T) {
+		var mu sync.Mutex
+		now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+		nowFn := func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		}
+
+		bus := events.NewBus()
+		authSvc := auth.New(
+			auth.Options{
+				TokenTTL: time.Minute,
+				Logger:   logger.Nop(),
+				Now:      nowFn,
+			},
+			auth.NewMemoryAccountStore(),
+			auth.NewMemoryTokenStore(),
+			auth.NewBcryptHasher(bcrypt.MinCost),
+		)
+		netMod := network.New(network.Options{
+			Host:           "127.0.0.1",
+			AllowedOrigins: []string{"*"},
+			Logger:         logger.Nop(),
+		}, bus, authSvc)
+		gameMod := game.New(game.Options{
+			TickRateHz:   20,
+			DataDir:      "../../../data",
+			DefaultStage: "town_square",
+			Logger:       logger.Nop(),
+		}, nil)
+		application, err := app.New(app.Options{
+			ShutdownTimeout: 2 * time.Second,
+			Logger:          logger.Nop(),
+		}, bus, netMod, gameMod)
+		if err != nil {
+			t.Fatalf("app.New failed: %v", err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		runDone := make(chan error, 1)
+		go func() {
+			runDone <- application.Run(ctx)
+		}()
+		select {
+		case <-netMod.Ready():
+		case <-time.After(2 * time.Second):
+			cancel()
+			t.Fatal("timed out waiting for network listener")
+		}
+		defer func() {
+			cancel()
+			if err := <-runDone; err != nil {
+				t.Fatalf("app.Run returned error: %v", err)
+			}
+		}()
+
+		baseURL := "http://" + netMod.Addr()
+		login := registerAndLogin(t, baseURL, "Lyra", "secretpass1")
+
+		mu.Lock()
+		now = now.Add(2 * time.Minute)
+		mu.Unlock()
+
+		expiredResp := doHTTP(t, http.MethodGet, baseURL+"/api/auth/me", login.Token, nil)
+		closeResponse(expiredResp)
+		if expiredResp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for expired token, got %d", expiredResp.StatusCode)
+		}
+	})
 }
 
 func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
