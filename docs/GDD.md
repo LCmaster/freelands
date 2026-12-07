@@ -1,7 +1,7 @@
 # FREELANDS
 ## Game Design Document
 
-**Version:** 0.3  
+**Version:** 0.4  
 **Status:** Living design document  
 **Genre:** 3D Isometric Fantasy MMORPG  
 **Platform:** Web Browser  
@@ -145,7 +145,22 @@ Character appearance and identity should be independent of gameplay advantages.
 
 Humans initially have no racial bonuses, exclusive attributes, abilities or mechanical advantages.
 
-## 4.2 Character Creation
+## 4.2 Character Identity
+
+Each initial character is identified by:
+
+- A unique character ID.
+- An account ID identifying its owner.
+- A globally unique character name.
+
+Character names must be unique across the game:
+
+- The server enforces name uniqueness during character creation.
+- Name comparisons use a normalized representation to prevent case-based duplicates.
+- Exact name length limits and allowed character rules will be defined before implementation.
+- Persistence must enforce uniqueness at the database level to prevent concurrent duplicate creation races.
+
+## 4.3 Character Creation
 
 Character creation takes place during the opening interaction with a guard.
 
@@ -155,6 +170,7 @@ The interaction introduces the player to the world while allowing them to define
 
 The player can determine:
 
+- Character name.
 - Gender.
 - Physical appearance.
 - Face.
@@ -165,7 +181,30 @@ The guard's dialogue can adapt to the player's selected gender and appearance.
 
 The exact character customization options remain open.
 
-## 4.3 Character Origins
+### Attribute allocation
+
+All characters begin with the same baseline attribute allocation rules:
+
+| Rule | Value |
+|---|---:|
+| Starting value per attribute | 10 |
+| Minimum attribute value | 10 |
+| Maximum attribute value | 25 |
+| Number of attributes | 5 |
+| Free points to distribute | 25 |
+| Total attribute budget | 75 |
+| Point allocation cost | 1:1 |
+
+- Every attribute starts at 10.
+- Players distribute 25 additional points during character creation.
+- Each additional point costs 1 allocation point (1:1).
+- No attribute may be below 10 or above 25.
+- The final sum of all five attributes must equal 75.
+- Character creation cannot be completed with unspent points.
+
+These are the initial MVP rules and do not include tiered point costs, attribute flaws, or alternative allocation systems.
+
+## 4.4 Character Origins
 
 Origins represent the character's personal reason for arriving in Freelands.
 
@@ -191,7 +230,7 @@ Every character starts with the same mechanical baseline:
 - Same starting equipment.
 - Same starting items.
 - Same starting money.
-- Same attributes.
+- Same starting attribute baseline and allocation budget.
 - Same skills.
 - Same gameplay opportunities.
 
@@ -213,61 +252,70 @@ Freelands uses a classless character progression system.
 
 Players are not permanently assigned to predefined classes such as warrior, mage, archer or blacksmith.
 
-Instead, characters develop through a combination of:
+Instead, a character's capabilities are shaped by:
 
-1. Attributes.
-2. Skills.
-3. Perks.
-4. Knowledge.
+1. **Attributes** (innate capabilities allocated at creation and adjustable via respecialization).
+2. **Skills** (learned proficiency, serving as the established primary measure of character development).
+3. **Equipment** (additional capabilities and limitations granted or imposed by gear).
+4. **Perks and Knowledge** (longer-term progression concepts whose exact rules remain open).
 
-Players gradually develop specializations through their actions and decisions.
+Players develop specializations through their actions and build choices.
 
 A character can become a capable swordsman, blacksmith, alchemist, explorer or combination of several disciplines.
 
-## 5.2 Adventurer Level
+## 5.2 Attributes
 
-Characters earn universal experience through meaningful activities.
+Freelands uses five custom-named attributes rather than conventional RPG attributes (such as Strength, Dexterity, or Intelligence), establishing mechanics specific to Freelands instead of inheriting outside assumptions.
 
-Potential sources include:
+| Attribute | Primary responsibility | Secondary responsibility |
+|---|---|---|
+| **Vigor** | Maximum HP and wound resistance | Stamina pool and recovery |
+| **Might** | Physical power, including melee and bow draw | Stagger and posture resistance |
+| **Quickness** | Action tempo: attack, draw, and cast speed | Disengagement speed |
+| **Acuity** | Precision: critical effectiveness and weak-point hits | Perception and Arcana/Alchemy potency |
+| **Resolve** | Focus/Mana capacity and recovery | Mental, bleed, and status resistance |
 
-- Combat.
-- Exploration.
-- Quests.
-- Gathering.
-- Crafting.
-- Trading.
-- Discoveries.
-- Other meaningful accomplishments.
+### Mechanical boundaries
 
-Adventurer level provides universal progression opportunities, such as attribute and/or perk points.
+To keep each attribute focused and prevent stat bloat, specific boundaries apply:
 
-The exact level curve and point distribution remain undecided.
+- **Vigor** does not grant armor mitigation.
+- **Might** does not govern hit chance or dodge.
+- **Quickness** does not grant general map movement speed or dodge chance.
+- **Acuity** does not grant Focus/Mana regeneration or blanket crafting quality bonuses.
+- **Resolve** does not increase raw damage.
 
-## 5.3 Attributes
+### Design principles
 
-The initial conceptual attributes are:
+- Attributes represent innate capabilities, skills represent learned proficiency, and equipment determines additional capabilities and limitations.
+- Attributes, skills, and equipment interact when determining gameplay outcomes.
+- No attribute should become the sole determinant of a major gameplay outcome.
+- Attributes are intended to support specialization and meaningful trade-offs; an attribute may act as a soft-dump stat for certain playstyles without needing to be equally valuable to every character.
+- **Artisanry proficiency**, rather than Acuity, determines crafting quality. Attributes may influence specific crafting activities in the future, but those interactions are not yet defined.
+- Derived statistic formulas (such as HP, stamina, Focus/Mana, combat damage, and mitigation) remain outside the scope of this design milestone and are not yet finalized.
 
-| Attribute | Primary purpose |
-|---|---|
-| STR — Strength | Physical power, heavy weapons and carrying capacity |
-| DEX — Dexterity | Accuracy, attack speed and evasion |
-| INT — Intelligence | Magical power, spell complexity and alchemy |
-| CON — Constitution | Health, stamina and endurance |
-| WIS — Wisdom | Perception, magical resistance and knowledge-related capabilities |
+## 5.3 Attribute Respecialization
 
-Attributes represent inherent capabilities rather than learned proficiency.
+Attributes are not permanently locked to their initial character creation allocation. Players can completely redistribute their attribute points through a designated in-world service.
 
-Their exact formulas, secondary effects and progression values remain open.
+Initial implementation rules:
 
-Attributes should support different playstyles without making certain professions or builds unnecessarily dependent on a single stat.
+- Respecialization is available at designated world locations; the initial location is the city's temple, structured so additional locations can offer the service in the future.
+- Players redistribute all 25 allocated points across the five attributes using the creation bounds (minimum 10, maximum 25, total budget 75).
+- The first successful respecialization is free.
+- Subsequent successful respecializations are restricted by a **7-day cooldown** (an initial balancing value subject to adjustment after playtesting).
+- The cooldown uses real-world elapsed time rather than online playtime; logging out does not pause or reset it.
+- The cooldown begins only after a successful respecialization; cancelled or failed attempts do not consume the free opportunity or initiate a cooldown.
+- Respecialization introduces no monetary cost, respecialization currencies, permanent penalties, or partial redistribution restrictions.
+- Respecialization must not alter skill proficiency or other accumulated character progress.
 
-For example, blacksmithing can benefit from physical strength and dexterity, while intelligence may support advanced compositions or techniques.
+## 5.4 Skills and Skill Progression
 
-## 5.4 Skills
+Skills represent learned proficiency and improve through performing relevant gameplay activities.
 
-Skills represent what characters have learned through practice.
+Using a sword improves swordsmanship. Crafting equipment improves blacksmithing. Gathering herbs improves herbalism.
 
-Examples:
+Illustrative skill areas:
 
 **Combat**
 - Swordsmanship.
@@ -289,11 +337,30 @@ Examples:
 - Hunting.
 - Fishing.
 
-Skills improve through relevant activities.
+The number of available skills is not permanently fixed at twelve; twelve is only a candidate initial catalogue size.
 
-Using a sword improves swordsmanship. Crafting equipment improves blacksmithing. Gathering herbs improves herbalism.
+### Skill limits and progression controls
 
-Exact skill progression curves remain undecided.
+- Individual skill maximum: **100.0**.
+- Global skill budget across all skills: **300.0** points.
+- Skill precision: **0.1**.
+
+Players have three progression controls per skill:
+
+- **UP:** The skill is eligible to receive progression from relevant activities.
+- **LOCK:** The skill cannot receive further progression.
+- **DOWN:** The skill is marked to lose proficiency when another skill successfully gains proficiency.
+
+Additional `DOWN` rules:
+
+- Initially, only one skill may be marked `DOWN` at a time.
+- When another skill successfully gains `0.1`, the skill marked `DOWN` loses `0.1`.
+- A skill marked `DOWN` cannot fall below `0.0`.
+- The transfer must be atomic: if the attempted gain fails, no proficiency is deducted from the `DOWN` skill.
+- Marking a skill `LOCK` does not free its allocated skill points.
+- Players can cancel a `DOWN` selection without changing existing proficiency.
+
+Exact skill probability formulas, progression curves, multipliers, and pity mechanics remain subject to further design and balancing.
 
 ## 5.5 Perks
 
@@ -330,11 +397,22 @@ Knowing how to perform an action is different from having the skill to perform i
 
 For example, a character may learn a blacksmithing recipe but still need sufficient skill and suitable equipment to craft it successfully.
 
-## 5.7 Anti-Grind Philosophy
+## 5.7 Character Levels and Experience (Deferred)
+
+Character levels and character-wide experience are currently undecided.
+
+Using character levels to award attribute points was explored and not adopted. For the initial character system:
+
+- Character levels are not required.
+- Character-wide experience is not required.
+- Attributes do not increase automatically through gameplay.
+- Skill progression remains the established primary measure of character development.
+
+## 5.8 Anti-Grind Philosophy
 
 Progression should reward meaningful activity rather than repetitive exploitation.
 
-Repeated low-complexity actions may continue improving relevant skills, but their contribution to universal adventurer progression should diminish.
+Repeated low-complexity actions may continue improving relevant skills, though diminishing returns should favor challenging or varied play over mindless repetition.
 
 Meaningful accomplishments should receive greater recognition:
 
@@ -548,7 +626,6 @@ Not every quest objective must have alternative solutions. Some discoveries, for
 
 Potential rewards include:
 
-- Experience.
 - Skill progression.
 - Money.
 - Materials.
@@ -960,8 +1037,10 @@ These topics are intentionally not finalized.
 | Geography | What are the first regions surrounding it? |
 | Races | Which additional playable races will eventually exist? |
 | Character creation | What appearance customization options are available? |
-| Progression | How exactly are attribute and perk points awarded? |
-| Skills | What are the final skill categories and progression curves? |
+| Character identity | What are the exact name length limits and allowed character rules? |
+| Attributes & derived stats | What are the derived HP, stamina, Focus/Mana, combat, and future crafting-attribute formulas? |
+| Progression | Whether character levels or character-wide experience will eventually be added, and how perks are earned? |
+| Skills | What are the final skill catalogue (beyond the 12-skill candidate), probability formulas, curves, and pity rules? |
 | Combat | What are the detailed attack, defence and damage mechanics? |
 | Magic | How do affinity, spell knowledge and magical materials interact? |
 | Equipment | What are the final equipment slots and durability rules? |
