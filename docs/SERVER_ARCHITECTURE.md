@@ -73,9 +73,9 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
 
 1. `config.Load()` parses `.env` / `server/.env`, environment variables, and CLI flags, then validates invariants (`DB_DRIVER`, `DB_DSN`, etc.).
 2. `logger.New(...)` builds the root logger; each module receives `log.WithModule("<name>")`.
-3. `storage.Open(...)` (when `DB_DRIVER=sqlite`) opens SQLite in WAL mode, runs embedded forward-only migrations (`0001_init_auth.sql`), prunes expired sessions, and registers `defer db.Close()` so the DB closes strictly after `App.Run` completes teardown. (`DB_DRIVER=memory` uses `MemoryAccountStore` / `MemoryTokenStore` outside production.)
+3. `storage.Open(...)` (when `DB_DRIVER=sqlite`) opens SQLite in WAL mode, runs embedded forward-only checksum-verified migrations (`0001_init_auth.sql`, failing on modified applied migrations or unknown future versions while upgrading legacy `schema_migrations` tables without backfilling unverified checksums), prunes expired sessions, and registers `defer db.Close()` so the DB closes strictly after `App.Run` completes teardown. (`DB_DRIVER=memory` uses `auth.NewInMemory` outside production.)
 4. `events.NewBus()` creates the shared app-scoped bus.
-5. `auth.New(...)` wires the selected `AccountStore` / `TokenStore` with `auth.NewBcryptHasher(0)`.
+5. `auth.New(...)` (or `auth.NewInMemory(...)` for `DB_DRIVER=memory`) wires the selected `AccountStore` / `TokenStore` with `auth.NewBcryptHasher(0)` (`bcrypt.DefaultCost`; `nil` hasher also defaults to bcrypt).
 6. `network.New(opts, bus, authSvc)` configures REST routes, builds `hub`, `wsHandler`, and `gameAdapter`, and **subscribes `gameAdapter`'s outbound handlers to `bus` immediately**. It does not open a socket yet.
 7. `game.New(opts, bus)` builds `sessionRegistry`, `stage.EventBus`, `systems`, `router`, and `gameInbox`, and wires internal `stage.On(gameEvents, g.handleStageTransition)`. **`Game` does not subscribe to `events.Bus` in `New()`.**
 8. `app.New(opts, bus, netMod, gameMod)` validates non-nil dependencies and `ShutdownTimeout > 0`.

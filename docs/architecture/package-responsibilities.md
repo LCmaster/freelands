@@ -51,13 +51,13 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 * **Should NOT do:** Know anything about sessions, gameplay, or protocol types (stdlib only).
 
 ### [`internal/auth`](../../server/internal/auth/service.go)
-* **Owns:** Account registration, credential hashing/verification (`BcryptHasher`), Bearer session token creation, lookup, expiration, and revocation.
+* **Owns:** Account registration, credential hashing/verification (`BcryptHasher` by default across both `New` and `NewInMemory`), Bearer session token creation, lookup, expiration, and revocation.
 * **Responsible for:** Enforcing username/password rules and delegating persistence through narrow store interfaces (`AccountStore`, `TokenStore`, `PasswordHasher`).
 * **Should NOT do:** Know HTTP status codes, JSON envelopes, WebSockets, SQL, or `events.Bus`.
 
 ### [`internal/storage`](../../server/internal/storage/db.go)
-* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`), embedded forward-only SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
-* **Responsible for:** Opening and migrating the configured database (`sqlite`), pruning expired auth sessions on startup, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`), and allowing a future `postgres` dialect without changing store code.
+* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`), embedded forward-only checksum-verified SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
+* **Responsible for:** Opening and migrating the configured database (`sqlite`, verifying migration SHA-256 checksums and rejecting unknown future versions), pruning expired auth sessions on startup, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`), and allowing a future `postgres` dialect without changing store code.
 * **Should NOT do:** Know HTTP/WebSockets, game simulation ticks, or business validation rules (owned by `auth` / `game`).
 
 ### [`internal/protocol`](../../server/internal/protocol/protocol.go)

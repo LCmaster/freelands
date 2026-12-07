@@ -49,6 +49,9 @@ func New(opts Options, accounts AccountStore, tokens TokenStore, hasher Password
 	if nowFn == nil {
 		nowFn = time.Now
 	}
+	if hasher == nil {
+		hasher = NewBcryptHasher(0)
+	}
 
 	return &Service{
 		accounts: accounts,
@@ -61,7 +64,7 @@ func New(opts Options, accounts AccountStore, tokens TokenStore, hasher Password
 }
 
 func NewInMemory(opts Options) *Service {
-	return New(opts, NewMemoryAccountStore(), NewMemoryTokenStore(), SaltedSHA256Hasher{})
+	return New(opts, NewMemoryAccountStore(), NewMemoryTokenStore(), NewBcryptHasher(0))
 }
 
 func (s *Service) Register(ctx context.Context, username, password string) (Identity, error) {

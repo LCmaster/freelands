@@ -119,7 +119,12 @@ func TestTokenExpirationAndLazyEviction(t *testing.T) {
 
 func TestConcurrentAuthOperations(t *testing.T) {
 	ctx := context.Background()
-	svc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	svc := auth.New(
+		auth.Options{Logger: logger.Nop()},
+		auth.NewMemoryAccountStore(),
+		auth.NewMemoryTokenStore(),
+		auth.NewBcryptHasher(bcrypt.MinCost),
+	)
 
 	const workers = 12
 	var wg sync.WaitGroup
@@ -193,5 +198,41 @@ func TestBcryptHasherAndPasswordByteLimit(t *testing.T) {
 	overUTF8 := strings.Repeat("\u20ac", 25)
 	if _, err := svc.Register(ctx, "overutf8", overUTF8); !errors.Is(err, auth.ErrInvalidPassword) {
 		t.Fatalf("expected ErrInvalidPassword for 75-byte UTF-8 password, got %v", err)
+	}
+}
+
+type stubPasswordHasher struct {
+	hashCalls   int
+	verifyCalls int
+}
+
+func (s *stubPasswordHasher) Hash(password string) (string, error) {
+	s.hashCalls++
+	return "stub$" + password, nil
+}
+
+func (s *stubPasswordHasher) Verify(storedHash, password string) bool {
+	s.verifyCalls++
+	return storedHash == "stub$"+password
+}
+
+func TestNewWithInjectedCustomPasswordHasher(t *testing.T) {
+	ctx := context.Background()
+	stub := &stubPasswordHasher{}
+	svc := auth.New(
+		auth.Options{Logger: logger.Nop()},
+		auth.NewMemoryAccountStore(),
+		auth.NewMemoryTokenStore(),
+		stub,
+	)
+
+	if _, err := svc.Register(ctx, "Aldric", "secretpass1"); err != nil {
+		t.Fatalf("Register with custom hasher failed: %v", err)
+	}
+	if _, err := svc.Login(ctx, "Aldric", "secretpass1"); err != nil {
+		t.Fatalf("Login with custom hasher failed: %v", err)
+	}
+	if stub.hashCalls != 1 || stub.verifyCalls != 1 {
+		t.Fatalf("expected injected hasher calls hash=1 verify=1, got hash=%d verify=%d", stub.hashCalls, stub.verifyCalls)
 	}
 }

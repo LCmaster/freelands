@@ -76,7 +76,7 @@ func run() error {
 		authSvc = auth.New(authOpts, db.Accounts(), db.Tokens(), auth.NewBcryptHasher(0))
 	case storage.DriverMemory:
 		log.Warn("Using ephemeral in-memory storage; accounts and sessions will not survive restart")
-		authSvc = auth.New(authOpts, auth.NewMemoryAccountStore(), auth.NewMemoryTokenStore(), auth.NewBcryptHasher(0))
+		authSvc = auth.NewInMemory(authOpts)
 	default:
 		err := fmt.Errorf("%w: %q", storage.ErrUnsupportedDriver, cfg.DBDriver)
 		log.Error("Unsupported storage driver", logger.Err(err))
