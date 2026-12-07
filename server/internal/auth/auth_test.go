@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/logger"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestRegisterValidationAndDuplicates(t *testing.T) {
@@ -146,4 +148,50 @@ func TestConcurrentAuthOperations(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestBcryptHasherAndPasswordByteLimit(t *testing.T) {
+	hasher := auth.NewBcryptHasher(bcrypt.MinCost)
+	hash, err := hasher.Hash("correct-horse-battery")
+	if err != nil {
+		t.Fatalf("Hash failed: %v", err)
+	}
+	if !hasher.Verify(hash, "correct-horse-battery") {
+		t.Fatal("expected Verify to succeed for matching password")
+	}
+	if hasher.Verify(hash, "wrong-password") {
+		t.Fatal("expected Verify to reject wrong password")
+	}
+
+	// Zero-value BcryptHasher falls back to bcrypt.DefaultCost safely.
+	defaultHasher := auth.BcryptHasher{}
+	defaultHash, err := defaultHasher.Hash("secretpass1")
+	if err != nil {
+		t.Fatalf("zero-value Hash failed: %v", err)
+	}
+	if !defaultHasher.Verify(defaultHash, "secretpass1") {
+		t.Fatal("expected zero-value BcryptHasher Verify to succeed")
+	}
+
+	ctx := context.Background()
+	svc := auth.New(auth.Options{Logger: logger.Nop()}, auth.NewMemoryAccountStore(), auth.NewMemoryTokenStore(), hasher)
+
+	maxASCII := strings.Repeat("a", 72)
+	if _, err := svc.Register(ctx, "exact72", maxASCII); err != nil {
+		t.Fatalf("expected 72-byte password to succeed, got %v", err)
+	}
+	if _, err := svc.Login(ctx, "exact72", maxASCII); err != nil {
+		t.Fatalf("expected 72-byte login to succeed, got %v", err)
+	}
+
+	overASCII := strings.Repeat("a", 73)
+	if _, err := svc.Register(ctx, "over73", overASCII); !errors.Is(err, auth.ErrInvalidPassword) {
+		t.Fatalf("expected ErrInvalidPassword for 73-byte ASCII password, got %v", err)
+	}
+
+	// 25 3-byte UTF-8 runes = 25 characters (>= 8) but 75 bytes (> 72).
+	overUTF8 := strings.Repeat("\u20ac", 25)
+	if _, err := svc.Register(ctx, "overutf8", overUTF8); !errors.Is(err, auth.ErrInvalidPassword) {
+		t.Fatalf("expected ErrInvalidPassword for 75-byte UTF-8 password, got %v", err)
+	}
 }

@@ -31,7 +31,8 @@ Inside [`server/`](../../server/), the application is organized around a small s
 | **Composition Root** | [`cmd/server/main.go`](../../server/cmd/server/main.go) | Loads configuration, builds every module, wires them together, listens for `SIGINT`/`SIGTERM`, and calls `App.Run`. |
 | **Config & Logger** | [`internal/config`](../../server/internal/config/config.go), [`internal/logger`](../../server/internal/logger/logger.go) | Loads `.env` / environment / CLI settings into typed structs; wraps Go's `slog` logger with explicit `Options` injection. |
 | **Application** | [`internal/app`](../../server/internal/app/app.go) | Owns the server startup sequence (`Game` -> `Network`), handles fatal errors, and coordinates ordered shutdown (`Network` -> `Game` -> shared `events.Bus`). |
-| **Authentication** | [`internal/auth`](../../server/internal/auth/service.go) | Registers accounts, verifies passwords, issues and revokes session tokens. Knows nothing about HTTP or WebSockets. |
+| **Authentication** | [`internal/auth`](../../server/internal/auth/service.go) | Registers accounts, hashes/verifies passwords (`BcryptHasher`), issues and revokes Bearer session tokens. Knows nothing about HTTP, WebSockets, or SQL. |
+| **Storage** | [`internal/storage`](../../server/internal/storage/db.go) | Runs embedded SQL migrations and implements shared ANSI SQL stores (`AccountStore`, `TokenStore`) over `database/sql` behind a pluggable dialect (`sqlite` today, `postgres` later). |
 | **Network** | [`internal/network`](../../server/internal/network/network.go) | Runs the HTTP REST endpoints (`/api/info`, `/api/health`, `/api/auth/*`), upgrades WebSocket connections (`/ws`), gates every socket on a 5-second handshake, tracks active clients, and translates wire JSON. |
 | **Protocol** | [`internal/protocol`](../../server/internal/protocol/protocol.go) | Defines the JSON message envelope (`request` / `response` / `event`), action names, payload structs, and 4-digit error codes shared with the TypeScript client. |
 | **Shared Event Bus** | [`internal/events`](../../server/internal/events/bus.go) | Synchronous in-process pub/sub bus connecting `Network` and `Game` without importing each other's implementation packages. |
@@ -101,7 +102,7 @@ One rule keeps concurrency manageable in the Go server: **mutable state has a si
 
 | Data | Owner | How other code interacts with it |
 |---|---|---|
-| Accounts & Bearer session tokens | [`auth.Service`](../../server/internal/auth/service.go) (`MemoryAccountStore`, `MemoryTokenStore`) | Accessed via `AuthService` methods (thread-safe via store mutexes). |
+| Accounts & Bearer session tokens | [`auth.Service`](../../server/internal/auth/service.go) backed by [`storage.DB`](../../server/internal/storage/db.go) (`sqlite`) or in-memory stores | Accessed via `AuthService` methods; SQLite serializes DB access via `MaxOpenConns(1)` in WAL mode. |
 | Active HTTP server & WebSocket connections | [`network.Network`](../../server/internal/network/network.go), `hub`, `wsHandler`, `client` | `client` goroutines own socket I/O; `hub.mu` coordinates active connection lookup/removal. |
 | Pending events waiting for a simulation tick | [`gameInbox`](../../server/internal/game/inbox.go) | Producers call `enqueue` from `events.Bus` callbacks; `Game.Run` takes batches once per tick under `inbox.mu`. |
 | World stages, entities, components, player sessions, tick count | [`game.Game`](../../server/internal/game/game.go) | Mutated **only** by the single `Game.Run` goroutine (and `Game`'s shutdown finalizer after `Run` exits). Zero locks inside ECS stores or gameplay systems. |
@@ -126,7 +127,7 @@ To avoid mistaking planned features for current guarantees, here is what exists 
 
 | Area | Implemented Today | Future Direction (Not Yet Built) |
 |---|---|---|
-| **Accounts & tokens** | In-memory maps (`auth.NewInMemory`) behind `AccountStore` / `TokenStore` interfaces; accounts vanish when the process stops. | Persistent database storage (e.g., SQLite) implementing the same store interfaces. |
+| **Accounts & tokens** | Persisted in SQLite (`DB_DRIVER=sqlite`, default `var/freelands.db`) using `BcryptHasher` and SHA-256 `token_hash` via shared portable SQL stores behind `AccountStore` / `TokenStore` (`memory` optional outside production). | Add `dialect_postgres.go` for `DB_DRIVER=postgres` without rewriting shared repositories. |
 | **Player identity** | One player per account: `stage.PlayerID` equals `AccountID` (`Game.handleConnect`). | Persistent character records separated from account credentials. |
 | **Wire format** | UTF-8 JSON envelopes (`internal/protocol`) over HTTP/1.1 + WebSocket. | Binary wire codec behind the same `game_adapter.go` boundary. |
 | **World & topology** | Single server process loading all JSON stages from `data/` into memory at startup. | Persistent world state, combat/inventory systems, additional stages. |

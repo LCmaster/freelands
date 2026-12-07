@@ -51,6 +51,10 @@ yarn-error.log*
 pnpm-debug.log*
 tmp/
 temp/
+var/
+*.db
+*.db-wal
+*.db-shm
 
 # Vite
 vite.config.js.timestamp-*

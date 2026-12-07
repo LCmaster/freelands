@@ -22,6 +22,10 @@ func validConfig() config.Config {
 		AuthConfig: config.AuthConfig{
 			TokenTTL: 24 * time.Hour,
 		},
+		DatabaseConfig: config.DatabaseConfig{
+			DBDriver: "sqlite",
+			DBDSN:    "var/freelands.db",
+		},
 		ServerConfig: config.ServerConfig{
 			Host:              "localhost",
 			Port:              4321,
@@ -143,6 +147,24 @@ func TestValidateRejectsInvalidFields(t *testing.T) {
 				c.AllowedOrigins = []string{"*"}
 			},
 			wantErr: "wildcard '*'",
+		},
+		{
+			name:    "unsupported db driver",
+			mutate:  func(c *config.Config) { c.DBDriver = "mysql" },
+			wantErr: "DB_DRIVER",
+		},
+		{
+			name:    "empty sqlite dsn",
+			mutate:  func(c *config.Config) { c.DBDriver = "sqlite"; c.DBDSN = "  " },
+			wantErr: "DB_DSN",
+		},
+		{
+			name: "memory db in production",
+			mutate: func(c *config.Config) {
+				c.Env = config.EnvProduction
+				c.DBDriver = "memory"
+			},
+			wantErr: "DB_DRIVER cannot be memory",
 		},
 	}
 

@@ -39,9 +39,13 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
     | interface   v
     |    +----------------+            Leaf Contracts (no module imports):
     |    | internal/auth  |            - internal/events        (stdlib only)
-    |    +----------------+            - internal/network/events (uuid only)
-    |                                  - internal/game/events   (uuid only)
-    +--------------------------------> - internal/protocol      (wire JSON)
+    |    +--------+-------+            - internal/network/events (uuid only)
+    |             |                    - internal/game/events   (uuid only)
+    |             v                    - internal/protocol      (wire JSON)
+    |    +----------------+
+    |    |internal/storage|  SQLite today (`dialect_sqlite.go`), PostgreSQL later
+    |    +----------------+
+    +---------------------------------> - internal/protocol      (wire JSON)
 ```
 
 | Package | Owns | Communicates Via | Forbidden Imports |
@@ -53,7 +57,8 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
 | `internal/network` | HTTP REST, WS upgrade & auth gate, `hub`, `client`, `gameAdapter` | `network.AuthService` -> `auth`; `events.Bus` <-> `game` | `internal/game` (except `internal/game/events`), `internal/config` |
 | `internal/network/events` | `SessionID`, `SessionConnected`, `SessionDisconnected` | Value types on `events.Bus` | `internal/protocol`, `internal/network`, `internal/game`, `internal/auth` |
 | `internal/protocol` | Wire envelopes, `Action*`, CSNN errors, JSON payloads | Used solely by `internal/network` (+ integration tests) | Any `internal/*` package |
-| `internal/auth` | Account registration, Bearer sessions, `PasswordHasher` | Sync methods matching `network.AuthService` | `net/http`, `websocket`, `internal/network`, `internal/game`, `internal/events` |
+| `internal/auth` | Account registration, Bearer sessions, `BcryptHasher` | Sync methods matching `network.AuthService`; `AccountStore` / `TokenStore` | `net/http`, `websocket`, `database/sql`, `internal/network`, `internal/game`, `internal/events` |
+| `internal/storage` | Shared ANSI SQL repositories, embedded migrations, dialect adapter | Implements `auth.AccountStore`, `auth.TokenStore` | `net/http`, `internal/network`, `internal/game`, `internal/config` |
 | `internal/game` | Simulation loop, `gameInbox`, `sessionRegistry`, `router`, snapshots | `events.Bus` (`network/events`, `game/events`); `stage.EventBus` | `internal/protocol`, `internal/network`, `internal/auth`, `internal/config` |
 | `internal/game/events` | Inbound `*Requested`, outbound facts, `EntityView`, `RejectionCode` | Value types on `events.Bus` | `internal/protocol`, `internal/network`, `internal/game` |
 | `internal/game/stage` | Stage catalog loader, ECS `Store`/`Query`, `Transform`, `stage.EventBus` | Mutated synchronously by `game` / `systems`; emits `stage.*Event` | `internal/events`, `internal/network`, `internal/protocol`, `internal/game/events` |
@@ -66,13 +71,14 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
 
 ### Construction (`server/cmd/server/main.go`)
 
-1. `config.Load()` parses `.env` / `server/.env`, environment variables, and CLI flags, then validates invariants.
+1. `config.Load()` parses `.env` / `server/.env`, environment variables, and CLI flags, then validates invariants (`DB_DRIVER`, `DB_DSN`, etc.).
 2. `logger.New(...)` builds the root logger; each module receives `log.WithModule("<name>")`.
-3. `events.NewBus()` creates the shared app-scoped bus.
-4. `auth.NewInMemory(...)` initializes `AccountStore`, `TokenStore`, and `SaltedSHA256Hasher`.
-5. `network.New(opts, bus, authSvc)` configures REST routes, builds `hub`, `wsHandler`, and `gameAdapter`, and **subscribes `gameAdapter`'s outbound handlers to `bus` immediately**. It does not open a socket yet.
-6. `game.New(opts, bus)` builds `sessionRegistry`, `stage.EventBus`, `systems`, `router`, and `gameInbox`, and wires internal `stage.On(gameEvents, g.handleStageTransition)`. **`Game` does not subscribe to `events.Bus` in `New()`.**
-7. `app.New(opts, bus, netMod, gameMod)` validates non-nil dependencies and `ShutdownTimeout > 0`.
+3. `storage.Open(...)` (when `DB_DRIVER=sqlite`) opens SQLite in WAL mode, runs embedded forward-only migrations (`0001_init_auth.sql`), prunes expired sessions, and registers `defer db.Close()` so the DB closes strictly after `App.Run` completes teardown. (`DB_DRIVER=memory` uses `MemoryAccountStore` / `MemoryTokenStore` outside production.)
+4. `events.NewBus()` creates the shared app-scoped bus.
+5. `auth.New(...)` wires the selected `AccountStore` / `TokenStore` with `auth.NewBcryptHasher(0)`.
+6. `network.New(opts, bus, authSvc)` configures REST routes, builds `hub`, `wsHandler`, and `gameAdapter`, and **subscribes `gameAdapter`'s outbound handlers to `bus` immediately**. It does not open a socket yet.
+7. `game.New(opts, bus)` builds `sessionRegistry`, `stage.EventBus`, `systems`, `router`, and `gameInbox`, and wires internal `stage.On(gameEvents, g.handleStageTransition)`. **`Game` does not subscribe to `events.Bus` in `New()`.**
+8. `app.New(opts, bus, netMod, gameMod)` validates non-nil dependencies and `ShutdownTimeout > 0`.
 
 ### Startup & Teardown Timeline (`internal/app/app.go`)
 

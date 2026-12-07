@@ -9,7 +9,7 @@ import (
 
 var (
 	ErrInvalidUsername    = errors.New("auth: username must be between 3 and 32 characters")
-	ErrInvalidPassword    = errors.New("auth: password must be between 8 and 128 characters")
+	ErrInvalidPassword    = errors.New("auth: password must be between 8 characters and 72 bytes")
 	ErrUsernameTaken      = errors.New("auth: username is already taken")
 	ErrInvalidCredentials = errors.New("auth: invalid credentials")
 	ErrInvalidToken       = errors.New("auth: invalid token")

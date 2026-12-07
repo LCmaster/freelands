@@ -17,7 +17,7 @@ const (
 	minUsernameLength = 3
 	maxUsernameLength = 32
 	minPasswordLength = 8
-	maxPasswordLength = 128
+	maxPasswordBytes  = 72
 	tokenBytes        = 32
 )
 
@@ -71,7 +71,7 @@ func (s *Service) Register(ctx context.Context, username, password string) (Iden
 		return Identity{}, ErrInvalidUsername
 	}
 	passLen := utf8.RuneCountInString(password)
-	if passLen < minPasswordLength || passLen > maxPasswordLength {
+	if passLen < minPasswordLength || len(password) > maxPasswordBytes {
 		return Identity{}, ErrInvalidPassword
 	}
 

@@ -22,6 +22,7 @@ server/
 │   │   ├── stage/                 # Self-contained stage ECS Store/Query, game EventBus, Transform, loader
 │   │   └── systems/               # Focused gameplay systems (Movement, Door, Dialogue)
 │   ├── logger/                    # Self-contained structured logger with typed fields and explicit DI
+│   ├── storage/                   # Shared SQL repositories, embedded migrations, and SQLite dialect
 │   ├── network/
 │   │   ├── events/                # Transport session lifecycle events (SessionConnected / SessionDisconnected)
 │   │   ├── network.go             # HTTP server lifecycle, routing, and Options
@@ -93,6 +94,8 @@ Loaded in precedence order: defaults < `.env` / `server/.env` < environment vari
 | `LOG_LEVEL` | `--log-level` | `info` | `debug`, `info`, `warn`, or `error` (`server/.env` sets `debug`) |
 | `LOG_FORMAT` | `--log-format` | `text` | `text` or `json` |
 | `AUTH_TOKEN_TTL` | `--auth-token-ttl` | `24h` | Session token lifetime |
+| `DB_DRIVER` | `--db-driver` | `sqlite` | Storage driver (`sqlite` or `memory`; `memory` rejected in `production`) |
+| `DB_DSN` | `--db-dsn` | `var/freelands.db` | Database connection string or SQLite file path |
 | `SERVER_HOST` | `-H`, `--host` | `localhost` | Bind interface |
 | `SERVER_PORT` | `-p`, `--port` | `4321` | Listening port (`1`–`65535`) |
 | `SERVER_SHUTDOWN_TIMEOUT` | `--shutdown-timeout` | `10s` | Graceful HTTP/game shutdown timeout |

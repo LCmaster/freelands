@@ -27,9 +27,9 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 
 ### [`cmd/server`](../../server/cmd/server/main.go)
 * **Owns:** Process entry point, build-time `Version`, OS signal listener (`SIGINT`/`SIGTERM`), module construction.
-* **Responsible for:** Loading `config`, creating `logger`, `events.Bus`, `auth.Service`, `network.Network`, `game.Game`, and `app.App`, then calling `application.Run(ctx)`.
+* **Responsible for:** Loading `config`, opening/migrating `storage.DB` (when `DB_DRIVER=sqlite`), creating `logger`, `events.Bus`, `auth.Service`, `network.Network`, `game.Game`, and `app.App`, running `application.Run(ctx)`, and closing `storage.DB` on exit.
 * **Should NOT do:** Business logic, HTTP handling, game rules, or shutdown coordination beyond canceling `ctx`.
-* **Key dependencies:** Imports `config`, `logger`, `events`, `auth`, `network`, `game`, and `app`.
+* **Key dependencies:** Imports `config`, `logger`, `events`, `auth`, `storage`, `network`, `game`, and `app`.
 
 ### [`internal/config`](../../server/internal/config/config.go)
 * **Owns:** Reading and validating `.env` / environment / CLI configuration into typed structs (`Config`).
@@ -51,9 +51,14 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 * **Should NOT do:** Know anything about sessions, gameplay, or protocol types (stdlib only).
 
 ### [`internal/auth`](../../server/internal/auth/service.go)
-* **Owns:** Account registration, credential hashing/verification, Bearer session token creation, lookup, expiration, and revocation.
-* **Responsible for:** Enforcing username/password rules and protecting in-memory account/token stores behind narrow interfaces (`AccountStore`, `TokenStore`, `PasswordHasher`).
-* **Should NOT do:** Know HTTP status codes, JSON envelopes, WebSockets, or `events.Bus`.
+* **Owns:** Account registration, credential hashing/verification (`BcryptHasher`), Bearer session token creation, lookup, expiration, and revocation.
+* **Responsible for:** Enforcing username/password rules and delegating persistence through narrow store interfaces (`AccountStore`, `TokenStore`, `PasswordHasher`).
+* **Should NOT do:** Know HTTP status codes, JSON envelopes, WebSockets, SQL, or `events.Bus`.
+
+### [`internal/storage`](../../server/internal/storage/db.go)
+* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`), embedded forward-only SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
+* **Responsible for:** Opening and migrating the configured database (`sqlite`), pruning expired auth sessions on startup, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`), and allowing a future `postgres` dialect without changing store code.
+* **Should NOT do:** Know HTTP/WebSockets, game simulation ticks, or business validation rules (owned by `auth` / `game`).
 
 ### [`internal/protocol`](../../server/internal/protocol/protocol.go)
 * **Owns:** The wire envelope (`Message`), `MsgRequest`/`MsgResponse`/`MsgEvent`, wire action strings (`Action*`), JSON payload structs, payload validation, and 4-digit CSNN `ErrorCode`s.

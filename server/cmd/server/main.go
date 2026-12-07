@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/LCmaster/freelands/server/internal/app"
 	"github.com/LCmaster/freelands/server/internal/auth"
@@ -15,18 +16,27 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
+	"github.com/LCmaster/freelands/server/internal/storage"
 )
 
 var Version = "0.1.0"
 
 func main() {
-	cfg, err := config.Load()
-	if errors.Is(err, config.ErrHelp) {
-		os.Exit(0)
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "invalid configuration: %v\n", err)
+	if err := run(); err != nil {
+		if errors.Is(err, config.ErrHelp) {
+			os.Exit(0)
+		}
 		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		if !errors.Is(err, config.ErrHelp) {
+			fmt.Fprintf(os.Stderr, "invalid configuration: %v\n", err)
+		}
+		return err
 	}
 
 	log := logger.New(logger.Options{
@@ -40,11 +50,40 @@ func main() {
 		logger.Bool("debug", cfg.Debug),
 	)
 
-	bus := events.NewBus()
-	authSvc := auth.NewInMemory(auth.Options{
+	authOpts := auth.Options{
 		TokenTTL: cfg.TokenTTL,
 		Logger:   log.WithModule("auth"),
-	})
+	}
+	var authSvc *auth.Service
+	switch cfg.DBDriver {
+	case storage.DriverSQLite:
+		startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
+		db, err := storage.Open(startupCtx, storage.Options{
+			Driver: cfg.DBDriver,
+			DSN:    cfg.DBDSN,
+			Logger: log.WithModule("storage"),
+		})
+		cancelStartup()
+		if err != nil {
+			log.Error("Failed to initialize storage", logger.Err(err))
+			return err
+		}
+		defer func() {
+			if closeErr := db.Close(); closeErr != nil {
+				log.Error("Failed to close database", logger.Err(closeErr))
+			}
+		}()
+		authSvc = auth.New(authOpts, db.Accounts(), db.Tokens(), auth.NewBcryptHasher(0))
+	case storage.DriverMemory:
+		log.Warn("Using ephemeral in-memory storage; accounts and sessions will not survive restart")
+		authSvc = auth.New(authOpts, auth.NewMemoryAccountStore(), auth.NewMemoryTokenStore(), auth.NewBcryptHasher(0))
+	default:
+		err := fmt.Errorf("%w: %q", storage.ErrUnsupportedDriver, cfg.DBDriver)
+		log.Error("Unsupported storage driver", logger.Err(err))
+		return err
+	}
+
+	bus := events.NewBus()
 
 	netMod := network.New(network.Options{
 		Name:              cfg.Name,
@@ -83,7 +122,7 @@ func main() {
 	)
 	if err != nil {
 		log.Error("Failed to initialize application", logger.Err(err))
-		os.Exit(1)
+		return err
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -91,6 +130,7 @@ func main() {
 
 	if err := application.Run(ctx); err != nil {
 		log.Error("Application stopped with error", logger.Err(err))
-		os.Exit(1)
+		return err
 	}
+	return nil
 }

@@ -38,6 +38,11 @@ type AuthConfig struct {
 	TokenTTL time.Duration `arg:"--auth-token-ttl,env:AUTH_TOKEN_TTL" default:"24h" help:"auth session token lifetime"`
 }
 
+type DatabaseConfig struct {
+	DBDriver string `arg:"--db-driver,env:DB_DRIVER" default:"sqlite" help:"storage driver (sqlite, memory)"`
+	DBDSN    string `arg:"--db-dsn,env:DB_DSN" default:"var/freelands.db" help:"database connection string or SQLite file path"`
+}
+
 type ServerConfig struct {
 	Host              string        `arg:"-H,--host,env:SERVER_HOST" default:"localhost" help:"server host interface"`
 	Port              int           `arg:"-p,--port,env:SERVER_PORT" default:"4321" help:"server listening port"`
@@ -64,6 +69,7 @@ type Config struct {
 	AppConfig
 	LogConfig
 	AuthConfig
+	DatabaseConfig
 	ServerConfig
 	GameConfig
 }
@@ -97,6 +103,8 @@ func (c *Config) Validate() error {
 	c.Level = strings.ToLower(strings.TrimSpace(c.Level))
 	c.Format = strings.ToLower(strings.TrimSpace(c.Format))
 	c.Host = strings.TrimSpace(c.Host)
+	c.DBDriver = strings.ToLower(strings.TrimSpace(c.DBDriver))
+	c.DBDSN = strings.TrimSpace(c.DBDSN)
 	c.DataDir = strings.TrimSpace(c.DataDir)
 	c.DefaultStage = strings.TrimSpace(c.DefaultStage)
 
@@ -133,6 +141,18 @@ func (c *Config) Validate() error {
 
 	if c.TokenTTL <= 0 {
 		errs = append(errs, fmt.Errorf("AUTH_TOKEN_TTL must be > 0 (got %s)", c.TokenTTL))
+	}
+
+	switch c.DBDriver {
+	case "sqlite", "memory":
+	default:
+		errs = append(errs, fmt.Errorf("DB_DRIVER must be sqlite or memory (got %q)", c.DBDriver))
+	}
+	if c.Env == EnvProduction && c.DBDriver == "memory" {
+		errs = append(errs, errors.New("DB_DRIVER cannot be memory in production"))
+	}
+	if c.DBDriver == "sqlite" && c.DBDSN == "" {
+		errs = append(errs, errors.New("DB_DSN cannot be empty when DB_DRIVER=sqlite"))
 	}
 
 	if c.Host == "" {
