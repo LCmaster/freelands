@@ -1,1 +1,1 @@
-export type { EntitySnapshot } from '#lib/protocol/index.ts';
+export type { EntitySnapshot, HealthSnapshot } from '#lib/protocol/index.ts';

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { T, useTask } from '@threlte/core';
 	import * as THREE from 'three';
+	import CharacterNameplate from './CharacterNameplate.svelte';
 	import Interactable from './Interactable.svelte';
 	import type { EntitySnapshot } from './types';
 
@@ -131,6 +132,10 @@
 {/snippet}
 
 <T.Group name={entity.id} bind:ref={group}>
+	{#if entity.kind === 'player' && (entity.name || entity.health)}
+		<CharacterNameplate name={entity.name} health={entity.health} {isLocalPlayer} />
+	{/if}
+
 	{#if entity.interactable}
 		<Interactable
 			label={entity.interactable.label}

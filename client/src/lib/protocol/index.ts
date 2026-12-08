@@ -102,12 +102,19 @@ export interface DoorSnapshot {
 	is_open: boolean;
 }
 
+export interface HealthSnapshot {
+	current: number;
+	maximum: number;
+}
+
 export interface EntitySnapshot {
 	id: string;
 	kind: string;
 	archetype_id?: string;
+	name?: string;
 	position: Vec3Payload;
 	rotation: QuatPayload;
+	health?: HealthSnapshot;
 	interactable?: InteractableSnapshot;
 	door?: DoorSnapshot;
 }
@@ -330,14 +337,26 @@ function isDoorSnapshot(value: unknown): value is DoorSnapshot {
 	return typeof value.is_open === 'boolean';
 }
 
+function isHealthSnapshot(value: unknown): value is HealthSnapshot {
+	if (!isRecord(value)) return false;
+	return (
+		isFiniteNumber(value.current) &&
+		isFiniteNumber(value.maximum) &&
+		value.current >= 0 &&
+		value.maximum >= 0
+	);
+}
+
 function isEntitySnapshot(value: unknown): value is EntitySnapshot {
 	if (!isRecord(value)) return false;
 	return (
 		typeof value.id === 'string' &&
 		typeof value.kind === 'string' &&
 		(value.archetype_id === undefined || typeof value.archetype_id === 'string') &&
+		(value.name === undefined || typeof value.name === 'string') &&
 		isVec3(value.position) &&
 		isQuat(value.rotation) &&
+		(value.health === undefined || isHealthSnapshot(value.health)) &&
 		(value.interactable === undefined || isInteractableSnapshot(value.interactable)) &&
 		(value.door === undefined || isDoorSnapshot(value.door))
 	);

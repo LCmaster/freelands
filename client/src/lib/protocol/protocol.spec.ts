@@ -146,15 +146,21 @@ describe('shared protocol fixtures', () => {
 			expect(localId).not.toBe(
 				(handshakeFixture!.message.payload as { character_id: string }).character_id
 			);
-			expect(
-				parsedInitial.payload.entities.some((e) => e.id === localId && e.kind === 'player')
-			).toBe(true);
+			const localPlayer = parsedInitial.payload.entities.find(
+				(e) => e.id === localId && e.kind === 'player'
+			);
+			expect(localPlayer).toBeDefined();
+			expect(localPlayer?.name).toBe('Aldric');
+			expect(localPlayer?.health).toEqual({ current: 125, maximum: 125 });
 		}
 
 		const parsedPeriodic = parseServerMessage(JSON.stringify(periodicFixture!.message));
 		expect(parsedPeriodic?.action).toBe('snapshot');
 		if (parsedPeriodic?.action === 'snapshot') {
 			expect(parsedPeriodic.payload.local_entity_id).toBeUndefined();
+			const player = parsedPeriodic.payload.entities.find((e) => e.kind === 'player');
+			expect(player?.name).toBe('Aldric');
+			expect(player?.health).toEqual({ current: 125, maximum: 125 });
 		}
 
 		for (const badLocalId of [123, '', '   ', null]) {
@@ -166,6 +172,48 @@ describe('shared protocol fixtures', () => {
 					tick: 1,
 					local_entity_id: badLocalId,
 					entities: []
+				}
+			});
+			expect(parseServerMessage(malformed)).toBeNull();
+		}
+
+		for (const badEntity of [
+			{
+				id: 'a1111111-1111-4111-8111-111111111111',
+				kind: 'player',
+				name: 123,
+				position: { x: 0, y: 0, z: 0 },
+				rotation: { x: 0, y: 0, z: 0, w: 1 }
+			},
+			{
+				id: 'a1111111-1111-4111-8111-111111111111',
+				kind: 'player',
+				position: { x: 0, y: 0, z: 0 },
+				rotation: { x: 0, y: 0, z: 0, w: 1 },
+				health: { current: -1, maximum: 100 }
+			},
+			{
+				id: 'a1111111-1111-4111-8111-111111111111',
+				kind: 'player',
+				position: { x: 0, y: 0, z: 0 },
+				rotation: { x: 0, y: 0, z: 0, w: 1 },
+				health: { current: 100, maximum: 'bad' }
+			},
+			{
+				id: 'a1111111-1111-4111-8111-111111111111',
+				kind: 'player',
+				position: { x: 0, y: 0, z: 0 },
+				rotation: { x: 0, y: 0, z: 0, w: 1 },
+				health: { current: 100 }
+			}
+		]) {
+			const malformed = JSON.stringify({
+				type: 'event',
+				action: 'snapshot',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					tick: 1,
+					entities: [badEntity]
 				}
 			});
 			expect(parseServerMessage(malformed)).toBeNull();
