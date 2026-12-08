@@ -30,8 +30,14 @@ func NewCharacterID() CharacterID {
 func (aid AccountID) String() string {
 	return uuid.UUID(aid).String()
 }
+func (aid AccountID) IsNil() bool {
+	return uuid.UUID(aid) == uuid.Nil
+}
 func (cid CharacterID) String() string {
 	return uuid.UUID(cid).String()
+}
+func (cid CharacterID) IsNil() bool {
+	return uuid.UUID(cid) == uuid.Nil
 }
 
 func (aid AccountID) MarshalText() ([]byte, error) { return uuid.UUID(aid).MarshalText() }

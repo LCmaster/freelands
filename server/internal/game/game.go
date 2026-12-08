@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
@@ -739,17 +740,10 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 		return
 	}
 
-	playerID := stage.PlayerID(evt.AccountID)
-	name := evt.Username
-	if name == "" {
-		name = "Adventurer-" + uuid.UUID(playerID).String()[:6]
-	}
-
 	sess := &playerSession{
 		sessionID: evt.SessionID,
 		player: &stage.Player{
-			ID:   playerID,
-			Name: name,
+			Character: evt.Character,
 		},
 		pendingStageID: defStage.ID,
 		pendingSpawn:   stage.DefaultSpawnPoint,
@@ -766,8 +760,8 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	})
 
 	g.logger.Info("Player connected to game",
-		logger.String("player_id", playerID.String()),
-		logger.String("player_name", name),
+		logger.String("character_id", sess.player.ID.String()),
+		logger.String("player_name", sess.player.Name),
 		logger.String("pending_stage", defStage.Name),
 	)
 }
@@ -794,10 +788,10 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 
 	if recipients := g.router.stageRecipients(s, sess.player.ID); len(recipients) > 0 {
 		g.bus.Publish(gameevents.PlayerLeftStage{
-			Recipients: recipients,
-			StageID:    uuid.UUID(s.ID),
-			PlayerID:   uuid.UUID(sess.player.ID),
-			EntityID:   uuid.UUID(entityID),
+			Recipients:  recipients,
+			StageID:     uuid.UUID(s.ID),
+			CharacterID: uuid.UUID(sess.player.ID),
+			EntityID:    uuid.UUID(entityID),
 		})
 	}
 
@@ -809,7 +803,7 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 }
 
 func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
-	sess, ok := g.sessions.getByPlayer(evt.PlayerID)
+	sess, ok := g.sessions.getByPlayer(evt.CharacterID)
 	if !ok {
 		return
 	}
@@ -824,10 +818,10 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 
 	if recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID); len(recipients) > 0 {
 		g.bus.Publish(gameevents.PlayerLeftStage{
-			Recipients: recipients,
-			StageID:    uuid.UUID(evt.FromStage.ID),
-			PlayerID:   uuid.UUID(sess.player.ID),
-			EntityID:   uuid.UUID(entityID),
+			Recipients:  recipients,
+			StageID:     uuid.UUID(evt.FromStage.ID),
+			CharacterID: uuid.UUID(sess.player.ID),
+			EntityID:    uuid.UUID(entityID),
 		})
 	}
 
@@ -858,7 +852,7 @@ func (g *Game) broadcastSnapshots() {
 		if !s.IsActive() {
 			continue
 		}
-		recipients := g.router.stageRecipients(s, stage.PlayerID{})
+		recipients := g.router.stageRecipients(s, character.CharacterID{})
 		if len(recipients) == 0 {
 			continue
 		}

@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
@@ -56,11 +57,11 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 
 	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
 		r.bus.Publish(gameevents.PlayerJoinedStage{
-			Recipients: others,
-			StageID:    uuid.UUID(s.ID),
-			PlayerID:   uuid.UUID(sess.player.ID),
-			PlayerName: sess.player.Name,
-			Entity:     buildEntityView(s, avatarID),
+			Recipients:  others,
+			StageID:     uuid.UUID(s.ID),
+			CharacterID: uuid.UUID(sess.player.ID),
+			PlayerName:  sess.player.Name,
+			Entity:      buildEntityView(s, avatarID),
 		})
 	}
 
@@ -77,17 +78,17 @@ func (r *router) handleChat(evt gameevents.ChatRequested) {
 		return
 	}
 
-	recipients := r.stageRecipients(s, stage.PlayerID{})
+	recipients := r.stageRecipients(s, character.CharacterID{})
 	if len(recipients) == 0 {
 		return
 	}
 
 	r.bus.Publish(gameevents.ChatMessageBroadcast{
-		Recipients: recipients,
-		StageID:    uuid.UUID(s.ID),
-		PlayerID:   uuid.UUID(sess.player.ID),
-		PlayerName: sess.player.Name,
-		Text:       evt.Text,
+		Recipients:  recipients,
+		StageID:     uuid.UUID(s.ID),
+		CharacterID: uuid.UUID(sess.player.ID),
+		PlayerName:  sess.player.Name,
+		Text:        evt.Text,
 	})
 }
 
@@ -201,7 +202,7 @@ func (r *router) requireActiveStage(sessionID uuid.UUID, correlationID string) (
 	return sess, s, true
 }
 
-func (r *router) stageRecipients(s *stage.Stage, exclude stage.PlayerID) []uuid.UUID {
+func (r *router) stageRecipients(s *stage.Stage, exclude character.CharacterID) []uuid.UUID {
 	recipients := make([]uuid.UUID, 0, len(s.Players))
 	for pid := range s.Players {
 		if !exclude.IsNil() && pid == exclude {

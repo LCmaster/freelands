@@ -3,6 +3,7 @@ package systems
 import (
 	"fmt"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
 
@@ -28,7 +29,7 @@ func resolveDoor(s *stage.Stage, actorID, targetID stage.EntityID, action string
 	return door, nil
 }
 
-func (d *Door) Open(s *stage.Stage, playerID stage.PlayerID, actorID, targetID stage.EntityID) error {
+func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, targetID stage.EntityID) error {
 	door, err := resolveDoor(s, actorID, targetID, stage.ActionDoorOpen)
 	if err != nil {
 		return err
@@ -41,10 +42,10 @@ func (d *Door) Open(s *stage.Stage, playerID stage.PlayerID, actorID, targetID s
 		}
 		if s.Events != nil {
 			s.Events.Emit(stage.DoorLockedEvent{
-				StageID:  s.ID,
-				PlayerID: playerID,
-				DoorID:   targetID,
-				Message:  replyMsg,
+				StageID:     s.ID,
+				CharacterID: characterID,
+				DoorID:      targetID,
+				Message:     replyMsg,
 			})
 		}
 		return &stage.DoorLockedError{Message: replyMsg}
@@ -54,7 +55,7 @@ func (d *Door) Open(s *stage.Stage, playerID stage.PlayerID, actorID, targetID s
 		if s.Events != nil {
 			s.Events.Emit(stage.StageTransitionEvent{
 				FromStage:     s,
-				PlayerID:      playerID,
+				CharacterID:   characterID,
 				TargetID:      targetID,
 				TargetStageID: portal.TargetStageID,
 				TargetSpawn:   portal.TargetSpawn,
@@ -70,15 +71,15 @@ func (d *Door) Open(s *stage.Stage, playerID stage.PlayerID, actorID, targetID s
 	}
 	if s.Events != nil {
 		s.Events.Emit(stage.DoorOpenedEvent{
-			StageID:  s.ID,
-			PlayerID: playerID,
-			DoorID:   targetID,
+			StageID:     s.ID,
+			CharacterID: characterID,
+			DoorID:      targetID,
 		})
 	}
 	return nil
 }
 
-func (d *Door) Close(s *stage.Stage, playerID stage.PlayerID, actorID, targetID stage.EntityID) error {
+func (d *Door) Close(s *stage.Stage, characterID character.CharacterID, actorID, targetID stage.EntityID) error {
 	door, err := resolveDoor(s, actorID, targetID, stage.ActionDoorClose)
 	if err != nil {
 		return err
@@ -91,9 +92,9 @@ func (d *Door) Close(s *stage.Stage, playerID stage.PlayerID, actorID, targetID 
 	}
 	if s.Events != nil {
 		s.Events.Emit(stage.DoorClosedEvent{
-			StageID:  s.ID,
-			PlayerID: playerID,
-			DoorID:   targetID,
+			StageID:     s.ID,
+			CharacterID: characterID,
+			DoorID:      targetID,
 		})
 	}
 	return nil

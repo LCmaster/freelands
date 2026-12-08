@@ -11,6 +11,7 @@
 	import MetalButton from '#lib/components/ui/MetalButton.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import TopBeamBar from '#lib/components/ui/TopBeamBar.svelte';
+	import { loadSelectedCharacter, saveSelectedCharacter } from '#lib/characters/selection.ts';
 	import { fetchCharacters, type Character } from '#lib/net/characters.ts';
 	import { fetchServerStatus, type ServerStatus } from '#lib/net/server-status.ts';
 
@@ -20,7 +21,7 @@
 	let characters = $state<Character[]>([]);
 	let charactersLoading = $state(true);
 	let charactersError = $state<string | null>(null);
-	let selectedCharacterId = $state<string | null>(null);
+	let selectedCharacterId = $state<string | null>(loadSelectedCharacter()?.id ?? null);
 
 	async function refreshServerStatus() {
 		statusLoading = true;
@@ -31,6 +32,13 @@
 	onMount(() => {
 		void refreshServerStatus();
 	});
+
+	async function enterWorld() {
+		const chosen = characters.find((c) => c.id === selectedCharacterId);
+		if (!chosen) return;
+		saveSelectedCharacter({ id: chosen.id, name: chosen.name });
+		await goto(resolve('/play'));
+	}
 
 	async function handleLogout() {
 		if (loggingOut) return;
@@ -162,7 +170,7 @@
 						variant="brass"
 						size="lg"
 						disabled={!selectedCharacterId}
-						onclick={() => void goto(resolve('/play'))}
+						onclick={() => void enterWorld()}
 						class="shadow-[0_12px_34px_rgba(0,0,0,0.92)]"
 					>
 						Enter the Frontier →

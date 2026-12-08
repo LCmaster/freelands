@@ -15,6 +15,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/app"
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
@@ -30,12 +31,13 @@ func newTestModules(t *testing.T, port int, dataDir string) (*events.Bus, *netwo
 	t.Helper()
 	bus := events.NewBus()
 	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	charSvc := character.New(character.NewMemoryCharacterStore())
 	netMod := network.New(network.Options{
 		Host:           "127.0.0.1",
 		Port:           port,
 		AllowedOrigins: []string{"*"},
 		Logger:         logger.Nop(),
-	}, bus, authSvc, nil)
+	}, bus, authSvc, charSvc)
 	gameMod := game.New(game.Options{
 		TickRateHz:   20,
 		DataDir:      dataDir,
@@ -49,6 +51,42 @@ func newTestHTTPClient() *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{DisableKeepAlives: true},
 	}
+}
+
+func createTestCharacter(t *testing.T, baseURL, token, name string) character.Character {
+	t.Helper()
+	body, err := json.Marshal(struct {
+		Name       string                        `json:"name"`
+		Attributes character.CharacterAttributes `json:"attributes"`
+	}{
+		Name:       name,
+		Attributes: character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
+	})
+	if err != nil {
+		t.Fatalf("marshal character request: %v", err)
+	}
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/characters", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("new character request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := newTestHTTPClient().Do(req)
+	if err != nil {
+		t.Fatalf("create character failed: %v", err)
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 creating character %q, got %d", name, resp.StatusCode)
+	}
+	var ch character.Character
+	if err := json.NewDecoder(resp.Body).Decode(&ch); err != nil {
+		t.Fatalf("decode character response: %v", err)
+	}
+	return ch
 }
 
 func waitNetworkReady(t *testing.T, netMod *network.Network, cancel context.CancelFunc) {
@@ -221,6 +259,8 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 		t.Fatalf("expected 200 login, got %d err=%v", loginResp.StatusCode, err)
 	}
 
+	ch := createTestCharacter(t, baseURL, login.Token, "Aldric")
+
 	reqCtx, reqCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer reqCancel()
 
@@ -234,6 +274,7 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 		ProtocolVersion: protocol.ProtocolVersion,
 		ClientVersion:   "0.1.0",
 		Token:           login.Token,
+		CharacterID:     ch.ID.String(),
 	})
 	hsReq, _ := (protocol.Message{
 		Type:      protocol.MsgRequest,
@@ -374,6 +415,8 @@ func dialAndEnterStage(t *testing.T, baseURL, addr, username string) *ws.Conn {
 		t.Fatalf("expected 200 login, got %d err=%v", loginResp.StatusCode, err)
 	}
 
+	ch := createTestCharacter(t, baseURL, login.Token, username)
+
 	reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -387,6 +430,7 @@ func dialAndEnterStage(t *testing.T, baseURL, addr, username string) *ws.Conn {
 		ProtocolVersion: protocol.ProtocolVersion,
 		ClientVersion:   "0.1.0",
 		Token:           login.Token,
+		CharacterID:     ch.ID.String(),
 	})
 	hsReq, _ := (protocol.Message{
 		Type:      protocol.MsgRequest,
@@ -593,12 +637,13 @@ func TestAppEmergencyShutdownWhenNetworkTimesOut(t *testing.T) {
 func TestAppGameFatalOverflowCoordinatesNetworkBeforeGameShutdown(t *testing.T) {
 	bus := events.NewBus()
 	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	charSvc := character.New(character.NewMemoryCharacterStore())
 	netMod := network.New(network.Options{
 		Host:           "127.0.0.1",
 		Port:           0,
 		AllowedOrigins: []string{"*"},
 		Logger:         logger.Nop(),
-	}, bus, authSvc, nil)
+	}, bus, authSvc, charSvc)
 	// TickRateHz=1 guarantees 3 synchronous disconnect publishes overflow LifecycleInboxSize=2 before tick runs.
 	gameMod := game.New(game.Options{
 		TickRateHz:         1,
@@ -746,12 +791,13 @@ func TestAppGameFatalOverflowCoordinatesNetworkBeforeGameShutdown(t *testing.T) 
 func TestAppConcurrentSignalAndGameFatalPreservesFatalError(t *testing.T) {
 	bus := events.NewBus()
 	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	charSvc := character.New(character.NewMemoryCharacterStore())
 	netMod := network.New(network.Options{
 		Host:           "127.0.0.1",
 		Port:           0,
 		AllowedOrigins: []string{"*"},
 		Logger:         logger.Nop(),
-	}, bus, authSvc, nil)
+	}, bus, authSvc, charSvc)
 	gameMod := game.New(game.Options{
 		TickRateHz:         1,
 		DataDir:            "../../../data",
@@ -858,13 +904,14 @@ func TestAppNetworkShutdownNonTimeoutFailureAndFatalAccept(t *testing.T) {
 		})
 
 		authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+		charSvc := character.New(character.NewMemoryCharacterStore())
 		netMod := network.New(network.Options{
 			Host:           "127.0.0.1",
 			Port:           0,
 			Listener:       fl,
 			AllowedOrigins: []string{"*"},
 			Logger:         logger.Nop(),
-		}, bus, authSvc, nil)
+		}, bus, authSvc, charSvc)
 		gameMod := game.New(game.Options{
 			TickRateHz:   20,
 			DataDir:      "../../../data",
@@ -912,13 +959,14 @@ func TestAppNetworkShutdownNonTimeoutFailureAndFatalAccept(t *testing.T) {
 		})
 
 		authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+		charSvc := character.New(character.NewMemoryCharacterStore())
 		netMod := network.New(network.Options{
 			Host:           "127.0.0.1",
 			Port:           0,
 			Listener:       fl,
 			AllowedOrigins: []string{"*"},
 			Logger:         logger.Nop(),
-		}, bus, authSvc, nil)
+		}, bus, authSvc, charSvc)
 		gameMod := game.New(game.Options{
 			TickRateHz:   20,
 			DataDir:      "../../../data",

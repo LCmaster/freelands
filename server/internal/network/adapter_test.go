@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
@@ -171,12 +172,13 @@ func TestWSHandlerRejectsAdmissionAfterBeginShutdown(t *testing.T) {
 	defer bus.Close()
 
 	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	charSvc := character.New(character.NewMemoryCharacterStore())
 	h := newHub()
 	adapter := newGameAdapter(h, bus, logger.Nop())
 	wsH := newWSHandler(wsConfig{
 		allowedOrigins: []string{"*"},
 		maxConns:       4,
-	}, h, bus, adapter, authSvc, logger.Nop())
+	}, h, bus, adapter, authSvc, charSvc, logger.Nop())
 
 	if wsH.isQuiescent() {
 		t.Fatal("expected handler not quiescent before shutdown")

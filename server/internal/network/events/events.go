@@ -1,6 +1,9 @@
 package events
 
-import "github.com/google/uuid"
+import (
+	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/google/uuid"
+)
 
 type SessionID = uuid.UUID
 
@@ -11,7 +14,7 @@ func NewSessionID() SessionID {
 type SessionConnected struct {
 	SessionID SessionID
 	AccountID uuid.UUID
-	Username  string
+	Character character.Character
 }
 
 type SessionDisconnected struct {

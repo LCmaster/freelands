@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
@@ -21,6 +22,7 @@ const (
 type client struct {
 	id           netevents.SessionID
 	identity     auth.Identity
+	character    character.Character
 	conn         *ws.Conn
 	logger       *logger.Logger
 	writeTimeout time.Duration
@@ -35,7 +37,7 @@ type client struct {
 	closeReason string
 }
 
-func newClient(conn *ws.Conn, identity auth.Identity, writeTimeout time.Duration, sendBufferSize int, log *logger.Logger) *client {
+func newClient(conn *ws.Conn, identity auth.Identity, character character.Character, writeTimeout time.Duration, sendBufferSize int, log *logger.Logger) *client {
 	if log == nil {
 		log = logger.Nop()
 	}
@@ -52,8 +54,9 @@ func newClient(conn *ws.Conn, identity auth.Identity, writeTimeout time.Duration
 	return &client{
 		id:           newID,
 		identity:     identity,
+		character:    character,
 		conn:         conn,
-		logger:       log.With(logger.String("client_id", newID.String()), logger.String("account_id", identity.AccountID.String())),
+		logger:       log.With(logger.String("client_id", newID.String()), logger.String("account_id", identity.AccountID.String()), logger.String("character_id", character.ID.String())),
 		writeTimeout: writeTimeout,
 		reliable:     make(chan protocol.Message, sendBufferSize),
 		snapshots:    make(chan protocol.Message, 1),

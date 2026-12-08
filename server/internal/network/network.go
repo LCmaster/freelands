@@ -156,7 +156,7 @@ func New(opts Options, bus *events.Bus, authSvc AuthService, charSvc CharacterSe
 		sendBufferSize: opts.WSSendBufferSize,
 		tickRateHz:     opts.TickRateHz,
 		maxConns:       maxConnections,
-	}, clientHub, bus, adapter, authSvc, log)
+	}, clientHub, bus, adapter, authSvc, charSvc, log)
 
 	apiPrefix := strings.TrimRight(apiEndpoint, "/")
 	mux := http.NewServeMux()

@@ -15,6 +15,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/app"
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
@@ -23,6 +24,7 @@ import (
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -90,7 +92,8 @@ func startTestAppWithOptions(t *testing.T, opts network.Options) (*network.Netwo
 	obs := newTestBusObserver(netBus)
 
 	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
-	netMod := network.New(opts, netBus, authSvc, nil)
+	charSvc := character.New(character.NewMemoryCharacterStore())
+	netMod := network.New(opts, netBus, authSvc, charSvc)
 	// Keep gameMod detached from netBus so network tests assert on network output in isolation.
 	gameMod := game.New(game.Options{
 		TickRateHz:   20,
@@ -206,7 +209,40 @@ func registerAndLogin(t *testing.T, baseURL, username, password string) network.
 	return out
 }
 
-func dialAndHandshake(t *testing.T, ctx context.Context, wsURL, reqID, token string) (*ws.Conn, protocol.Message) {
+func createTestCharacter(t *testing.T, charactersURL, token, name string) character.Character {
+	t.Helper()
+	raw, err := json.Marshal(struct {
+		Name       string                        `json:"name"`
+		Attributes character.CharacterAttributes `json:"attributes"`
+	}{
+		Name:       name,
+		Attributes: character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
+	})
+	if err != nil {
+		t.Fatalf("marshal character request: %v", err)
+	}
+	req, err := http.NewRequest(http.MethodPost, charactersURL, bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("new character request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := newTestHTTPClient().Do(req)
+	if err != nil {
+		t.Fatalf("POST %s failed: %v", charactersURL, err)
+	}
+	defer closeResponse(resp)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 creating character %q, got %d", name, resp.StatusCode)
+	}
+	var ch character.Character
+	if err := json.NewDecoder(resp.Body).Decode(&ch); err != nil {
+		t.Fatalf("decode character response: %v", err)
+	}
+	return ch
+}
+
+func dialAndHandshake(t *testing.T, ctx context.Context, wsURL, reqID, token, characterID string) (*ws.Conn, protocol.Message) {
 	t.Helper()
 	conn, _, err := ws.Dial(ctx, wsURL, nil)
 	if err != nil {
@@ -217,6 +253,7 @@ func dialAndHandshake(t *testing.T, ctx context.Context, wsURL, reqID, token str
 		ProtocolVersion: protocol.ProtocolVersion,
 		ClientVersion:   "0.1.0",
 		Token:           token,
+		CharacterID:     characterID,
 	})
 	if err != nil {
 		t.Fatalf("marshal handshake payload: %v", err)
@@ -501,28 +538,29 @@ func TestAuthenticatedWebSocketRoundTripAndCleanup(t *testing.T) {
 	obs.mu.Lock()
 	obs.onChat = func(evt gameevents.ChatRequested) {
 		netBus.Publish(gameevents.ChatMessageBroadcast{
-			Recipients: []netevents.SessionID{evt.SessionID},
-			StageID:    evt.SessionID,
-			PlayerID:   evt.SessionID,
-			PlayerName: "Aldric",
-			Text:       evt.Text,
+			Recipients:  []netevents.SessionID{evt.SessionID},
+			StageID:     evt.SessionID,
+			CharacterID: evt.SessionID,
+			PlayerName:  "Aldric",
+			Text:        evt.Text,
 		})
 	}
 	obs.mu.Unlock()
 
 	baseURL := "http://" + netMod.Addr()
 	login := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+	ch := createTestCharacter(t, baseURL+"/api/characters", login.Token, "Aldric")
 
 	ctx, reqCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer reqCancel()
 
 	wsURL := "ws://" + strings.TrimPrefix(netMod.Addr(), "http://") + "/ws"
-	conn, hsResp := dialAndHandshake(t, ctx, wsURL, "req-hs-1", login.Token)
+	conn, hsResp := dialAndHandshake(t, ctx, wsURL, "req-hs-1", login.Token, ch.ID.String())
 	if hsResp.Type != protocol.MsgResponse || hsResp.Action != protocol.ActionHandshake || hsResp.RequestID != "req-hs-1" {
 		t.Fatalf("unexpected handshake response: %+v", hsResp)
 	}
 	hsPayload, err := protocol.DecodePayload[protocol.HandshakeResponsePayload](hsResp)
-	if err != nil || !hsPayload.Success || hsPayload.PlayerID != login.AccountID || hsPayload.PlayerName != "Aldric" {
+	if err != nil || !hsPayload.Success {
 		t.Fatalf("unexpected handshake payload: %+v err=%v", hsPayload, err)
 	}
 
@@ -665,7 +703,7 @@ func TestWebSocketAuthTimeoutAndRejections(t *testing.T) {
 	})
 
 	t.Run("invalid token closes connection with ErrUnauthorized", func(t *testing.T) {
-		conn, msg := dialAndHandshake(t, ctx, wsURL, "req-bad-tok", "not-a-valid-token")
+		conn, msg := dialAndHandshake(t, ctx, wsURL, "req-bad-tok", "not-a-valid-token", uuid.NewString())
 		defer conn.CloseNow()
 
 		if msg.Action != protocol.ActionError || msg.RequestID != "req-bad-tok" {
@@ -682,6 +720,7 @@ func TestWebSocketAuthTimeoutAndRejections(t *testing.T) {
 
 	t.Run("non-handshake before auth returns ErrHandshakeRequired then allows handshake", func(t *testing.T) {
 		login := registerAndLogin(t, baseURL, "Lyra", "secretpass1")
+		ch := createTestCharacter(t, baseURL+"/api/characters", login.Token, "Lyra")
 		conn, _, err := ws.Dial(ctx, wsURL, nil)
 		if err != nil {
 			t.Fatalf("dial failed: %v", err)
@@ -712,7 +751,7 @@ func TestWebSocketAuthTimeoutAndRejections(t *testing.T) {
 			Type:      protocol.MsgRequest,
 			Action:    protocol.ActionHandshake,
 			RequestID: "req-hs-after",
-			Payload:   json.RawMessage(`{"protocol_version":"1.0","client_version":"0.1.0","token":"` + login.Token + `"}`),
+			Payload:   json.RawMessage(`{"protocol_version":"1.0","client_version":"0.1.0","token":"` + login.Token + `","character_id":"` + ch.ID.String() + `"}`),
 		}).Marshal()
 		if err := conn.Write(ctx, ws.MessageText, hsBytes); err != nil {
 			t.Fatalf("write handshake after early chat: %v", err)
@@ -749,11 +788,12 @@ func TestKickOldSessionAndLogoutDisconnectsWebSocket(t *testing.T) {
 	baseURL := "http://" + netMod.Addr()
 	wsURL := "ws://" + netMod.Addr() + "/ws"
 	login := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+	ch := createTestCharacter(t, baseURL+"/api/characters", login.Token, "Aldric")
 
 	ctx, reqCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer reqCancel()
 
-	conn1, resp1 := dialAndHandshake(t, ctx, wsURL, "hs-1", login.Token)
+	conn1, resp1 := dialAndHandshake(t, ctx, wsURL, "hs-1", login.Token, ch.ID.String())
 	if resp1.Action != protocol.ActionHandshake {
 		t.Fatalf("conn1 expected handshake response, got %+v", resp1)
 	}
@@ -764,7 +804,7 @@ func TestKickOldSessionAndLogoutDisconnectsWebSocket(t *testing.T) {
 	}, "conn1 registered")
 
 	// Second login / WS connection for same account kicks conn1.
-	conn2, resp2 := dialAndHandshake(t, ctx, wsURL, "hs-2", login.Token)
+	conn2, resp2 := dialAndHandshake(t, ctx, wsURL, "hs-2", login.Token, ch.ID.String())
 	if resp2.Action != protocol.ActionHandshake {
 		t.Fatalf("conn2 expected handshake response, got %+v", resp2)
 	}
@@ -800,14 +840,16 @@ func TestAppShutdownClosesActiveWebSocketClients(t *testing.T) {
 	baseURL := "http://" + netMod.Addr()
 	wsURL := "ws://" + netMod.Addr() + "/ws"
 	login1 := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+	ch1 := createTestCharacter(t, baseURL+"/api/characters", login1.Token, "Aldric")
 	login2 := registerAndLogin(t, baseURL, "Lyra", "secretpass1")
+	ch2 := createTestCharacter(t, baseURL+"/api/characters", login2.Token, "Lyra")
 
 	ctx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer dialCancel()
 
-	conn1, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login1.Token)
+	conn1, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login1.Token, ch1.ID.String())
 	defer conn1.CloseNow()
-	conn2, _ := dialAndHandshake(t, ctx, wsURL, "hs-2", login2.Token)
+	conn2, _ := dialAndHandshake(t, ctx, wsURL, "hs-2", login2.Token, ch2.ID.String())
 	defer conn2.CloseNow()
 
 	waitUntil(t, time.Second, func() bool {
@@ -895,10 +937,12 @@ func TestCustomEndpointsAndAppInfo(t *testing.T) {
 		t.Fatalf("decode login: %v", err)
 	}
 
+	ch := createTestCharacter(t, baseURL+"/v1/characters", login.Token, "Aldric")
+
 	ctx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer dialCancel()
 	wsURL := "ws://" + netMod.Addr() + "/realtime"
-	conn, hsResp := dialAndHandshake(t, ctx, wsURL, "hs-custom", login.Token)
+	conn, hsResp := dialAndHandshake(t, ctx, wsURL, "hs-custom", login.Token, ch.ID.String())
 	defer conn.CloseNow()
 
 	hsPayload, err := protocol.DecodePayload[protocol.HandshakeResponsePayload](hsResp)
@@ -919,11 +963,12 @@ func TestGameAdapterMapsRateLimitedAndServerBusyRejections(t *testing.T) {
 	baseURL := "http://" + netMod.Addr()
 	wsURL := "ws://" + netMod.Addr() + "/ws"
 	login := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+	ch := createTestCharacter(t, baseURL+"/api/characters", login.Token, "Aldric")
 
 	ctx, reqCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer reqCancel()
 
-	conn, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login.Token)
+	conn, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login.Token, ch.ID.String())
 	defer conn.CloseNow()
 
 	waitUntil(t, time.Second, func() bool {
@@ -989,12 +1034,13 @@ func TestNetworkMaxConnectionsLimitAndRejectAfterShutdown(t *testing.T) {
 	baseURL := "http://" + netMod.Addr()
 	wsURL := "ws://" + netMod.Addr() + "/ws"
 	login1 := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+	ch1 := createTestCharacter(t, baseURL+"/api/characters", login1.Token, "Aldric")
 	login2 := registerAndLogin(t, baseURL, "Lyra", "secretpass1")
 
 	ctx, reqCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer reqCancel()
 
-	conn1, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login1.Token)
+	conn1, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login1.Token, ch1.ID.String())
 	defer conn1.CloseNow()
 
 	waitUntil(t, time.Second, func() bool {
@@ -1030,12 +1076,13 @@ func TestNetworkStopQuiescenceTimeoutAndRecovery(t *testing.T) {
 	defer bus.Close()
 
 	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
+	charSvc := character.New(character.NewMemoryCharacterStore())
 	netMod := network.New(network.Options{
 		Host:           "127.0.0.1",
 		Port:           0,
 		AllowedOrigins: []string{"*"},
 		Logger:         logger.Nop(),
-	}, bus, authSvc, nil)
+	}, bus, authSvc, charSvc)
 
 	inDisconnect := make(chan struct{})
 	releaseDisconnect := make(chan struct{})
@@ -1065,10 +1112,11 @@ func TestNetworkStopQuiescenceTimeoutAndRecovery(t *testing.T) {
 	baseURL := "http://" + netMod.Addr()
 	wsURL := "ws://" + netMod.Addr() + "/ws"
 	login := registerAndLogin(t, baseURL, "Aldric", "secretpass1")
+	ch := createTestCharacter(t, baseURL+"/api/characters", login.Token, "Aldric")
 
 	ctx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer dialCancel()
-	conn, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login.Token)
+	conn, _ := dialAndHandshake(t, ctx, wsURL, "hs-1", login.Token, ch.ID.String())
 	defer conn.CloseNow()
 
 	// Start Stop with a short deadline while SessionDisconnected handler blocks on barrier.

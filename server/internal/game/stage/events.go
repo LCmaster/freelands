@@ -1,5 +1,7 @@
 package stage
 
+import "github.com/LCmaster/freelands/server/internal/character"
+
 type MovementStartedEvent struct {
 	StageID     StageID
 	EntityID    EntityID
@@ -8,34 +10,34 @@ type MovementStartedEvent struct {
 }
 
 type DoorOpenedEvent struct {
-	StageID  StageID
-	PlayerID PlayerID
-	DoorID   EntityID
+	StageID     StageID
+	CharacterID character.CharacterID
+	DoorID      EntityID
 }
 
 type DoorClosedEvent struct {
-	StageID  StageID
-	PlayerID PlayerID
-	DoorID   EntityID
+	StageID     StageID
+	CharacterID character.CharacterID
+	DoorID      EntityID
 }
 
 type DoorLockedEvent struct {
-	StageID  StageID
-	PlayerID PlayerID
-	DoorID   EntityID
-	Message  string
+	StageID     StageID
+	CharacterID character.CharacterID
+	DoorID      EntityID
+	Message     string
 }
 
 type NPCSpokeEvent struct {
-	StageID  StageID
-	PlayerID PlayerID
-	NPCID    EntityID
-	Message  string
+	StageID     StageID
+	CharacterID character.CharacterID
+	NPCID       EntityID
+	Message     string
 }
 
 type StageTransitionEvent struct {
 	FromStage     *Stage
-	PlayerID      PlayerID
+	CharacterID   character.CharacterID
 	TargetID      EntityID
 	TargetStageID StageID
 	TargetSpawn   SpawnPointID

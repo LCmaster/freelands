@@ -4,6 +4,8 @@ import (
 	"math"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -15,7 +17,7 @@ type HandshakeRequestPayload struct {
 	ProtocolVersion string `json:"protocol_version"`
 	ClientVersion   string `json:"client_version"`
 	Token           string `json:"token"`
-	PlayerName      string `json:"player_name,omitempty"`
+	CharacterID     string `json:"character_id"`
 }
 
 func (p *HandshakeRequestPayload) Validate() error {
@@ -34,11 +36,14 @@ func (p *HandshakeRequestPayload) Validate() error {
 		return &ProtocolError{Code: ErrInvalidPayload, Message: "token is required."}
 	}
 
-	name := strings.TrimSpace(p.PlayerName)
-	if utf8.RuneCountInString(name) > MaxPlayerNameLength {
-		return &ProtocolError{Code: ErrInvalidPayload, Message: "player_name must be at most 32 characters."}
+	uid, err := uuid.Parse(p.CharacterID)
+	if err != nil {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "Invalid character id format."}
 	}
-	p.PlayerName = name
+	if uuid.UUID(uid) == uuid.Nil {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "Character id cannot be null."}
+	}
+
 	return nil
 }
 
@@ -109,8 +114,6 @@ type InteractResponsePayload struct {
 
 type HandshakeResponsePayload struct {
 	Success         bool   `json:"success"`
-	PlayerID        string `json:"player_id"`
-	PlayerName      string `json:"player_name"`
 	ProtocolVersion string `json:"protocol_version"`
 	TickRateHz      int    `json:"tick_rate_hz"`
 }
@@ -160,23 +163,23 @@ type StageSnapshotPayload struct {
 }
 
 type PlayerJoinedPayload struct {
-	StageID    string         `json:"stage_id"`
-	PlayerID   string         `json:"player_id"`
-	PlayerName string         `json:"player_name"`
-	Entity     EntitySnapshot `json:"entity"`
+	StageID     string         `json:"stage_id"`
+	CharacterID string         `json:"character_id"`
+	PlayerName  string         `json:"player_name"`
+	Entity      EntitySnapshot `json:"entity"`
 }
 
 type PlayerLeftPayload struct {
-	StageID  string `json:"stage_id"`
-	PlayerID string `json:"player_id"`
-	EntityID string `json:"entity_id"`
+	StageID     string `json:"stage_id"`
+	CharacterID string `json:"character_id"`
+	EntityID    string `json:"entity_id"`
 }
 
 type ChatEventPayload struct {
-	StageID    string `json:"stage_id"`
-	PlayerID   string `json:"player_id"`
-	PlayerName string `json:"player_name"`
-	Text       string `json:"text"`
+	StageID     string `json:"stage_id"`
+	CharacterID string `json:"character_id"`
+	PlayerName  string `json:"player_name"`
+	Text        string `json:"text"`
 }
 
 type ErrorPayload struct {

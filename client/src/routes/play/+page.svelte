@@ -9,6 +9,7 @@
 	import StageChat, { type StageChatMessage } from '#lib/components/play/StageChat.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
+	import { loadSelectedCharacter } from '#lib/characters/selection.ts';
 	import { GameConnection } from '#lib/net/connection.ts';
 	import {
 		Action,
@@ -21,7 +22,9 @@
 	const STAGE_SIZE = 40;
 
 	let status = $state<PlayConnectionStatus>('connecting');
-	let playerId = $state('');
+	// The character chosen in the lobby; its id is also the local player's entity id.
+	const selectedCharacter = loadSelectedCharacter();
+	const playerId = selectedCharacter?.id ?? '';
 	let stageName = $state('');
 	let tick = $state(0);
 	let entities = $state<EntitySnapshot[]>([]);
@@ -61,13 +64,16 @@
 				redirectOnAuthFailure('Your session is missing or expired. Please sign in again.');
 				return;
 			}
-			connection.sendHandshake(token);
+			if (!selectedCharacter) {
+				returnToLobby();
+				return;
+			}
+			connection.sendHandshake(token, selectedCharacter.id);
 		},
 		onMessage: (msg: ServerMessage) => {
 			switch (msg.action) {
 				case Action.Handshake:
-					playerId = msg.payload.player_id;
-					addLog('system', 'System', `Connected as ${msg.payload.player_name}`);
+					addLog('system', 'System', `Connected as ${selectedCharacter?.name ?? 'unknown'}`);
 					break;
 
 				case Action.StageLoad:
@@ -92,12 +98,12 @@
 					break;
 
 				case Action.PlayerLeft:
-					addLog('system', 'System', `Player ${msg.payload.player_id.slice(0, 8)} left`);
+					addLog('system', 'System', `Player ${msg.payload.character_id.slice(0, 8)} left`);
 					break;
 
 				case Action.ChatMessage:
 					addLog(
-						msg.payload.player_id === playerId ? 'you' : 'other',
+						msg.payload.character_id === playerId ? 'you' : 'other',
 						msg.payload.player_name,
 						msg.payload.text
 					);
@@ -154,6 +160,10 @@
 
 	function connectWorld() {
 		if (!authSession.session) return;
+		if (!selectedCharacter) {
+			returnToLobby();
+			return;
+		}
 		intentionalExit = false;
 		disconnectReason = '';
 		status = 'connecting';

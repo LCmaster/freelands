@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
@@ -47,6 +48,7 @@ type wsHandler struct {
 	bus            *events.Bus
 	adapter        *gameAdapter
 	auth           AuthService
+	char           CharacterService
 	logger         *logger.Logger
 	writeTimeout   time.Duration
 	sendBufferSize int
@@ -64,7 +66,7 @@ type wsHandler struct {
 	wg          sync.WaitGroup
 }
 
-func newWSHandler(cfg wsConfig, hub *hub, bus *events.Bus, adapter *gameAdapter, authSvc AuthService, log *logger.Logger) *wsHandler {
+func newWSHandler(cfg wsConfig, hub *hub, bus *events.Bus, adapter *gameAdapter, authSvc AuthService, charSvc CharacterService, log *logger.Logger) *wsHandler {
 	if log == nil {
 		log = logger.Nop()
 	}
@@ -85,6 +87,7 @@ func newWSHandler(cfg wsConfig, hub *hub, bus *events.Bus, adapter *gameAdapter,
 		bus:            bus,
 		adapter:        adapter,
 		auth:           authSvc,
+		char:           charSvc,
 		logger:         log,
 		writeTimeout:   cfg.writeTimeout,
 		sendBufferSize: cfg.sendBufferSize,
@@ -235,13 +238,13 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	identity, reqID, ok := h.authenticate(connCtx, wsConn, connLog)
+	identity, character, reqID, ok := h.authenticate(connCtx, wsConn, connLog)
 	if !ok {
 		wsConn.CloseNow()
 		return
 	}
 
-	c := newClient(wsConn, identity, h.writeTimeout, h.sendBufferSize, connLog)
+	c := newClient(wsConn, identity, character, h.writeTimeout, h.sendBufferSize, connLog)
 	if !h.hub.Add(c) {
 		_ = wsConn.Close(ws.StatusGoingAway, "server shutting down")
 		return
@@ -249,8 +252,6 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := protocol.NewResponse(protocol.ActionHandshake, reqID, protocol.HandshakeResponsePayload{
 		Success:         true,
-		PlayerID:        identity.AccountID.String(),
-		PlayerName:      identity.Username,
 		ProtocolVersion: protocol.ProtocolVersion,
 		TickRateHz:      h.tickRateHz,
 	})
@@ -270,7 +271,7 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.bus.Publish(netevents.SessionConnected{
 		SessionID: c.id,
 		AccountID: uuid.UUID(identity.AccountID),
-		Username:  identity.Username,
+		Character: c.character,
 	})
 	defer func() {
 		h.hub.Remove(c.id)
@@ -287,7 +288,7 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.logger.Info("WebSocket connection closed")
 }
 
-func (h *wsHandler) authenticate(parentCtx context.Context, conn *ws.Conn, log *logger.Logger) (auth.Identity, string, bool) {
+func (h *wsHandler) authenticate(parentCtx context.Context, conn *ws.Conn, log *logger.Logger) (auth.Identity, character.Character, string, bool) {
 	conn.SetReadLimit(protocol.MaxMessageSize)
 
 	timerDone := make(chan struct{})
@@ -307,7 +308,7 @@ func (h *wsHandler) authenticate(parentCtx context.Context, conn *ws.Conn, log *
 		msgType, data, err := conn.Read(parentCtx)
 		if err != nil {
 			stopTimer()
-			return auth.Identity{}, "", false
+			return auth.Identity{}, character.Character{}, "", false
 		}
 
 		if msgType != ws.MessageText {
@@ -348,15 +349,28 @@ func (h *wsHandler) authenticate(parentCtx context.Context, conn *ws.Conn, log *
 			log.Debug("Rejected WebSocket handshake token", logger.Err(err))
 			writeDirectMsg(parentCtx, conn, protocol.NewError(msg.RequestID, protocol.ErrUnauthorized, "Invalid or expired authentication token."))
 			_ = conn.Close(ws.StatusPolicyViolation, "unauthorized")
-			return auth.Identity{}, "", false
+			return auth.Identity{}, character.Character{}, "", false
+		}
+		charID, err := character.ParseCharacterID(payload.CharacterID)
+		ch, err := h.char.GetByIDAndAccount(parentCtx, charID, character.AccountID(identity.AccountID))
+		if err != nil {
+			stopTimer()
+			if errors.Is(err, character.ErrNotFound) {
+				writeDirectMsg(parentCtx, conn, protocol.NewError(msg.RequestID, protocol.ErrUnauthorized, "Character not found or not owned by account"))
+				_ = conn.Close(ws.StatusPolicyViolation, "invalid character")
+			} else {
+				writeDirectMsg(parentCtx, conn, protocol.NewError(msg.RequestID, protocol.ErrInternal, "Failed to load character."))
+				_ = conn.Close(ws.StatusInternalError, "character lookup failed")
+			}
+			return auth.Identity{}, character.Character{}, "", false
 		}
 
 		if !timer.Stop() {
 			<-timerDone
-			return auth.Identity{}, "", false
+			return auth.Identity{}, character.Character{}, "", false
 		}
 
-		return identity, msg.RequestID, true
+		return identity, ch, msg.RequestID, true
 	}
 }
 

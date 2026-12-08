@@ -126,26 +126,26 @@ type StageSnapshotUpdated struct {
 }
 
 type PlayerJoinedStage struct {
-	Recipients []uuid.UUID
-	StageID    uuid.UUID
-	PlayerID   uuid.UUID
-	PlayerName string
-	Entity     EntityView
+	Recipients  []uuid.UUID
+	StageID     uuid.UUID
+	CharacterID uuid.UUID
+	PlayerName  string
+	Entity      EntityView
 }
 
 type PlayerLeftStage struct {
-	Recipients []uuid.UUID
-	StageID    uuid.UUID
-	PlayerID   uuid.UUID
-	EntityID   uuid.UUID
+	Recipients  []uuid.UUID
+	StageID     uuid.UUID
+	CharacterID uuid.UUID
+	EntityID    uuid.UUID
 }
 
 type ChatMessageBroadcast struct {
-	Recipients []uuid.UUID
-	StageID    uuid.UUID
-	PlayerID   uuid.UUID
-	PlayerName string
-	Text       string
+	Recipients  []uuid.UUID
+	StageID     uuid.UUID
+	CharacterID uuid.UUID
+	PlayerName  string
+	Text        string
 }
 
 type MoveResolved struct {

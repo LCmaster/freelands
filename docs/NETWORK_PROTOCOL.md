@@ -28,7 +28,7 @@ Both the Go server ([server/internal/protocol](../server/internal/protocol/proto
 * **Max incoming WebSocket message size:** `4 KiB` (`4096` bytes)
 * **Max auth JSON body size:** `4 KiB` (`4096` bytes)
 * **Identifiers:**
-  * `account_id`, `player_id`, `stage_id`, `entity.id`: UUID strings.
+  * `account_id`, `character_id`, `stage_id`, `entity.id`: UUID strings.
 
 ### HTTP REST Endpoints
 
@@ -92,7 +92,7 @@ Client                             Server
 
 | Action | Payload | Description |
 |---|---|---|
-| `session.handshake` | `{ protocol_version, client_version, token, player_name? }` | Negotiates protocol `"1.0"` and authenticates with login `token` (`player_name` optional, `<= 32` chars; server uses authenticated account username) |
+| `session.handshake` | `{ protocol_version, client_version, token, character_id }` | Negotiates protocol `"1.0"`, authenticates with login `token`, and selects the account's `character_id` to play (must be a valid UUID; the server validates ownership) |
 | `stage.loaded` | `{ stage_id }` | Confirms client finished loading `stage_id` and is ready to spawn |
 | `player.move` | `{ x, z }` | Authoritative destination on the XZ plane (finite floats, clamped to stage bounds) |
 | `chat.message` | `{ text }` | Sends a chat message (`1..256` chars) to the player's **current stage only** |
@@ -104,14 +104,14 @@ Client                             Server
 
 | Type | Action | Channel | Payload |
 |---|---|---|---|
-| `response` | `session.handshake` | Reliable | `{ success, player_id, player_name, protocol_version, tick_rate_hz }` |
+| `response` | `session.handshake` | Reliable | `{ success, protocol_version, tick_rate_hz }` |
 | `response` | `player.move` | Reliable | `{ success }` |
 | `response` | `door.open` / `door.close` / `npc.talk` | Reliable | `{ target_id, success, message? }` |
 | `event` | `stage.load` | Reliable | `{ stage_id, stage_name }` |
 | `event` | `snapshot` | Latest-wins | `{ stage_id, tick, entities[] }` |
-| `event` | `player.joined` | Reliable | `{ stage_id, player_id, player_name, entity }` |
-| `event` | `player.left` | Reliable | `{ stage_id, player_id, entity_id }` |
-| `event` | `chat.message` | Reliable | `{ stage_id, player_id, player_name, text }` |
+| `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
+| `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
+| `event` | `chat.message` | Reliable | `{ stage_id, character_id, player_name, text }` |
 | `event` | `server.broadcast` | Reliable | Server-wide announcement |
 | `response \| event` | `error` | Reliable | `{ code, message }` |
 

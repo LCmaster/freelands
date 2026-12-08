@@ -3,6 +3,7 @@ package systems
 import (
 	"fmt"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
 
@@ -16,7 +17,7 @@ func (d *Dialogue) Name() string {
 	return "dialogue"
 }
 
-func (d *Dialogue) Talk(s *stage.Stage, playerID stage.PlayerID, actorID, targetID stage.EntityID) (string, error) {
+func (d *Dialogue) Talk(s *stage.Stage, characterID character.CharacterID, actorID, targetID stage.EntityID) (string, error) {
 	if err := s.ResolveInteractable(actorID, targetID, stage.ActionNPCTalk); err != nil {
 		return "", err
 	}
@@ -28,10 +29,10 @@ func (d *Dialogue) Talk(s *stage.Stage, playerID stage.PlayerID, actorID, target
 
 	if s.Events != nil {
 		s.Events.Emit(stage.NPCSpokeEvent{
-			StageID:  s.ID,
-			PlayerID: playerID,
-			NPCID:    targetID,
-			Message:  dlg.Greeting,
+			StageID:     s.ID,
+			CharacterID: characterID,
+			NPCID:       targetID,
+			Message:     dlg.Greeting,
 		})
 	}
 	return dlg.Greeting, nil

@@ -1,6 +1,7 @@
 package game
 
 import (
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 )
@@ -23,13 +24,13 @@ type playerSession struct {
 
 type sessionRegistry struct {
 	bySession map[netevents.SessionID]*playerSession
-	byPlayer  map[stage.PlayerID]*playerSession
+	byPlayer  map[character.CharacterID]*playerSession
 }
 
 func newSessionRegistry() *sessionRegistry {
 	return &sessionRegistry{
 		bySession: make(map[netevents.SessionID]*playerSession),
-		byPlayer:  make(map[stage.PlayerID]*playerSession),
+		byPlayer:  make(map[character.CharacterID]*playerSession),
 	}
 }
 
@@ -62,7 +63,7 @@ func (r *sessionRegistry) getBySession(id netevents.SessionID) (*playerSession, 
 	return sess, ok
 }
 
-func (r *sessionRegistry) getByPlayer(id stage.PlayerID) (*playerSession, bool) {
+func (r *sessionRegistry) getByPlayer(id character.CharacterID) (*playerSession, bool) {
 	sess, ok := r.byPlayer[id]
 	return sess, ok
 }

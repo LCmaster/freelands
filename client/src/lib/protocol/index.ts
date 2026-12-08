@@ -118,7 +118,7 @@ export interface HandshakeRequestPayload {
 	protocol_version: string;
 	client_version: string;
 	token: string;
-	player_name?: string;
+	character_id: string;
 }
 
 export interface MoveResponsePayload {
@@ -152,8 +152,6 @@ export interface InteractResponsePayload {
 
 export interface HandshakeResponsePayload {
 	success: boolean;
-	player_id: string;
-	player_name: string;
 	protocol_version: string;
 	tick_rate_hz: number;
 }
@@ -171,20 +169,20 @@ export interface StageSnapshotPayload {
 
 export interface PlayerJoinedPayload {
 	stage_id: string;
-	player_id: string;
+	character_id: string;
 	player_name: string;
 	entity: EntitySnapshot;
 }
 
 export interface PlayerLeftPayload {
 	stage_id: string;
-	player_id: string;
+	character_id: string;
 	entity_id: string;
 }
 
 export interface ChatEventPayload {
 	stage_id: string;
-	player_id: string;
+	character_id: string;
 	player_name: string;
 	text: string;
 }
@@ -376,8 +374,6 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 			if (
 				parsed.type !== 'response' ||
 				typeof p.success !== 'boolean' ||
-				typeof p.player_id !== 'string' ||
-				typeof p.player_name !== 'string' ||
 				typeof p.protocol_version !== 'string' ||
 				!isFiniteNumber(p.tick_rate_hz)
 			) {
@@ -389,8 +385,6 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				...(reqId !== undefined ? { request_id: reqId } : {}),
 				payload: {
 					success: p.success,
-					player_id: p.player_id,
-					player_name: p.player_name,
 					protocol_version: p.protocol_version,
 					tick_rate_hz: p.tick_rate_hz
 				}
@@ -432,7 +426,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 			if (
 				parsed.type !== 'event' ||
 				!isNonEmptyString(p.stage_id) ||
-				typeof p.player_id !== 'string' ||
+				typeof p.character_id !== 'string' ||
 				typeof p.player_name !== 'string' ||
 				!isEntitySnapshot(p.entity)
 			) {
@@ -444,7 +438,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				...(reqId !== undefined ? { request_id: reqId } : {}),
 				payload: {
 					stage_id: p.stage_id,
-					player_id: p.player_id,
+					character_id: p.character_id,
 					player_name: p.player_name,
 					entity: p.entity
 				}
@@ -454,7 +448,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 			if (
 				parsed.type !== 'event' ||
 				!isNonEmptyString(p.stage_id) ||
-				typeof p.player_id !== 'string' ||
+				typeof p.character_id !== 'string' ||
 				typeof p.entity_id !== 'string'
 			) {
 				return null;
@@ -465,7 +459,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				...(reqId !== undefined ? { request_id: reqId } : {}),
 				payload: {
 					stage_id: p.stage_id,
-					player_id: p.player_id,
+					character_id: p.character_id,
 					entity_id: p.entity_id
 				}
 			};
@@ -474,7 +468,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 			if (
 				parsed.type !== 'event' ||
 				!isNonEmptyString(p.stage_id) ||
-				typeof p.player_id !== 'string' ||
+				typeof p.character_id !== 'string' ||
 				typeof p.player_name !== 'string' ||
 				typeof p.text !== 'string'
 			) {
@@ -486,7 +480,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				...(reqId !== undefined ? { request_id: reqId } : {}),
 				payload: {
 					stage_id: p.stage_id,
-					player_id: p.player_id,
+					character_id: p.character_id,
 					player_name: p.player_name,
 					text: p.text
 				}

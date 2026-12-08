@@ -5,12 +5,14 @@ import (
 	"math"
 	"slices"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/google/uuid"
 )
 
 type StageID uuid.UUID
 type SpawnPointID string
-type PlayerID uuid.UUID
+
+// type PlayerID uuid.UUID
 
 const (
 	DefaultSpawnPoint      SpawnPointID = "default"
@@ -50,22 +52,9 @@ func (id *StageID) UnmarshalText(text []byte) error {
 	return nil
 }
 
-func NewPlayerID() PlayerID {
-	return PlayerID(uuid.New())
-}
-
-func (id PlayerID) String() string {
-	return uuid.UUID(id).String()
-}
-
-func (id PlayerID) IsNil() bool {
-	return uuid.UUID(id) == uuid.Nil
-}
-
 type Player struct {
-	ID       PlayerID
-	Name     string
 	EntityID EntityID
+	character.Character
 }
 
 type Stage struct {
@@ -74,7 +63,7 @@ type Stage struct {
 	Name        string
 	Width       float32
 	Height      float32
-	Players     map[PlayerID]*Player
+	Players     map[character.CharacterID]*Player
 	SpawnPoints map[SpawnPointID]Transform
 
 	ECS    *Store
@@ -91,7 +80,7 @@ func New(id StageID, slug, name string, width, height float32) *Stage {
 		Name:        name,
 		Width:       width,
 		Height:      height,
-		Players:     make(map[PlayerID]*Player),
+		Players:     make(map[character.CharacterID]*Player),
 		SpawnPoints: make(map[SpawnPointID]Transform),
 		ECS:         NewStore(),
 		Events:      NewEventBus(),
@@ -243,7 +232,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	return entityID
 }
 
-func (s *Stage) RemovePlayer(id PlayerID) {
+func (s *Stage) RemovePlayer(id character.CharacterID) {
 	p, ok := s.Players[id]
 	if !ok {
 		return

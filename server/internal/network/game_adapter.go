@@ -64,10 +64,10 @@ func (a *gameAdapter) subscribe() []func() {
 		}),
 		events.On(a.bus, func(evt gameevents.PlayerJoinedStage) {
 			msg, err := protocol.NewEvent(protocol.ActionPlayerJoined, protocol.PlayerJoinedPayload{
-				StageID:    evt.StageID.String(),
-				PlayerID:   evt.PlayerID.String(),
-				PlayerName: evt.PlayerName,
-				Entity:     a.encodeEntityView(evt.Entity),
+				StageID:     evt.StageID.String(),
+				CharacterID: evt.CharacterID.String(),
+				PlayerName:  evt.PlayerName,
+				Entity:      a.encodeEntityView(evt.Entity),
 			})
 			if err != nil {
 				a.logger.Error("Failed to encode player.joined event", logger.Err(err))
@@ -83,9 +83,9 @@ func (a *gameAdapter) subscribe() []func() {
 				entityIDStr = evt.EntityID.String()
 			}
 			msg, err := protocol.NewEvent(protocol.ActionPlayerLeft, protocol.PlayerLeftPayload{
-				StageID:  evt.StageID.String(),
-				PlayerID: evt.PlayerID.String(),
-				EntityID: entityIDStr,
+				StageID:     evt.StageID.String(),
+				CharacterID: evt.CharacterID.String(),
+				EntityID:    entityIDStr,
 			})
 			if err != nil {
 				a.logger.Error("Failed to encode player.left event", logger.Err(err))
@@ -97,10 +97,10 @@ func (a *gameAdapter) subscribe() []func() {
 		}),
 		events.On(a.bus, func(evt gameevents.ChatMessageBroadcast) {
 			msg, err := protocol.NewEvent(protocol.ActionChatMessage, protocol.ChatEventPayload{
-				StageID:    evt.StageID.String(),
-				PlayerID:   evt.PlayerID.String(),
-				PlayerName: evt.PlayerName,
-				Text:       evt.Text,
+				StageID:     evt.StageID.String(),
+				CharacterID: evt.CharacterID.String(),
+				PlayerName:  evt.PlayerName,
+				Text:        evt.Text,
 			})
 			if err != nil {
 				a.logger.Error("Failed to encode chat.message event", logger.Err(err))
