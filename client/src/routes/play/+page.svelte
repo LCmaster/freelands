@@ -22,9 +22,9 @@
 	const STAGE_SIZE = 40;
 
 	let status = $state<PlayConnectionStatus>('connecting');
-	// The character chosen in the lobby; its id is also the local player's entity id.
 	const selectedCharacter = loadSelectedCharacter();
-	const playerId = selectedCharacter?.id ?? '';
+	const characterId = selectedCharacter?.id ?? '';
+	let localEntityId = $state('');
 	let stageName = $state('');
 	let tick = $state(0);
 	let entities = $state<EntitySnapshot[]>([]);
@@ -79,6 +79,7 @@
 				case Action.StageLoad:
 					stageName = msg.payload.stage_name;
 					entities = [];
+					localEntityId = '';
 					status = 'loading_stage';
 					addLog('system', 'System', `Loading ${msg.payload.stage_name}...`);
 					connection.sendStageLoaded(msg.payload.stage_id);
@@ -88,6 +89,9 @@
 					if (status !== 'in_stage') {
 						status = 'in_stage';
 						addLog('system', 'System', `Entered ${stageName}`);
+					}
+					if (msg.payload.local_entity_id) {
+						localEntityId = msg.payload.local_entity_id;
 					}
 					tick = msg.payload.tick;
 					entities = msg.payload.entities;
@@ -103,7 +107,7 @@
 
 				case Action.ChatMessage:
 					addLog(
-						msg.payload.character_id === playerId ? 'you' : 'other',
+						msg.payload.character_id === characterId ? 'you' : 'other',
 						msg.payload.player_name,
 						msg.payload.text
 					);
@@ -169,6 +173,7 @@
 		status = 'connecting';
 		stageName = '';
 		entities = [];
+		localEntityId = '';
 		tick = 0;
 		connection.connect(PUBLIC_WS_URL);
 	}
@@ -224,7 +229,7 @@
 		<div class="fixed inset-0 h-screen w-screen overflow-hidden bg-[#0e1013]">
 			<StageCanvas
 				{entities}
-				localPlayerId={playerId}
+				{localEntityId}
 				stageSize={STAGE_SIZE}
 				interactive={status === 'in_stage'}
 				onMove={handleMove}

@@ -128,4 +128,47 @@ describe('shared protocol fixtures', () => {
 			)
 		).toBeNull();
 	});
+
+	it('parses local_entity_id on initial snapshots and rejects malformed values', () => {
+		const handshakeFixture = validFixtures.find((f) => f.name === 'handshake_request');
+		const initialFixture = validFixtures.find((f) => f.name === 'initial_snapshot');
+		const periodicFixture = validFixtures.find((f) => f.name === 'snapshot');
+
+		expect(handshakeFixture).toBeDefined();
+		expect(initialFixture).toBeDefined();
+		expect(periodicFixture).toBeDefined();
+
+		const parsedInitial = parseServerMessage(JSON.stringify(initialFixture!.message));
+		expect(parsedInitial?.action).toBe('snapshot');
+		if (parsedInitial?.action === 'snapshot') {
+			const localId = parsedInitial.payload.local_entity_id;
+			expect(localId).toBeTruthy();
+			expect(localId).not.toBe(
+				(handshakeFixture!.message.payload as { character_id: string }).character_id
+			);
+			expect(
+				parsedInitial.payload.entities.some((e) => e.id === localId && e.kind === 'player')
+			).toBe(true);
+		}
+
+		const parsedPeriodic = parseServerMessage(JSON.stringify(periodicFixture!.message));
+		expect(parsedPeriodic?.action).toBe('snapshot');
+		if (parsedPeriodic?.action === 'snapshot') {
+			expect(parsedPeriodic.payload.local_entity_id).toBeUndefined();
+		}
+
+		for (const badLocalId of [123, '', '   ', null]) {
+			const malformed = JSON.stringify({
+				type: 'event',
+				action: 'snapshot',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					tick: 1,
+					local_entity_id: badLocalId,
+					entities: []
+				}
+			});
+			expect(parseServerMessage(malformed)).toBeNull();
+		}
+	});
 });

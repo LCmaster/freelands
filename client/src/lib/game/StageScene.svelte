@@ -8,7 +8,7 @@
 
 	interface Props {
 		entities: EntitySnapshot[];
-		localPlayerId: string;
+		localEntityId: string;
 		stageSize: number;
 		interactive: boolean;
 		onMove?: (x: number, z: number) => void;
@@ -18,7 +18,7 @@
 
 	let {
 		entities,
-		localPlayerId,
+		localEntityId,
 		stageSize,
 		interactive,
 		onMove,
@@ -45,7 +45,7 @@
 	const focusDelta = new THREE.Vector3();
 	let focusInitialized = false;
 
-	let localEntity = $derived(entities.find((e) => e.id === localPlayerId));
+	let localEntity = $derived(entities.find((e) => e.id === localEntityId));
 
 	$effect(() => {
 		if (localEntity) {
@@ -240,7 +240,7 @@
 {#each entities as entity (entity.id)}
 	<StageEntity
 		{entity}
-		isLocalPlayer={entity.id === localPlayerId}
+		isLocalPlayer={entity.id === localEntityId}
 		inRange={Boolean(inRangeIds[entity.id])}
 		isPrimaryTarget={entity.id === nearestInteractableId}
 		{interactive}

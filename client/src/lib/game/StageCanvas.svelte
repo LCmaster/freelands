@@ -5,7 +5,7 @@
 
 	interface Props {
 		entities: EntitySnapshot[];
-		localPlayerId: string;
+		localEntityId: string;
 		stageSize?: number;
 		interactive?: boolean;
 		onMove?: (x: number, z: number) => void;
@@ -14,7 +14,7 @@
 
 	let {
 		entities,
-		localPlayerId,
+		localEntityId,
 		stageSize = 40,
 		interactive = false,
 		onMove,
@@ -34,7 +34,7 @@
 	<Canvas>
 		<StageScene
 			{entities}
-			{localPlayerId}
+			{localEntityId}
 			{stageSize}
 			{interactive}
 			{onMove}

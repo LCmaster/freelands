@@ -165,6 +165,8 @@ export interface StageSnapshotPayload {
 	stage_id: string;
 	tick: number;
 	entities: EntitySnapshot[];
+	/** The recipient's ephemeral ECS entity ID (distinct from character_id); present on the initial stage-entry snapshot only. */
+	local_entity_id?: string;
 }
 
 export interface PlayerJoinedPayload {
@@ -411,7 +413,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				!isNonEmptyString(p.stage_id) ||
 				!isFiniteNumber(p.tick) ||
 				!Array.isArray(p.entities) ||
-				!p.entities.every(isEntitySnapshot)
+				!p.entities.every(isEntitySnapshot) ||
+				(p.local_entity_id !== undefined && !isNonEmptyString(p.local_entity_id))
 			) {
 				return null;
 			}
@@ -419,7 +422,12 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				type: 'event',
 				action: Action.Snapshot,
 				...(reqId !== undefined ? { request_id: reqId } : {}),
-				payload: { stage_id: p.stage_id, tick: p.tick, entities: p.entities }
+				payload: {
+					stage_id: p.stage_id,
+					tick: p.tick,
+					entities: p.entities,
+					...(p.local_entity_id !== undefined ? { local_entity_id: p.local_entity_id } : {})
+				}
 			};
 
 		case Action.PlayerJoined:
