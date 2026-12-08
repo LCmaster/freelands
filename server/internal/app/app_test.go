@@ -35,7 +35,7 @@ func newTestModules(t *testing.T, port int, dataDir string) (*events.Bus, *netwo
 		Port:           port,
 		AllowedOrigins: []string{"*"},
 		Logger:         logger.Nop(),
-	}, bus, authSvc)
+	}, bus, authSvc, nil)
 	gameMod := game.New(game.Options{
 		TickRateHz:   20,
 		DataDir:      dataDir,
@@ -598,7 +598,7 @@ func TestAppGameFatalOverflowCoordinatesNetworkBeforeGameShutdown(t *testing.T) 
 		Port:           0,
 		AllowedOrigins: []string{"*"},
 		Logger:         logger.Nop(),
-	}, bus, authSvc)
+	}, bus, authSvc, nil)
 	// TickRateHz=1 guarantees 3 synchronous disconnect publishes overflow LifecycleInboxSize=2 before tick runs.
 	gameMod := game.New(game.Options{
 		TickRateHz:         1,
@@ -751,7 +751,7 @@ func TestAppConcurrentSignalAndGameFatalPreservesFatalError(t *testing.T) {
 		Port:           0,
 		AllowedOrigins: []string{"*"},
 		Logger:         logger.Nop(),
-	}, bus, authSvc)
+	}, bus, authSvc, nil)
 	gameMod := game.New(game.Options{
 		TickRateHz:         1,
 		DataDir:            "../../../data",
@@ -864,7 +864,7 @@ func TestAppNetworkShutdownNonTimeoutFailureAndFatalAccept(t *testing.T) {
 			Listener:       fl,
 			AllowedOrigins: []string{"*"},
 			Logger:         logger.Nop(),
-		}, bus, authSvc)
+		}, bus, authSvc, nil)
 		gameMod := game.New(game.Options{
 			TickRateHz:   20,
 			DataDir:      "../../../data",
@@ -918,7 +918,7 @@ func TestAppNetworkShutdownNonTimeoutFailureAndFatalAccept(t *testing.T) {
 			Listener:       fl,
 			AllowedOrigins: []string{"*"},
 			Logger:         logger.Nop(),
-		}, bus, authSvc)
+		}, bus, authSvc, nil)
 		gameMod := game.New(game.Options{
 			TickRateHz:   20,
 			DataDir:      "../../../data",

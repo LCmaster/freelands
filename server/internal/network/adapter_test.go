@@ -223,7 +223,7 @@ func TestNetworkStartLosesRaceToConcurrentStopClosesListener(t *testing.T) {
 		Host:   "127.0.0.1",
 		Port:   0,
 		Logger: logger.Nop(),
-	}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+	}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}), nil)
 
 	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -290,7 +290,7 @@ func TestNetworkStartFailureResetsIdleAndAllowsCleanupStop(t *testing.T) {
 		Host:   "127.0.0.1",
 		Port:   0,
 		Logger: logger.Nop(),
-	}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+	}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}), nil)
 
 	errListen := errors.New("bind failed")
 	netMod.listen = func(_, _ string) (net.Listener, error) {

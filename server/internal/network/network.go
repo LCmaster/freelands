@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -103,7 +104,7 @@ type Network struct {
 	httpQuiesceOnce sync.Once
 }
 
-func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
+func New(opts Options, bus *events.Bus, authSvc AuthService, charSvc CharacterService) *Network {
 	log := opts.Logger
 	if log == nil {
 		log = logger.Nop()
@@ -146,6 +147,7 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 
 	clientHub := newHub()
 	authH := newAuthHandler(authSvc, clientHub)
+	charH := NewCharacterHandler(charSvc)
 	adapter := newGameAdapter(clientHub, bus, log)
 	wsH := newWSHandler(wsConfig{
 		allowedOrigins: opts.AllowedOrigins,
@@ -162,8 +164,10 @@ func New(opts Options, bus *events.Bus, authSvc AuthService) *Network {
 	mux.Handle("GET "+apiPrefix+"/health", loggingMiddleware(log, health))
 	mux.Handle("POST "+apiPrefix+"/auth/register", loggingMiddleware(log, http.HandlerFunc(authH.handleRegister)))
 	mux.Handle("POST "+apiPrefix+"/auth/login", loggingMiddleware(log, http.HandlerFunc(authH.handleLogin)))
-	mux.Handle("POST "+apiPrefix+"/auth/logout", loggingMiddleware(log, http.HandlerFunc(authH.handleLogout)))
-	mux.Handle("GET "+apiPrefix+"/auth/me", loggingMiddleware(log, http.HandlerFunc(authH.handleMe)))
+	mux.Handle("POST "+apiPrefix+"/auth/logout", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(authH.handleLogout))))
+	mux.Handle("GET "+apiPrefix+"/auth/me", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(authH.handleMe))))
+	mux.Handle("GET "+apiPrefix+"/characters", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleGetCharacters))))
+	mux.Handle("POST "+apiPrefix+"/characters", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleCreateCharacter))))
 	mux.Handle("GET "+wsEndpoint, wsH)
 
 	n := &Network{
@@ -470,4 +474,19 @@ func (n *Network) DisconnectAccount(id auth.AccountID) {
 
 func (n *Network) ClientCount() int {
 	return n.hub.Count()
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, HTTPErrorResponse{Error: msg})
+}
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
+	return json.NewDecoder(r.Body).Decode(dst)
 }

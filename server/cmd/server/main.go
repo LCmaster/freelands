@@ -11,6 +11,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/app"
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/config"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game"
@@ -55,6 +56,7 @@ func run() error {
 		Logger:   log.WithModule("auth"),
 	}
 	var authSvc *auth.Service
+	var charSvc *character.Service
 	switch cfg.DBDriver {
 	case storage.DriverSQLite:
 		startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
@@ -74,9 +76,11 @@ func run() error {
 			}
 		}()
 		authSvc = auth.New(authOpts, db.Accounts(), db.Tokens(), auth.NewBcryptHasher(0))
+		charSvc = character.New(db.Characters())
 	case storage.DriverMemory:
 		log.Warn("Using ephemeral in-memory storage; accounts and sessions will not survive restart")
 		authSvc = auth.NewInMemory(authOpts)
+		charSvc = character.New(character.NewMemoryCharacterStore())
 	default:
 		err := fmt.Errorf("%w: %q", storage.ErrUnsupportedDriver, cfg.DBDriver)
 		log.Error("Unsupported storage driver", logger.Err(err))
@@ -100,7 +104,7 @@ func run() error {
 		WSSendBufferSize:  cfg.WSSendBufferSize,
 		TickRateHz:        cfg.TickRateHz,
 		Logger:            log.WithModule("network"),
-	}, bus, authSvc)
+	}, bus, authSvc, charSvc)
 
 	gameMod := game.New(game.Options{
 		TickRateHz:         cfg.TickRateHz,

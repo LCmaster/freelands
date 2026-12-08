@@ -1,0 +1,50 @@
+package character
+
+import "context"
+
+type Service struct {
+	repository CharacterRepository
+}
+
+func New(repository CharacterRepository) *Service {
+	return &Service{
+		repository: repository,
+	}
+}
+
+func (s *Service) Create(ctx context.Context, accountID AccountID, name string, attr CharacterAttributes) (Character, error) {
+	character, err := NewCharacter(
+		accountID,
+		name,
+		attr,
+	)
+	if err != nil {
+		return Character{}, err
+	}
+	err = s.repository.Create(ctx, character)
+	if err != nil {
+		return Character{}, err
+	}
+	return character, nil
+}
+
+func (s *Service) GetByIDAndAccount(ctx context.Context, id CharacterID, accountID AccountID) (Character, error) {
+	character, ok, err := s.repository.GetByIDAndAccount(ctx, id, accountID)
+	if err != nil {
+		return Character{}, err
+	}
+
+	if !ok {
+		return Character{}, ErrNotFound
+	}
+
+	return character, nil
+}
+
+func (s *Service) ListByAccount(ctx context.Context, accountID AccountID) ([]Character, error) {
+	return s.repository.ListByAccount(ctx, accountID)
+}
+
+func (s *Service) DeleteByIDAndAccount(ctx context.Context, id CharacterID, accountID AccountID) error {
+	return s.repository.DeleteByIDAndAccount(ctx, id, accountID)
+}

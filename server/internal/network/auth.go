@@ -2,7 +2,6 @@ package network
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -176,11 +175,6 @@ func (h *authHandler) handleMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
-	return json.NewDecoder(r.Body).Decode(dst)
-}
-
 func bearerToken(header string) (string, bool) {
 	scheme, token, ok := strings.Cut(strings.TrimSpace(header), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
@@ -193,12 +187,42 @@ func bearerToken(header string) (string, bool) {
 	return token, true
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+type identityContextKey struct{}
+
+func identityFromContext(ctx context.Context) (auth.Identity, bool) {
+	identity, ok := ctx.Value(identityContextKey{}).(auth.Identity)
+	return identity, ok
 }
 
-func writeJSONError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, HTTPErrorResponse{Error: msg})
+func authMiddleware(authSvc AuthService, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 1. Extract the bearer token.
+		token, ok := bearerToken(r.Header.Get("Authorization"))
+		if !ok {
+			writeJSONError(w, http.StatusUnauthorized, "missing or invalid authorization header")
+			return
+		}
+		if authSvc == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "authentication service unavailable")
+			return
+		}
+
+		// 2. Validate the token.
+		identity, err := authSvc.ValidateToken(r.Context(), token)
+		if err != nil {
+			switch {
+			case errors.Is(err, auth.ErrInvalidToken),
+				errors.Is(err, auth.ErrTokenExpired):
+				writeJSONError(w, http.StatusUnauthorized, "invalid or expired token")
+			default:
+				writeJSONError(w, http.StatusInternalServerError, "session validation failed")
+			}
+			return
+		}
+
+		// 3. Store the authenticated identity in the request context.
+		ctx := context.WithValue(r.Context(), identityContextKey{}, identity)
+
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }

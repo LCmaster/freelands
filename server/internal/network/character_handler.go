@@ -1,0 +1,83 @@
+package network
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/LCmaster/freelands/server/internal/character"
+)
+
+type CharacterService interface {
+	Create(ctx context.Context, accountID character.AccountID, name string, attr character.CharacterAttributes) (character.Character, error)
+	GetByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) (character.Character, error)
+	ListByAccount(ctx context.Context, accountID character.AccountID) ([]character.Character, error)
+	DeleteByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) error
+}
+
+type characterHandler struct {
+	service CharacterService
+}
+
+func NewCharacterHandler(charSvc CharacterService) *characterHandler {
+	return &characterHandler{
+		service: charSvc,
+	}
+}
+
+func (h *characterHandler) handleGetCharacters(w http.ResponseWriter, r *http.Request) {
+	identity, ok := identityFromContext(r.Context())
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+
+	characters, err := h.service.ListByAccount(r.Context(), character.AccountID(identity.AccountID))
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "failed to retrieve characters")
+		return
+	}
+
+	if characters == nil {
+		characters = []character.Character{}
+	}
+
+	writeJSON(w, http.StatusOK, characters)
+}
+
+func (h *characterHandler) handleCreateCharacter(w http.ResponseWriter, r *http.Request) {
+	identity, ok := identityFromContext(r.Context())
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+
+	descriptor := struct {
+		Name       string                        `json:"name"`
+		Attributes character.CharacterAttributes `json:"attributes"`
+	}{}
+	if err := decodeJSONBody(w, r, &descriptor); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(descriptor.Name) == "" {
+		writeJSONError(w, http.StatusBadRequest, "Invalid name")
+		return
+	}
+	if !descriptor.Attributes.IsValid() {
+		writeJSONError(w, http.StatusBadRequest, "Invalid attributes")
+		return
+	}
+	char, err := h.service.Create(r.Context(), character.AccountID(identity.AccountID), descriptor.Name, descriptor.Attributes)
+	if err != nil {
+		if errors.Is(err, character.ErrNameTaken) {
+			writeJSONError(w, http.StatusConflict, "name already taken")
+			return
+		}
+
+		writeJSONError(w, http.StatusInternalServerError, "failed to create character")
+		return
+	}
+	writeJSON(w, http.StatusCreated, char)
+}

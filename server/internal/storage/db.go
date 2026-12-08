@@ -26,12 +26,13 @@ type Options struct {
 }
 
 type DB struct {
-	sqlDB    *sql.DB
-	dialect  dialect
-	logger   *logger.Logger
-	now      func() time.Time
-	accounts *AccountStore
-	tokens   *TokenStore
+	sqlDB      *sql.DB
+	dialect    dialect
+	logger     *logger.Logger
+	now        func() time.Time
+	accounts   *AccountStore
+	tokens     *TokenStore
+	characters *CharacterStore
 }
 
 func Open(ctx context.Context, opts Options) (*DB, error) {
@@ -69,6 +70,7 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 
 	accounts := &AccountStore{db: sqlDB, d: d}
 	tokens := &TokenStore{db: sqlDB, d: d, now: nowFn}
+	characters := &CharacterStore{db: sqlDB, d: d}
 
 	pruned, err := tokens.DeleteExpired(ctx, nowFn())
 	if err != nil {
@@ -85,12 +87,13 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 	)
 
 	return &DB{
-		sqlDB:    sqlDB,
-		dialect:  d,
-		logger:   log,
-		now:      nowFn,
-		accounts: accounts,
-		tokens:   tokens,
+		sqlDB:      sqlDB,
+		dialect:    d,
+		logger:     log,
+		now:        nowFn,
+		accounts:   accounts,
+		tokens:     tokens,
+		characters: characters,
 	}, nil
 }
 
@@ -115,4 +118,8 @@ func (db *DB) Accounts() *AccountStore {
 
 func (db *DB) Tokens() *TokenStore {
 	return db.tokens
+}
+
+func (db *DB) Characters() *CharacterStore {
+	return db.characters
 }

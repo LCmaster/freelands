@@ -90,7 +90,7 @@ func startTestAppWithOptions(t *testing.T, opts network.Options) (*network.Netwo
 	obs := newTestBusObserver(netBus)
 
 	authSvc := auth.NewInMemory(auth.Options{Logger: logger.Nop()})
-	netMod := network.New(opts, netBus, authSvc)
+	netMod := network.New(opts, netBus, authSvc, nil)
 	// Keep gameMod detached from netBus so network tests assert on network output in isolation.
 	gameMod := game.New(game.Options{
 		TickRateHz:   20,
@@ -441,7 +441,7 @@ func TestHTTPAuthMeEndpoint(t *testing.T) {
 			Host:           "127.0.0.1",
 			AllowedOrigins: []string{"*"},
 			Logger:         logger.Nop(),
-		}, bus, authSvc)
+		}, bus, authSvc, nil)
 		gameMod := game.New(game.Options{
 			TickRateHz:   20,
 			DataDir:      "../../../data",
@@ -1035,7 +1035,7 @@ func TestNetworkStopQuiescenceTimeoutAndRecovery(t *testing.T) {
 		Port:           0,
 		AllowedOrigins: []string{"*"},
 		Logger:         logger.Nop(),
-	}, bus, authSvc)
+	}, bus, authSvc, nil)
 
 	inDisconnect := make(chan struct{})
 	releaseDisconnect := make(chan struct{})
@@ -1151,7 +1151,7 @@ func TestNetworkIsQuiescentFalseWhenHTTPShutdownTimesOut(t *testing.T) {
 		Host:   "127.0.0.1",
 		Port:   0,
 		Logger: logger.Nop(),
-	}, bus, &blockingAuthService{entered: entered, release: release})
+	}, bus, &blockingAuthService{entered: entered, release: release}, nil)
 
 	if err := netMod.Start(context.Background()); err != nil {
 		t.Fatalf("Start failed: %v", err)
@@ -1241,7 +1241,7 @@ func TestNetworkStopNonTimeoutFailureAndStopBeforeRun(t *testing.T) {
 			Port:     0,
 			Listener: fl,
 			Logger:   logger.Nop(),
-		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}), nil)
 
 		if err := netMod.Start(context.Background()); err != nil {
 			t.Fatalf("Start failed: %v", err)
@@ -1272,7 +1272,7 @@ func TestNetworkStopNonTimeoutFailureAndStopBeforeRun(t *testing.T) {
 			Host:   "127.0.0.1",
 			Port:   0,
 			Logger: logger.Nop(),
-		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}), nil)
 
 		if err := netMod.Start(context.Background()); err != nil {
 			t.Fatalf("Start failed: %v", err)
@@ -1297,7 +1297,7 @@ func TestNetworkStartStopLifecycle(t *testing.T) {
 			Host:   "127.0.0.1",
 			Port:   0,
 			Logger: logger.Nop(),
-		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}), nil)
 
 		if err := netMod.Stop(context.Background()); err != nil {
 			t.Fatalf("initial Stop failed: %v", err)
@@ -1325,7 +1325,7 @@ func TestNetworkStartStopLifecycle(t *testing.T) {
 			Host:   "127.0.0.1",
 			Port:   0,
 			Logger: logger.Nop(),
-		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}), nil)
 
 		if err := netMod.Start(context.Background()); err != nil {
 			t.Fatalf("first Start failed: %v", err)
@@ -1354,7 +1354,7 @@ func TestNetworkStartStopLifecycle(t *testing.T) {
 			Host:   "127.0.0.1",
 			Port:   0,
 			Logger: logger.Nop(),
-		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}), nil)
 
 		if err := netMod.Start(context.Background()); err != nil {
 			t.Fatalf("Start failed: %v", err)
@@ -1407,7 +1407,7 @@ func TestNetworkStopErrorClassification(t *testing.T) {
 			Host:   "127.0.0.1",
 			Port:   0,
 			Logger: logger.Nop(),
-		}, bus, &blockingAuthService{entered: entered, release: release})
+		}, bus, &blockingAuthService{entered: entered, release: release}, nil)
 
 		if err := netMod.Start(context.Background()); err != nil {
 			t.Fatalf("Start failed: %v", err)
@@ -1466,7 +1466,7 @@ func TestNetworkStopErrorClassification(t *testing.T) {
 			Host:   "127.0.0.1",
 			Port:   0,
 			Logger: logger.Nop(),
-		}, bus, &blockingAuthService{entered: entered, release: release})
+		}, bus, &blockingAuthService{entered: entered, release: release}, nil)
 
 		if err := netMod.Start(context.Background()); err != nil {
 			t.Fatalf("Start failed: %v", err)
@@ -1527,7 +1527,7 @@ func TestNetworkStopErrorClassification(t *testing.T) {
 			Port:     0,
 			Listener: fl,
 			Logger:   logger.Nop(),
-		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}))
+		}, bus, auth.NewInMemory(auth.Options{Logger: logger.Nop()}), nil)
 
 		if err := netMod.Start(context.Background()); err != nil {
 			t.Fatalf("Start failed: %v", err)
