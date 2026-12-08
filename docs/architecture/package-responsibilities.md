@@ -17,6 +17,7 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 | **Change movement, doors, or dialogue rules** | [`internal/game/systems/`](../../server/internal/game/systems/) | [`internal/game/stage/stage.go`](../../server/internal/game/stage/stage.go) if changing shared interaction helpers |
 | **Add an HTTP REST endpoint** | [`internal/network/network.go`](../../server/internal/network/network.go) | New or existing `*_handler.go` inside [`internal/network/`](../../server/internal/network/) |
 | **Change login, registration, password rules, or token storage** | [`internal/auth/`](../../server/internal/auth/service.go) | [`internal/network/auth_handler.go`](../../server/internal/network/auth_handler.go) only if the HTTP request/response JSON changes |
+| **Change character creation, attributes, or persistence** | [`internal/character/`](../../server/internal/character/character.go) | [`internal/network/character_handler.go`](../../server/internal/network/character_handler.go), [`internal/storage/`](../../server/internal/storage/), [`internal/game/stage/stage.go`](../../server/internal/game/stage/stage.go) (`stage.Player`) |
 | **Change WebSocket auth timeout, send buffers, or connection limit** | [`internal/network/ws_handler.go`](../../server/internal/network/ws_handler.go) or [`client.go`](../../server/internal/network/client.go) | [`internal/config/config.go`](../../server/internal/config/config.go) + [`cmd/server/main.go`](../../server/cmd/server/main.go) if exposing a new `.env` / CLI flag |
 | **Change simulation tick rate, inbox limits, or shutdown ordering** | [`internal/game/game.go`](../../server/internal/game/game.go), [`inbox.go`](../../server/internal/game/inbox.go), [`internal/app/app.go`](../../server/internal/app/app.go) | [`docs/SERVER_ARCHITECTURE.md`](../SERVER_ARCHITECTURE.md) |
 | **Add an environment variable or CLI flag** | [`internal/config/config.go`](../../server/internal/config/config.go) | [`cmd/server/main.go`](../../server/cmd/server/main.go), [`server/.env.example`](../../server/.env.example), [`server/README.md`](../../server/README.md) |
@@ -55,20 +56,24 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 * **Responsible for:** Enforcing username/password rules and delegating persistence through narrow store interfaces (`AccountStore`, `TokenStore`, `PasswordHasher`).
 * **Should NOT do:** Know HTTP status codes, JSON envelopes, WebSockets, SQL, or `events.Bus`.
 
+### [`internal/character`](../../server/internal/character/character.go)
+* **Owns:** Persistent, account-owned `Character` domain records (`CharacterID`, `OwnerID`, `Name`, attributes, respecialization cooldown), attribute validation, and `character.Service` / `character.Repository`.
+* **Should NOT do:** Know HTTP status codes, JSON envelopes, WebSockets, SQL, or ECS world entities.
+
 ### [`internal/storage`](../../server/internal/storage/db.go)
-* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`), embedded forward-only checksum-verified SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
-* **Responsible for:** Opening and migrating the configured database (`sqlite`, verifying migration SHA-256 checksums and rejecting unknown future versions), pruning expired auth sessions on startup, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`), and allowing a future `postgres` dialect without changing store code.
-* **Should NOT do:** Know HTTP/WebSockets, game simulation ticks, or business validation rules (owned by `auth` / `game`).
+* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`, `CharacterStore`), embedded forward-only checksum-verified SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
+* **Responsible for:** Opening and migrating the configured database (`sqlite`, verifying migration SHA-256 checksums and rejecting unknown future versions), pruning expired auth sessions on startup, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`, `character.ErrNameTaken`), and allowing a future `postgres` dialect without changing store code.
+* **Should NOT do:** Know HTTP/WebSockets, game simulation ticks, or business validation rules (owned by `auth` / `character` / `game`).
 
 ### [`internal/protocol`](../../server/internal/protocol/protocol.go)
 * **Owns:** The wire envelope (`Message`), `MsgRequest`/`MsgResponse`/`MsgEvent`, wire action strings (`Action*`), JSON payload structs, payload validation, and 4-digit CSNN `ErrorCode`s.
 * **Should NOT do:** Contain business logic or import other `internal/*` packages. Must stay aligned with [`client/src/lib/protocol/index.ts`](../../client/src/lib/protocol/index.ts) and [`docs/NETWORK_PROTOCOL.md`](../NETWORK_PROTOCOL.md).
 
 ### [`internal/network`](../../server/internal/network/network.go) & [`internal/network/events`](../../server/internal/network/events/events.go)
-* **Owns:** HTTP router (`/api/*`), CORS/logging middleware, active WebSocket connections (`hub`, `client`), 5-second handshake gate (`wsHandler`), transport lifecycle events (`SessionConnected`, `SessionDisconnected`), and protocol translation ([`game_adapter.go`](../../server/internal/network/game_adapter.go)).
-* **Responsible for:** Admitting connections within `MaxConnections`, calling `AuthService`, enforcing one socket per account, prioritizing `reliable` frames over 1-slot `snapshots`, tracking HTTP and WS handlers to report honest `ShutdownStatus()` / `IsQuiescent()`, signaling `Ready()`, and converting wire frames <-> `game/events`.
+* **Owns:** HTTP router (`/api/*`, including `/api/auth/*` and `/api/characters`), CORS/logging middleware, active WebSocket connections (`hub`, `client`), 5-second handshake gate (`wsHandler`), transport lifecycle events (`SessionConnected`, `SessionDisconnected`), and protocol translation ([`game_adapter.go`](../../server/internal/network/game_adapter.go)).
+* **Responsible for:** Admitting connections within `MaxConnections`, calling `AuthService` and `CharacterService` (validating `character_id` ownership during handshake), enforcing one socket per account, prioritizing `reliable` frames over 1-slot `snapshots`, tracking HTTP and WS handlers to report honest `ShutdownStatus()` / `IsQuiescent()`, signaling `Ready()`, and converting wire frames <-> `game/events`.
 * **Should NOT do:** Track stage state, validate gameplay rules (range, locks, bounds), or import `internal/game` implementation packages.
-* **Key dependencies:** `auth` (for types; REST handlers use the narrow `AuthService` interface), `events`, `network/events`, `game/events`, `protocol`, `logger`.
+* **Key dependencies:** `auth` and `character` (REST handlers and `wsHandler` use narrow `AuthService` / `CharacterService` interfaces), `events`, `network/events`, `game/events`, `protocol`, `logger`.
 
 ### [`internal/game`](../../server/internal/game/game.go) & [`internal/game/events`](../../server/internal/game/events/events.go)
 * **Owns:** Simulation loop (`Game.Run`), `gameInbox`, session-to-stage mapping (`sessionRegistry`), domain request routing (`router`), client-safe snapshot projection (`snapshot.go`), and pure gameplay event contracts (`game/events`).
@@ -76,7 +81,7 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 * **Should NOT do:** Parse JSON envelopes, touch HTTP/WebSockets, read `config`, or import `internal/protocol` or `internal/auth`.
 
 ### [`internal/game/stage`](../../server/internal/game/stage/stage.go) & [`internal/game/systems`](../../server/internal/game/systems/)
-* **Owns (`stage`):** Stage containers (`Stage`), the generic ECS (`Store`, `Query`, `Component`), `Transform` math, world JSON loading (`LoadCatalog`), and the tick-deferred `stage.EventBus`.
+* **Owns (`stage`):** Stage containers (`Stage`), `stage.Player` (the runtime glue binding persistent `character.Character` data to its ephemeral ECS `EntityID` representation in a `Stage`), the generic ECS (`Store`, `Query`, `Component`), `Transform` math, world JSON loading (`LoadCatalog`), and the tick-deferred `stage.EventBus`.
 * **Owns (`systems`):** Focused gameplay rules (`Movement`, `Door`, `Dialogue`) operating directly on `*stage.Stage` and emitting internal stage events onto `s.Events`.
 * **Should NOT do:** Manage goroutines, locks across stages, WebSockets, or `internal/events.Bus`.
 

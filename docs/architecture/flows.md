@@ -94,6 +94,7 @@ Clients first obtain a Bearer token over HTTP REST, then authenticate over WebSo
 sequenceDiagram
     participant Client as Browser Client
     participant AuthH as authHandler / auth.Service
+    participant CharH as character.Service
     participant WSH as wsHandler / hub / client
     participant Adapter as gameAdapter
     participant Game as Game / router
@@ -103,22 +104,24 @@ sequenceDiagram
 
     Client->>WSH: WebSocket upgrade (/ws)
     Note over WSH: trackConn checks closed & MaxConnections (512)<br/>Starts 5s auth timer
-    Client->>WSH: request: session.handshake {token}
+    Client->>WSH: request: session.handshake {token, character_id}
     WSH->>AuthH: ValidateToken(token)
     AuthH-->>WSH: Identity
+    WSH->>CharH: GetByIDAndAccount(character_id, account_id)
+    CharH-->>WSH: character.Character
     WSH->>WSH: hub.Add(c) (closes prior WS for same AccountID if any)
     WSH-->>Client: response: session.handshake
-    WSH->>Game: Bus.Publish(SessionConnected) -> gameInbox
+    WSH->>Game: Bus.Publish(SessionConnected {Character}) -> gameInbox
 
-    Note over Game: Next tick: handleConnect -> sessionStateStageLoading
+    Note over Game: Next tick: handleConnect -> sessionStateStageLoading<br/>wraps Character in stage.Player (EntityID = nil)
     Game->>Adapter: Bus.Publish(StageLoadAssigned)
     Adapter-->>Client: event: stage.load {stage_id, stage_name}
 
     Client->>Adapter: request: stage.loaded {stage_id}
     Adapter->>Game: Bus.Publish(StageLoadedRequested) -> gameInbox
-    Note over Game: Next tick: router.handleStageLoaded<br/>s.AddPlayer -> sessionStateStageLoaded
-    Game->>Adapter: StageSnapshotUpdated {Initial: true}
-    Adapter-->>Client: event: snapshot (reliable hub.Send)
+    Note over Game: Next tick: router.handleStageLoaded<br/>s.AddPlayer binds Player to new ECS EntityID -> StageLoaded
+    Game->>Adapter: StageSnapshotUpdated {Initial: true, LocalEntityID}
+    Adapter-->>Client: event: snapshot (reliable hub.Send; includes local_entity_id)
     Game->>Adapter: PlayerJoinedStage -> others in stage
 
     Note over Client,WSH: Later: client closes or server disconnects
@@ -180,7 +183,7 @@ sequenceDiagram
 
     Client->>Adapter: request: door.open {target_id: innDoor}
     Adapter->>Step: DoorOpenRequested -> gameInbox -> drainTickBatch()
-    Step->>DoorSys: Open(stage, playerID, actorID, targetID)
+    Step->>DoorSys: Open(stage, characterID, actorID, targetID)
     Note over DoorSys: Target has PortalComponent -> defer stage swap
     DoorSys->>StageBus: Emit(StageTransitionEvent)
     DoorSys-->>Step: return nil
@@ -190,9 +193,10 @@ sequenceDiagram
     Note over Step: step 2: Movement.Tick finishes on active stages
     Step->>StageBus: step 3: g.events.Flush()
     StageBus->>Handler: handleStageTransition(evt)
-    Handler->>Handler: FromStage.RemovePlayer(playerID)
+    Handler->>Handler: FromStage.RemovePlayer(characterID) (destroys ECS entity, clears Player.EntityID)
     Handler->>Adapter: Bus.Publish(PlayerLeftStage) -> remaining players on FromStage
     Handler->>Handler: session -> StageLoading (pendingStageID = destStage)
     Handler->>Adapter: Bus.Publish(StageLoadAssigned) -> transitioning client
     Adapter-->>Client: event: stage.load (destination stage)
+    Note over Client,Adapter: Client replies stage.loaded -> destination stage<br/>spawns a fresh ECS entity and sends a new local_entity_id
 ```

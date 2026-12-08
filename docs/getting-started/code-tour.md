@@ -14,7 +14,7 @@ Start at [`server/cmd/server/main.go`](../../server/cmd/server/main.go), alongsi
 * **What it does:**
   1. `config.Load()` loads `.env` / `server/.env`, environment variables, and CLI flags into a single `Config` struct, then runs `cfg.Validate()`.
   2. `logger.New(...)` builds a structured logger wrapping Go's standard `log/slog`.
-  3. `main()` constructs the shared `events.Bus`, `auth.Service` (`auth.NewInMemory`), `network.Network`, `game.Game`, and `app.App`. Notice that `main()` copies fields out of `cfg` into each module's own `Options` struct (`network.Options`, `game.Options`, `app.Options`, etc.) and tags module loggers with `log.WithModule("network")`.
+  3. `main()` constructs the shared `events.Bus`, `auth.Service`, `character.Service` (backed by `storage.DB` when `DB_DRIVER=sqlite` or in-memory stores), `network.Network`, `game.Game`, and `app.App`. Notice that `main()` copies fields out of `cfg` into each module's own `Options` struct (`network.Options`, `game.Options`, `app.Options`, etc.) and tags module loggers with `log.WithModule("network")`.
   4. `signal.NotifyContext(...)` listens for `SIGINT` (`Ctrl+C`) or `SIGTERM` and passes that root `ctx` into `application.Run(ctx)`.
 * **How it connects:** Only `main.go` imports `internal/config`. Because no internal module imports `config`, every module can be tested with tiny custom `Options` structs.
 * **Understand before moving on:** Why `network.New(...)` and `game.New(...)` only *allocate* structs and do not listen on sockets or start the simulation tick yet.
@@ -63,17 +63,17 @@ Read [`server/internal/events/bus.go`](../../server/internal/events/bus.go), [`s
 
 ---
 
-## Stop 4: HTTP REST & Transport-Free Authentication
+## Stop 4: HTTP REST & Transport-Free Authentication and Characters
 
-Read [`server/internal/auth/service.go`](../../server/internal/auth/service.go), [`server/internal/auth/store.go`](../../server/internal/auth/store.go), [`server/internal/network/auth_handler.go`](../../server/internal/network/auth_handler.go), and [`server/internal/network/network.go`](../../server/internal/network/network.go) (`New` and route mounting).
+Read [`server/internal/auth/service.go`](../../server/internal/auth/service.go), [`server/internal/auth/store.go`](../../server/internal/auth/store.go), [`server/internal/character/character.go`](../../server/internal/character/character.go), [`server/internal/network/auth_handler.go`](../../server/internal/network/auth_handler.go), [`server/internal/network/character_handler.go`](../../server/internal/network/character_handler.go), and [`server/internal/network/network.go`](../../server/internal/network/network.go) (`New` and route mounting).
 
-* **Why it exists:** Players register and log in over HTTP REST *before* opening a WebSocket connection. Keeping `auth` free of HTTP/WebSocket code lets us swap in a database later without touching `network`.
+* **Why it exists:** Players register, log in, and create/select persistent characters over HTTP REST *before* opening a WebSocket connection. Keeping `auth` and `character` free of HTTP/WebSocket code lets us swap storage backends without touching `network`.
 * **What it does:**
-  * `internal/network/network.go` creates the `http.ServeMux` under `APIEndpoint` (default `/api`) for `/info`, `/health`, `/auth/register`, `/auth/login`, `/auth/logout`, plus `GET /ws`.
-  * `auth_handler.go` defines the narrow `AuthService` consumer interface. When `POST /api/auth/login` succeeds, `auth.Service` returns a `Session` with a random Base64 Bearer token and expiration time.
+  * `internal/network/network.go` creates the `http.ServeMux` under `APIEndpoint` (default `/api`) for `/info`, `/health`, `/auth/register`, `/auth/login`, `/auth/logout`, `/auth/me`, `/characters`, plus `GET /ws`.
+  * `auth_handler.go` and `character_handler.go` define narrow consumer interfaces (`AuthService`, `CharacterService`). When `POST /api/auth/login` succeeds, `auth.Service` returns a `Session` with a random Base64 Bearer token and expiration time; authenticated `/api/characters` requests list or create persistent `character.Character` records for that account.
   * On `POST /api/auth/logout`, `authHandler.handleLogout` revokes the token in `auth.Service` and calls `h.hub.DisconnectAccount(identity.AccountID)` to immediately close any live WebSocket for that account.
-* **How it connects:** `Network` -> `Auth` is the only direct module-to-module call in the server (using a consumer interface). `Game` never calls `Auth`.
-* **Understand before moving on:** How a consumer interface (`network.AuthService`) keeps `network` decoupled from concrete `MemoryAccountStore` / `MemoryTokenStore` implementations.
+* **How it connects:** `Network` -> `Auth` / `Character` are the only direct module-to-module calls in the server (using consumer interfaces). `Game` never calls `Auth` or `CharacterService`; it receives the selected `character.Character` snapshot on `SessionConnected`.
+* **Understand before moving on:** How consumer interfaces (`network.AuthService`, `network.CharacterService`) keep `network` decoupled from concrete `storage` or in-memory store implementations.
 
 ---
 
@@ -138,6 +138,7 @@ Read [`server/internal/game/router.go`](../../server/internal/game/router.go), [
 * **Why it exists:** Splits transport routing (`router.go`), world data/ECS storage (`stage/`), client visibility projection (`snapshot.go`), and actual game rules (`systems/`).
 * **What it does:**
   * **World loading (`stage.LoadCatalog`):** Reads `data/archetypes.json` and `data/stages/*.json` with strict `DisallowUnknownFields()` JSON parsing, builds each `stage.Stage`, spawns static entities (NPCs, doors, spawn points), and validates parent hierarchies.
+  * **Character vs. Player vs. ECS Entity:** `character.Character` holds persistent account-owned character data; the ECS `Entity` (`stage.EntityID`) is that character's ephemeral in-world runtime representation inside a single `Stage`; and `stage.Player` is the glue binding persistent `Character` data to its live ECS `EntityID` (cleared by `RemovePlayer` on disconnect or portal transition and regenerated by `AddPlayer` in the next stage).
   * **Stage-per-world ECS (`stage/ecs.go`, `stage/stage.go`):** Each `Stage` owns an isolated `Store` holding entity IDs (`uuid.UUID`) and typed `componentPool[T]` maps (`Transform`, `IdentityComponent`, `MovementComponent`, `InteractableComponent`, `DoorComponent`, `LockComponent`, `PortalComponent`, `DialogueComponent`, `HealthComponent`, `HierarchyComponent`). `Query` with `With`/`Without` iterates matching entities using generic helpers (`stage.Get`, `stage.Set`).
   * **Action routing (`router.go`):** Checks session existence and `sessionStateStageLoaded` via `requireActiveStage` (so actions before `stage.loaded` fail with `RejectionInvalidStageState`), invokes systems (`Movement`, `Door`, `Dialogue`), translates domain errors (`ErrOutOfRange`, `ErrCannotMove`, `ErrNotInteractable`, `ErrEntityNotFound`) via `rejectDomainErr`, and handles soft gameplay failures like `*stage.DoorLockedError` (`InteractionResolved{Success: false, Message: ...}`).
   * **Snapshotting (`snapshot.go`):** `buildStageEntities` queries `IdentityComponent` + `Transform` and copies only client-safe fields into `gameevents.EntityView` (transform, `InteractableView`, `DoorView`), keeping server-only state (`LockComponent`, `PortalComponent`, `DialogueComponent`) off the wire.

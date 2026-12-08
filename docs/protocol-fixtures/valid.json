@@ -53,6 +53,42 @@
 		}
 	},
 	{
+		"name": "initial_snapshot",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "snapshot",
+			"payload": {
+				"stage_id": "11111111-1111-4111-8111-111111111111",
+				"tick": 41,
+				"local_entity_id": "a1111111-1111-4111-8111-111111111111",
+				"entities": [
+					{
+						"id": "a1111111-1111-4111-8111-111111111111",
+						"kind": "player",
+						"position": { "x": 20, "y": 0, "z": 20 },
+						"rotation": { "x": 0, "y": 0, "z": 0, "w": 1 }
+					},
+					{
+						"id": "11111111-0000-4000-8000-000000000003",
+						"kind": "object",
+						"archetype_id": "inn_door",
+						"position": { "x": 28, "y": 0, "z": 16 },
+						"rotation": { "x": 0, "y": -0.7071, "z": 0, "w": 0.7071 },
+						"interactable": {
+							"action": "door.open",
+							"label": "Open Inn Door",
+							"range": 3.5
+						},
+						"door": {
+							"is_open": false
+						}
+					}
+				]
+			}
+		}
+	},
+	{
 		"name": "snapshot",
 		"direction": "s2c",
 		"message": {
@@ -63,7 +99,7 @@
 				"tick": 42,
 				"entities": [
 					{
-						"id": "550e8400-e29b-41d4-a716-446655440000",
+						"id": "a1111111-1111-4111-8111-111111111111",
 						"kind": "player",
 						"position": { "x": 20, "y": 0, "z": 20 },
 						"rotation": { "x": 0, "y": 0, "z": 0, "w": 1 }
@@ -98,7 +134,7 @@
 				"character_id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
 				"player_name": "Lyra",
 				"entity": {
-					"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+					"id": "b2222222-2222-4222-8222-222222222222",
 					"kind": "player",
 					"position": { "x": 20, "y": 0, "z": 20 },
 					"rotation": { "x": 0, "y": 0, "z": 0, "w": 1 }
@@ -115,7 +151,7 @@
 			"payload": {
 				"stage_id": "11111111-1111-4111-8111-111111111111",
 				"character_id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
-				"entity_id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+				"entity_id": "b2222222-2222-4222-8222-222222222222"
 			}
 		}
 	},

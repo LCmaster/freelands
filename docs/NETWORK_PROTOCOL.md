@@ -28,7 +28,10 @@ Both the Go server ([server/internal/protocol](../server/internal/protocol/proto
 * **Max incoming WebSocket message size:** `4 KiB` (`4096` bytes)
 * **Max auth JSON body size:** `4 KiB` (`4096` bytes)
 * **Identifiers:**
-  * `account_id`, `character_id`, `stage_id`, `entity.id`: UUID strings.
+  * `account_id`: persistent account UUID.
+  * `character_id`: persistent, account-owned character UUID (survives disconnects and stage transitions).
+  * `stage_id`: stage UUID.
+  * `entity.id` / `entity_id` / `local_entity_id`: ephemeral ECS world entity UUID representing an object, NPC, or a character's live in-world avatar inside a stage; distinct from `character_id` and regenerated when spawning into a stage (`Player` binds the persistent character to its runtime ECS entity).
 
 ### HTTP REST Endpoints
 
@@ -40,6 +43,8 @@ Both the Go server ([server/internal/protocol](../server/internal/protocol/proto
 | `POST /api/auth/login` | None | Body `{ username, password }` → `200 OK` `{ token, expires_at, account_id, username }`; `401` invalid credentials |
 | `POST /api/auth/logout` | `Authorization: Bearer <token>` | `204 No Content` (revokes token and closes active WebSocket for that account); `401` missing/invalid token |
 | `GET /api/auth/me` | `Authorization: Bearer <token>` | `200 OK` `{ account_id, username }`; `401` missing, invalid, or expired token |
+| `GET /api/characters` | `Authorization: Bearer <token>` | `200 OK` `[ { id, owner, name, attributes, wait_period, last_respecialized_at, created_at }, ... ]`; `401` missing/invalid token |
+| `POST /api/characters` | `Authorization: Bearer <token>` | Body `{ name, attributes: { vigor, might, quickness, acuity, resolve } }` → `201 Created` character object; `400` validation error; `401` missing/invalid token; `409` name taken |
 
 ---
 
@@ -70,17 +75,21 @@ Client                             Server
   | -- POST /api/auth/login -----> |  Verify credentials
   | <- 200 OK { token, ... } ----- |
   | ----- WebSocket Connect -----> |  Start SERVER_WS_AUTH_TIMEOUT (default 5s)
-  | -- request: session.handshake> |  Validate version + Bearer token
-  | <- response: session.handshake |  (Reliable; assigns AccountID & Username)
+  | -- request: session.handshake> |  Validate version, Bearer token & character_id ownership
+  | <- response: session.handshake |  (Reliable; { success, protocol_version, tick_rate_hz })
   | <- event: stage.load --------- |  (Reliable; player is in stage.loading state)
   |   [client loads 3D stage]      |
-  | -- request: stage.loaded ----> |  Validate pending stage_id; spawn avatar
-  | <- event: snapshot ----------- |  (Initial snapshot, Reliable)
+  | -- request: stage.loaded ----> |  Validate pending stage_id; bind Player to new runtime ECS entity
+  | <- event: snapshot ----------- |  (Initial snapshot, Reliable; includes local_entity_id)
   |                                |  Broadcast event: player.joined to others in stage
-  | <- event: snapshot ----------- |  (GAME_TICK_RATE_HZ, droppable latest-wins)
+  | <- event: snapshot ----------- |  (GAME_TICK_RATE_HZ, droppable latest-wins; omits local_entity_id)
 ```
 
-* **Authentication gate:** Before registering a socket in the active hub or entering gameplay, the client must complete `session.handshake` with a valid `token` within `SERVER_WS_AUTH_TIMEOUT` (default `5s`). On timeout (`2004`) or invalid token (`2003`), the server sends an `error` frame and closes the socket with WebSocket status `1008` (Policy Violation).
+* **Authentication gate:** Before registering a socket in the active hub or entering gameplay, the client must complete `session.handshake` with a valid `token` and owned `character_id` within `SERVER_WS_AUTH_TIMEOUT` (default `5s`):
+  * Timeout (`2004`) sends an `error` frame and closes the socket with WebSocket status `1008` (Policy Violation).
+  * Invalid `character_id` format or nil UUID returns `ErrInvalidPayload` (`1002`) without closing the socket so the client may retry before the handshake deadline expires.
+  * Invalid/expired `token` or character not found / not owned by account sends `ErrUnauthorized` (`2003`) and closes the socket with WebSocket status `1008` (Policy Violation).
+  * Unexpected internal error during character lookup sends `ErrInternal` (`5000`) and closes the socket with WebSocket status `1011` (Internal Error).
 * **Single active socket per account:** A new authenticated WebSocket connection for an account disconnects any existing active socket for that account (`1008`, `"logged in from another location"`).
 * **Stage loading state:** Keeping the player in `stage.loading` until `stage.loaded` prevents other players from seeing the player before their client finishes loading the stage.
 
@@ -108,12 +117,17 @@ Client                             Server
 | `response` | `player.move` | Reliable | `{ success }` |
 | `response` | `door.open` / `door.close` / `npc.talk` | Reliable | `{ target_id, success, message? }` |
 | `event` | `stage.load` | Reliable | `{ stage_id, stage_name }` |
-| `event` | `snapshot` | Latest-wins | `{ stage_id, tick, entities[] }` |
+| `event` | `snapshot` | Reliable (initial) / Latest-wins (tick) | `{ stage_id, tick, entities[], local_entity_id? }` |
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
 | `event` | `chat.message` | Reliable | `{ stage_id, character_id, player_name, text }` |
 | `event` | `server.broadcast` | Reliable | Server-wide announcement |
 | `response \| event` | `error` | Reliable | `{ code, message }` |
+
+* **`local_entity_id` on `snapshot`:**
+  * `local_entity_id` is included **only** on the reliable initial `snapshot` sent after `stage.loaded` and is omitted on shared periodic tick snapshots.
+  * Clients must match their avatar in `entities[]` using `local_entity_id` (not `character_id`), while using `character_id` for persistent identity (`chat.message`, `player.joined`, `player.left`).
+  * On stage transitions (`stage.load` → `stage.loaded`), the old stage's ECS entity is destroyed and the destination stage's initial `snapshot` delivers a new `local_entity_id`.
 
 ---
 
@@ -155,7 +169,7 @@ Error codes follow a 4-digit `CSNN` structure used exclusively on `action: "erro
 | `2000` | `ErrSession` | Generic session error |
 | `2001` | `ErrHandshakeRequired` | Gameplay request sent before `session.handshake` completed |
 | `2002` | `ErrAlreadyHandshaked` | Duplicate `session.handshake` on an active session |
-| `2003` | `ErrUnauthorized` | Invalid or expired authentication token during handshake |
+| `2003` | `ErrUnauthorized` | Invalid or expired authentication token, or character not found / not owned by account during handshake |
 | `2004` | `ErrAuthTimeout` | Client did not complete authentication handshake within deadline |
 | `3000` | `ErrStage` | Generic stage error |
 | `3001` | `ErrInvalidStageState` | Action disallowed in current stage state (e.g. while loading) |

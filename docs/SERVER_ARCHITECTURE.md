@@ -9,7 +9,7 @@ Engineering reference for how the Go game server ([`server/`](../server/)) is st
 
 ## 1. Module Topology & Dependency Boundaries
 
-Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own `Options` struct and knows nothing about `internal/config`. Cross-module communication uses either a narrow 1-way interface (`network.AuthService`) or pure domain contracts published across the app-scoped `events.Bus`.
+Each runtime module (`logger`, `auth`, `character`, `network`, `game`, `app`) defines its own `Options` struct (or `Service`) and knows nothing about `internal/config`. Cross-module communication uses narrow 1-way interfaces (`network.AuthService`, `network.CharacterService`) or pure domain contracts published across the app-scoped `events.Bus`.
 
 ```text
                       +------------------------+
@@ -33,19 +33,21 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
 | - http/ws handlers  |  net/events    | - Game tick loop & gameInbox      |
 | - hub & client      |  game/events   | - router & sessionRegistry        |
 | - gameAdapter       |                | - stage.Stage (per-stage ECS)     |
-+---+-------------+---+                | - stage.EventBus (tick-deferred)  |
-    |             |                    | - systems (Movement,Door,Dialogue)|
-    | AuthService |                    +-----------------------------------+
-    | interface   v
-    |    +----------------+            Leaf Contracts (no module imports):
-    |    | internal/auth  |            - internal/events        (stdlib only)
-    |    +--------+-------+            - internal/network/events (uuid only)
-    |             |                    - internal/game/events   (uuid only)
-    |             v                    - internal/protocol      (wire JSON)
-    |    +----------------+
-    |    |internal/storage|  SQLite today (`dialect_sqlite.go`), PostgreSQL later
-    |    +----------------+
-    +---------------------------------> - internal/protocol      (wire JSON)
++---+--------+----+---+                | - stage.EventBus (tick-deferred)  |
+    |        |    |                    | - systems (Movement,Door,Dialogue)|
+    | Auth   |Char|                    +-----------------+-----------------+
+    | Service|Svc |                                      |
+    v        v    |                                      | embeds Character
++--------+ +------------+              +-----------------v-----------------+
+|auth    | |character   |              | Leaf Contracts (no module imports)|
++---+----+ +-----+------+              | - internal/events (stdlib only)   |
+    |            |                     | - internal/network/events         |
+    +-----+------+                     | - internal/game/events            |
+          v                            | - internal/protocol (wire JSON)   |
+   +--------------+                    +-----------------------------------+
+   |internal/     |  SQLite today (`dialect_sqlite.go`), PostgreSQL later
+   |storage       |
+   +--------------+
 ```
 
 | Package | Owns | Communicates Via | Forbidden Imports |
@@ -54,16 +56,27 @@ Each runtime module (`logger`, `auth`, `network`, `game`, `app`) defines its own
 | `internal/config` | `.env` / env / CLI flags (`Config.Validate`) | Returned value passed to `main` | Anything outside stdlib + flag/env libs |
 | `internal/app` | Module startup, rollback, ordered teardown | Direct calls on `game`, `network`, `events.Bus` | `internal/protocol`, `internal/config`, `internal/auth` |
 | `internal/events` | App-scoped synchronous pub/sub `Bus` | `events.On[T]`, `bus.Publish`, `bus.Close` | Any project package (stdlib only) |
-| `internal/network` | HTTP REST, WS upgrade & auth gate, `hub`, `client`, `gameAdapter` | `network.AuthService` -> `auth`; `events.Bus` <-> `game` | `internal/game` (except `internal/game/events`), `internal/config` |
-| `internal/network/events` | `SessionID`, `SessionConnected`, `SessionDisconnected` | Value types on `events.Bus` | `internal/protocol`, `internal/network`, `internal/game`, `internal/auth` |
+| `internal/network` | HTTP REST (`/api/auth/*`, `/api/characters`), WS upgrade & auth/character gate, `hub`, `client`, `gameAdapter` | `network.AuthService` -> `auth`; `network.CharacterService` -> `character`; `events.Bus` <-> `game` | `internal/game` (except `internal/game/events`), `internal/config` |
+| `internal/network/events` | `SessionID`, `SessionConnected` (with `character.Character`), `SessionDisconnected` | Value types on `events.Bus` | `internal/protocol`, `internal/network`, `internal/game`, `internal/auth` |
 | `internal/protocol` | Wire envelopes, `Action*`, CSNN errors, JSON payloads | Used solely by `internal/network` (+ integration tests) | Any `internal/*` package |
 | `internal/auth` | Account registration, Bearer sessions, `BcryptHasher` | Sync methods matching `network.AuthService`; `AccountStore` / `TokenStore` | `net/http`, `websocket`, `database/sql`, `internal/network`, `internal/game`, `internal/events` |
-| `internal/storage` | Shared ANSI SQL repositories, embedded migrations, dialect adapter | Implements `auth.AccountStore`, `auth.TokenStore` | `net/http`, `internal/network`, `internal/game`, `internal/config` |
+| `internal/character` | Persistent `Character` domain model, attribute rules, `Service` & `Repository` | Sync methods matching `network.CharacterService`; value snapshots on `SessionConnected` & `stage.Player` | `net/http`, `websocket`, `database/sql`, `internal/network`, `internal/game`, `internal/events` |
+| `internal/storage` | Shared ANSI SQL repositories, embedded migrations, dialect adapter | Implements `auth.AccountStore`, `auth.TokenStore`, `character.Repository` | `net/http`, `internal/network`, `internal/game`, `internal/config` |
 | `internal/game` | Simulation loop, `gameInbox`, `sessionRegistry`, `router`, snapshots | `events.Bus` (`network/events`, `game/events`); `stage.EventBus` | `internal/protocol`, `internal/network`, `internal/auth`, `internal/config` |
 | `internal/game/events` | Inbound `*Requested`, outbound facts, `EntityView`, `RejectionCode` | Value types on `events.Bus` | `internal/protocol`, `internal/network`, `internal/game` |
-| `internal/game/stage` | Stage catalog loader, ECS `Store`/`Query`, `Transform`, `stage.EventBus` | Mutated synchronously by `game` / `systems`; emits `stage.*Event` | `internal/events`, `internal/network`, `internal/protocol`, `internal/game/events` |
+| `internal/game/stage` | Stage catalog loader, `stage.Player` glue, ECS `Store`/`Query`, `Transform`, `stage.EventBus` | Mutated synchronously by `game` / `systems`; emits `stage.*Event` | `internal/events`, `internal/network`, `internal/protocol`, `internal/game/events` |
 | `internal/game/systems` | Gameplay logic (`Movement`, `Door`, `Dialogue`) | Called by `game.router` and `Game.tickSystems`; emits onto `s.Events` | `internal/events`, `internal/network`, `internal/protocol`, `internal/game/events` |
 | `internal/logger` | Structured `log/slog` wrapper with typed fields | Passed explicitly via `Options.Logger` | Any `internal/*` package |
+
+---
+
+### Identity Model: Character, Player, and ECS Entity
+
+Freelands keeps persistent character identity strictly separate from live ECS entities:
+
+* **`Character` (`internal/character`):** Persistent, account-owned domain data (`CharacterID`, `OwnerID`, `Name`, attributes, respecialization cooldown) persisted via `character.Repository` and managed over `/api/characters`.
+* **ECS `Entity` (`stage.EntityID` in `Stage.ECS`):** Ephemeral runtime representation of a character (or NPC/object) inside a single `Stage`'s ECS world (holding `Transform`, `MovementComponent`, `HealthComponent`, etc.). Its UUID is generated fresh on `Stage.AddPlayer` (`uuid.New()`) and is distinct from `CharacterID`; `Stage.RemovePlayer` destroys the ECS entity and clears `Player.EntityID` (`uuid.Nil`).
+* **`Player` (`stage.Player`):** The runtime glue binding persistent `character.Character` data to its live ECS `EntityID` inside a `Stage`. `playerSession` holds `*stage.Player` across stage transitions so persistent character identity survives while the ephemeral ECS entity is torn down and recreated per stage.
 
 ---
 
@@ -148,8 +161,8 @@ Freelands intentionally isolates two separate event scopes plus one translation 
 
 ### B. Domain-Owned Contracts & `network/game_adapter.go`
 
-* [`server/internal/network/events/events.go`](../server/internal/network/events/events.go): owns `SessionID = uuid.UUID`, `SessionConnected`, and `SessionDisconnected`. `game` understands sessions only as opaque `SessionID`s plus `AccountID` and `Username`.
-* [`server/internal/game/events/events.go`](../server/internal/game/events/events.go): owns all gameplay requests (`StageLoadedRequested`, `MoveRequested`, `ChatRequested`, `DoorOpenRequested`, `DoorCloseRequested`, `NPCTalkRequested`) and gameplay facts (`StageLoadAssigned`, `StageSnapshotUpdated`, `PlayerJoinedStage`, `PlayerLeftStage`, `ChatMessageBroadcast`, `MoveResolved`, `InteractionResolved`, `ActionRejected`), plus domain types `InteractionAction` (`InteractionDoorOpen`, `InteractionDoorClose`, `InteractionNPCTalk`, used on both `InteractionResolved.Action` and `InteractableView.Action`) and `RejectionCode`. Requests carry an opaque `CorrelationID string` (never tied to WebSocket JSON). Broadcast facts carry explicit `Recipients []uuid.UUID` computed inside `game`. `StageSnapshotUpdated.Initial` signals an authoritative stage-entry snapshot vs a periodic tick snapshot; transport delivery (`hub.Send` vs `hub.SendSnapshot`) is decided by `gameAdapter`.
+* [`server/internal/network/events/events.go`](../server/internal/network/events/events.go): owns `SessionID = uuid.UUID`, `SessionConnected` (carrying `AccountID` and the selected `character.Character`), and `SessionDisconnected`. `game` understands sessions via opaque `SessionID`s plus the persistent `Character` bound into `stage.Player`.
+* [`server/internal/game/events/events.go`](../server/internal/game/events/events.go): owns all gameplay requests (`StageLoadedRequested`, `MoveRequested`, `ChatRequested`, `DoorOpenRequested`, `DoorCloseRequested`, `NPCTalkRequested`) and gameplay facts (`StageLoadAssigned`, `StageSnapshotUpdated`, `PlayerJoinedStage`, `PlayerLeftStage`, `ChatMessageBroadcast`, `MoveResolved`, `InteractionResolved`, `ActionRejected`), plus domain types `InteractionAction` (`InteractionDoorOpen`, `InteractionDoorClose`, `InteractionNPCTalk`, used on both `InteractionResolved.Action` and `InteractableView.Action`) and `RejectionCode`. Requests carry an opaque `CorrelationID string` (never tied to WebSocket JSON). Broadcast facts carry explicit `Recipients []uuid.UUID` computed inside `game`. `StageSnapshotUpdated.Initial` signals an authoritative stage-entry snapshot (carrying `LocalEntityID` for the recipient's live ECS entity) vs a periodic tick snapshot; transport delivery (`hub.Send` vs `hub.SendSnapshot`) is decided by `gameAdapter`.
 * [`server/internal/network/game_adapter.go`](../server/internal/network/game_adapter.go): the **only** file allowed to translate between `internal/protocol` wire JSON and `internal/game/events`.
   * **Inbound (`handleInbound`):** checks `msg.Type == MsgRequest`, rejects duplicate `session.handshake` with `ErrAlreadyHandshaked` (`2002`) and unknown actions with `ErrUnknownAction` (`1201`), decodes JSON payloads (`protocol.DecodePayload`), parses UUIDs, and publishes pure `gameevents.*Requested`.
   * **Outbound (`subscribe`):** translates each `gameevents.*` fact into a `protocol.Message` **once** before iterating over `Recipients`, routing `StageSnapshotUpdated{Initial: true}` to reliable `hub.Send` and periodic snapshots (`Initial: false`) to droppable latest-wins `hub.SendSnapshot`. `InteractionResolved.Action` and `InteractableView.Action` are explicitly mapped via `mapInteractionAction`; unsupported `InteractionAction` values log an error (and send `ErrInternal` `5000` when correlated on `InteractionResolved`, or omit invalid interactable metadata from snapshots) rather than emitting arbitrary wire action names.
@@ -206,9 +219,9 @@ All asynchronous events destined for `Game` enter a single mutex-protected, doub
 ### Tick Pipeline (`Game.step(dt)` at `GAME_TICK_RATE_HZ`, default `20 Hz`)
 
 1. **`g.drainTickBatch()`:** skips any coalesced tombstones (`kind == 0`) and runs each queued item in FIFO order:
-   * `SessionConnected` -> `Game.handleConnect`: allocates `*playerSession` (`sessionStateStageLoading`), evicts any older session for the same player via `sessions.add`, publishes `StageLoadAssigned` for `defaultStage`.
-   * Gameplay requests (`stage.loaded`, `player.move`, `chat.message`, `door.open`, `door.close`, `npc.talk`) -> `router.handle*`: verifies session + `sessionStateStageLoaded` (for in-stage actions), executes systems (`Movement`, `Door`, `Dialogue`), and publishes immediate domain responses/broadcasts (`MoveResolved`, `InteractionResolved`, `ChatMessageBroadcast`, `PlayerJoinedStage`, initial `StageSnapshotUpdated{Initial: true}`, or `ActionRejected`).
-   * `SessionDisconnected` -> `Game.handleDisconnect`: removes session via `sessions.removeBySession`, removes player entity from active `Stage`, and publishes `PlayerLeftStage` to remaining stage players.
+   * `SessionConnected` -> `Game.handleConnect`: allocates `*playerSession` (`sessionStateStageLoading`) wrapping the `character.Character` in `&stage.Player{Character: evt.Character}` (`EntityID = uuid.Nil`), evicts any older session for the same character via `sessions.add`, and publishes `StageLoadAssigned` for `defaultStage`.
+   * Gameplay requests (`stage.loaded`, `player.move`, `chat.message`, `door.open`, `door.close`, `npc.talk`) -> `router.handle*`: verifies session + `sessionStateStageLoaded` (for in-stage actions); `handleStageLoaded` binds `sess.player` to a new runtime ECS entity via `s.AddPlayer` and publishes initial `StageSnapshotUpdated{Initial: true, LocalEntityID: avatarID}` + `PlayerJoinedStage`; in-stage actions execute systems (`Movement`, `Door`, `Dialogue`) and publish domain responses/broadcasts (`MoveResolved`, `InteractionResolved`, `ChatMessageBroadcast`, or `ActionRejected`).
+   * `SessionDisconnected` -> `Game.handleDisconnect`: removes session via `sessions.removeBySession`, calls `RemovePlayer` (destroying the ECS entity and clearing `Player.EntityID`), and publishes `PlayerLeftStage` to remaining stage players.
 2. **Active stage tick (`g.tickSystems`):** increments `g.tick`, skips stages where `!s.IsActive()` (`len(s.Players) == 0`), and ticks `systems.Movement.Tick(s, dt)` across entities matching `movingQuery` (`MovementComponent` + `Transform`).
 3. **`g.events.Flush()`:** dispatches deferred `stage.EventBus` events emitted during steps 1–2 (for instance `StageTransitionEvent`).
 4. **`g.broadcastSnapshots()`:** for each active stage with loaded sessions, queries all entities having `IdentityComponent` + `Transform` (`buildStageEntities`), projects only client-safe views (`InteractableView`, `DoorView` — keeping `LockComponent`, `PortalComponent`, and `DialogueComponent` server-only), and publishes `StageSnapshotUpdated{Initial: false}` once per stage.
@@ -224,14 +237,15 @@ Client                    authHandler / auth.Service      wsHandler / hub / clie
   | -- POST /api/auth/login -> |                                |                              |                              |
   | <- 200 { token, ... } ---- |                                |                              |                              |
   |                             (WS upgrade + 5s auth timer)    |                              |                              |
-  | === req: session.handshake ==============================>  |                              |                              |
-  |                            ValidateToken(token) <-----------|                              |                              |
+  | === req: session.handshake {token, character_id} =========> |                              |                              |
+  |                            ValidateToken + GetByIDAndAccount|                              |                              |
   |                                                             |-- hub.Add(c)                 |                              |
   |                                                             |-- start client.run()         |                              |
   | <== resp: session.handshake ==============================  |                              |                              |
   |                                                             |-- Publish(SessionConnected)->|                              |
-  |                                                             |                              |-- enqueueLifecycle(connect)->|
+  |                                                             |   (with Character)           |-- enqueueLifecycle(connect)->|
   |                                                             |                              |                    [next tick: handleConnect]
+  |                                                             |                              |                    wrap in stage.Player (EntityID=nil)
   |                                                             |                              |                    set state = StageLoading
   |                                                             |   gameAdapter.subscribe <----|-- Publish(StageLoadAssigned)-|
   | <== evt: stage.load (reliable) ===========================  |                              |
@@ -239,16 +253,16 @@ Client                    authHandler / auth.Service      wsHandler / hub / clie
   | === req: stage.loaded ===================================>  |-- gameAdapter.handleInbound  |                              |
   |                                                             |-- Publish(StageLoadedReq)--->|-- enqueueGameplay ---------->|
   |                                                             |                              |                    [next tick: handleStageLoaded]
-  |                                                             |                              |                    s.AddPlayer -> state = StageLoaded
-  | <== evt: snapshot (Initial: true, Reliable) ================  |<- gameAdapter.subscribe <----|-- Publish(StageSnapshotUpdated{Initial:true})
+  |                                                             |                              |                    s.AddPlayer (new EntityID) -> StageLoaded
+  | <== evt: snapshot (Initial: true, LocalEntityID, Reliable)= |<- gameAdapter.subscribe <----|-- Publish(StageSnapshotUpdated{Initial:true})
   | <== evt: player.joined (to other loaded players in stage) = |<- gameAdapter.subscribe <----|-- Publish(PlayerJoinedStage) |
   |                                                             |                              |
   | <== evt: snapshot (20 Hz, Initial: false, Latest-wins) ===  |<- gameAdapter.subscribe <----|-- [step() step 4: broadcastSnapshots]
 ```
 
 Key invariants in this flow:
-* A client cannot publish any gameplay action before `session.handshake` succeeds (`wsHandler.authenticate` replies with `ErrHandshakeRequired = 2001` or `ErrUnauthorized = 2003` / `ErrAuthTimeout = 2004`).
-* After `SessionConnected`, the player is held in `sessionStateStageLoading` until the client sends `stage.loaded` matching `pendingStageID`; any premature gameplay action is rejected with `RejectionInvalidStageState` (`3001`), and other players do not receive `player.joined` until spawn completes.
+* A client cannot publish any gameplay action before `session.handshake` succeeds (`wsHandler.authenticate` validates `protocol_version`, Bearer `token`, and `character_id` ownership, replying with `ErrHandshakeRequired = 2001`, `ErrInvalidPayload = 1002` for invalid `character_id` syntax/nil UUID, `ErrUnauthorized = 2003`, or `ErrAuthTimeout = 2004`).
+* After `SessionConnected`, the player is held in `sessionStateStageLoading` until the client sends `stage.loaded` matching `pendingStageID`; any premature gameplay action is rejected with `RejectionInvalidStageState` (`3001`), and other players do not receive `player.joined` until spawn completes and `local_entity_id` is delivered on the initial snapshot.
 
 ---
 
@@ -274,13 +288,14 @@ Client             gameAdapter              Game.step() / router            syst
   |                        [Step 3: events.Flush]  |------------------------------------------------------>|                          |
   |                                                |                                                       |-- StageTransitionEvent ->|
   |                                                |                                                       |     FromStage.RemovePlayer
+  |                                                |                                                       |     (destroys ECS entity, clears Player.EntityID)
   | <== evt: player.left (to remaining players on FromStage) <---- gameAdapter <-- bus.Publish(PlayerLeftStage) ----------------------|
   |                                                |                                                       |     state = StageLoading
   |                                                |                                                       |     set pendingStage/Spawn
   | <== evt: stage.load (new StageID, new StageName) <------------ gameAdapter <-- bus.Publish(StageLoadAssigned) --------------------|
 ```
 
-The destination stage does **not** spawn the player entity until the client finishes loading the new scene and sends `stage.loaded` for the new `StageID` (resuming Flow 1 from `stage.loaded`). Note that `step 4` (`broadcastSnapshots`) on the transition tick no longer includes the transitioning player on `FromStage` because `RemovePlayer` already ran in step 3.
+The destination stage does **not** spawn the player's new ECS entity until the client finishes loading the new scene and sends `stage.loaded` for the new `StageID` (resuming Flow 1 from `stage.loaded` with a fresh `local_entity_id`). Note that `step 4` (`broadcastSnapshots`) on the transition tick no longer includes the transitioning player on `FromStage` because `RemovePlayer` already ran in step 3.
 
 ---
 
