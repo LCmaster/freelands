@@ -1,0 +1,248 @@
+<script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
+	import { PUBLIC_WS_URL } from '$app/env/public';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { authSession } from '#lib/auth/session.svelte.ts';
+	import ConnectionOverlay from '#lib/components/play/ConnectionOverlay.svelte';
+	import PlayHud, { type PlayConnectionStatus } from '#lib/components/play/PlayHud.svelte';
+	import StageChat, { type StageChatMessage } from '#lib/components/play/StageChat.svelte';
+	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
+	import StageCanvas from '#lib/game/StageCanvas.svelte';
+	import { GameConnection } from '#lib/net/connection.ts';
+	import {
+		Action,
+		ErrorCode,
+		type EntitySnapshot,
+		type InteractAction,
+		type ServerMessage
+	} from '#lib/protocol/index.ts';
+
+	const STAGE_SIZE = 40;
+
+	let status = $state<PlayConnectionStatus>('connecting');
+	let playerId = $state('');
+	let stageName = $state('');
+	let tick = $state(0);
+	let entities = $state<EntitySnapshot[]>([]);
+	let messages = $state<StageChatMessage[]>([]);
+	let disconnectReason = $state('');
+	let loggingOut = $state(false);
+
+	let nextMsgId = 1;
+	let intentionalExit = false;
+
+	function formatTime(): string {
+		return new Date().toLocaleTimeString();
+	}
+
+	function addLog(kind: StageChatMessage['kind'], sender: string, text: string) {
+		messages.push({
+			id: nextMsgId++,
+			sender,
+			kind,
+			text,
+			timestamp: formatTime()
+		});
+	}
+
+	function redirectOnAuthFailure(message: string) {
+		if (intentionalExit) return;
+		intentionalExit = true;
+		connection.destroy();
+		authSession.invalidateSession(message);
+		void goto(resolve('/login'), { replaceState: true });
+	}
+
+	const connection = new GameConnection({
+		onOpen: () => {
+			const token = authSession.session?.token;
+			if (!token) {
+				redirectOnAuthFailure('Your session is missing or expired. Please sign in again.');
+				return;
+			}
+			connection.sendHandshake(token);
+		},
+		onMessage: (msg: ServerMessage) => {
+			switch (msg.action) {
+				case Action.Handshake:
+					playerId = msg.payload.player_id;
+					addLog('system', 'System', `Connected as ${msg.payload.player_name}`);
+					break;
+
+				case Action.StageLoad:
+					stageName = msg.payload.stage_name;
+					entities = [];
+					status = 'loading_stage';
+					addLog('system', 'System', `Loading ${msg.payload.stage_name}...`);
+					connection.sendStageLoaded(msg.payload.stage_id);
+					break;
+
+				case Action.Snapshot:
+					if (status !== 'in_stage') {
+						status = 'in_stage';
+						addLog('system', 'System', `Entered ${stageName}`);
+					}
+					tick = msg.payload.tick;
+					entities = msg.payload.entities;
+					break;
+
+				case Action.PlayerJoined:
+					addLog('system', 'System', `${msg.payload.player_name} joined`);
+					break;
+
+				case Action.PlayerLeft:
+					addLog('system', 'System', `Player ${msg.payload.player_id.slice(0, 8)} left`);
+					break;
+
+				case Action.ChatMessage:
+					addLog(
+						msg.payload.player_id === playerId ? 'you' : 'other',
+						msg.payload.player_name,
+						msg.payload.text
+					);
+					break;
+
+				case Action.PlayerMove:
+					if (!msg.payload.success) {
+						addLog('error', 'Move', 'Movement failed.');
+					}
+					break;
+
+				case Action.DoorOpen:
+				case Action.DoorClose:
+				case Action.NPCTalk:
+					addLog(
+						msg.payload.success ? 'system' : 'error',
+						'Interact',
+						msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
+					);
+					break;
+
+				case Action.Error:
+					addLog('error', 'Error', `[${msg.payload.code}] ${msg.payload.message}`);
+					if (
+						msg.payload.code === ErrorCode.Unauthorized ||
+						msg.payload.code === ErrorCode.AuthTimeout
+					) {
+						redirectOnAuthFailure(
+							`Authentication rejected (${msg.payload.message}). Please sign in again.`
+						);
+					}
+					break;
+			}
+		},
+		onInvalidMessage: (raw) => {
+			addLog('error', 'Server', `Unrecognized message: ${raw}`);
+		},
+		onError: () => {
+			if (intentionalExit) return;
+			status = 'error';
+			disconnectReason = 'WebSocket connection error.';
+			addLog('error', 'System', 'WebSocket error');
+		},
+		onClose: (code, reason) => {
+			entities = [];
+			if (intentionalExit) return;
+			if (status !== 'error') {
+				status = 'disconnected';
+			}
+			disconnectReason = reason ? `${reason} (code ${code})` : `Connection closed (code ${code}).`;
+			addLog('system', 'System', disconnectReason);
+		}
+	});
+
+	function connectWorld() {
+		if (!authSession.session) return;
+		intentionalExit = false;
+		disconnectReason = '';
+		status = 'connecting';
+		stageName = '';
+		entities = [];
+		tick = 0;
+		connection.connect(PUBLIC_WS_URL);
+	}
+
+	onMount(() => {
+		if (authSession.isAuthenticated) {
+			connectWorld();
+		}
+	});
+
+	onDestroy(() => {
+		intentionalExit = true;
+		connection.destroy();
+	});
+
+	function returnToLobby() {
+		intentionalExit = true;
+		connection.disconnect('Returning to lobby');
+		void goto(resolve('/lobby'));
+	}
+
+	async function handleLogout() {
+		if (loggingOut) return;
+		loggingOut = true;
+		intentionalExit = true;
+		connection.disconnect('Logged out');
+		await authSession.logout();
+		await goto(resolve('/login'), { replaceState: true });
+	}
+
+	function handleMove(x: number, z: number) {
+		if (status !== 'in_stage') return;
+		connection.sendMove(x, z);
+	}
+
+	function handleInteract(action: string, targetId: string) {
+		if (status !== 'in_stage') return;
+		connection.sendInteract(action as InteractAction, targetId);
+	}
+
+	function handleSendChat(text: string) {
+		if (status !== 'in_stage') return;
+		connection.sendChat(text);
+	}
+</script>
+
+<svelte:head>
+	<title>{stageName ? `${stageName} · Freelands` : 'Play · Freelands'}</title>
+</svelte:head>
+
+<ProtectedRouteGuard>
+	{#if authSession.session}
+		<div class="fixed inset-0 h-screen w-screen overflow-hidden bg-[#0e1013]">
+			<StageCanvas
+				{entities}
+				localPlayerId={playerId}
+				stageSize={STAGE_SIZE}
+				interactive={status === 'in_stage'}
+				onMove={handleMove}
+				onInteract={handleInteract}
+			/>
+
+			<PlayHud
+				{status}
+				{stageName}
+				{tick}
+				entityCount={entities.length}
+				username={authSession.session.username}
+				{loggingOut}
+				onReturnToLobby={returnToLobby}
+				onLogout={() => void handleLogout()}
+			/>
+
+			<StageChat {messages} disabled={status !== 'in_stage'} onSend={handleSendChat} />
+
+			{#if status !== 'in_stage'}
+				<ConnectionOverlay
+					mode={status}
+					{stageName}
+					reason={disconnectReason}
+					onReconnect={connectWorld}
+					onReturnToLobby={returnToLobby}
+				/>
+			{/if}
+		</div>
+	{/if}
+</ProtectedRouteGuard>

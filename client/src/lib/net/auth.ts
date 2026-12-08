@@ -10,6 +10,11 @@ export interface LoginResponse {
 	username: string;
 }
 
+export interface MeResponse {
+	account_id: string;
+	username: string;
+}
+
 export class AuthError extends Error {
 	readonly status: number;
 
@@ -82,4 +87,19 @@ export async function logoutAccount(
 	if (!res.ok) {
 		throw new AuthError(await readErrorMessage(res), res.status);
 	}
+}
+
+export async function getCurrentAccount(
+	apiUrl: string,
+	token: string,
+	fetchFn: typeof fetch = fetch
+): Promise<MeResponse> {
+	const res = await fetchFn(`${normalizeBaseUrl(apiUrl)}/auth/me`, {
+		method: 'GET',
+		headers: { Authorization: `Bearer ${token}` }
+	});
+	if (!res.ok) {
+		throw new AuthError(await readErrorMessage(res), res.status);
+	}
+	return (await res.json()) as MeResponse;
 }

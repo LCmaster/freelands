@@ -1,3 +1,238 @@
+@import '@fontsource/cinzel/600.css';
+@import '@fontsource/cinzel/700.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
 @import 'tailwindcss';
 @plugin '@tailwindcss/forms';
 @plugin '@tailwindcss/typography';
+
+@theme {
+	--font-display: 'Cinzel', Georgia, Cambria, serif;
+	--font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+	body {
+		font-family: var(--font-sans);
+		background-color: #101214;
+		color: #ece4d3;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	h1,
+	h2,
+	h3,
+	.font-display {
+		font-family: var(--font-display);
+	}
+}
+
+/* Layered painted material surfaces */
+.fl-wood {
+	background-color: #24170e;
+	background-image:
+		linear-gradient(
+			180deg,
+			rgba(14, 9, 5, 0.36) 0%,
+			rgba(12, 8, 5, 0.14) 50%,
+			rgba(6, 4, 2, 0.56) 100%
+		),
+		url('/ui/tex-wood.jpg');
+	background-size:
+		auto,
+		384px 384px;
+	background-repeat: repeat;
+}
+
+.fl-stone {
+	background-color: #181b1e;
+	background-image:
+		linear-gradient(180deg, rgba(10, 12, 15, 0.38), rgba(6, 8, 10, 0.58)), url('/ui/tex-stone.jpg');
+	background-size:
+		auto,
+		360px 360px;
+	background-repeat: repeat;
+}
+
+.fl-leather {
+	background-color: #211610;
+	background-image:
+		radial-gradient(ellipse at top, rgba(255, 224, 178, 0.05), rgba(0, 0, 0, 0.48)),
+		url('/ui/tex-leather.jpg');
+	background-size:
+		auto,
+		256px 256px;
+	background-repeat: repeat;
+	box-shadow:
+		inset 0 3px 14px rgba(0, 0, 0, 0.88),
+		inset 0 -2px 8px rgba(0, 0, 0, 0.65),
+		0 1px 0 rgba(255, 222, 166, 0.14);
+}
+
+.fl-iron {
+	background-color: #2a2e33;
+	background-image:
+		linear-gradient(
+			180deg,
+			rgba(255, 255, 255, 0.09) 0%,
+			rgba(0, 0, 0, 0.1) 48%,
+			rgba(0, 0, 0, 0.42) 100%
+		),
+		url('/ui/tex-iron.jpg');
+	background-size:
+		auto,
+		256px 256px;
+	background-repeat: repeat;
+	border: 1px solid #525862;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.18),
+		inset 0 -2px 3px rgba(0, 0, 0, 0.7),
+		0 4px 12px rgba(0, 0, 0, 0.65);
+}
+
+/* True 9-slice forged iron & sculpted brass corner frame */
+.fl-frame-iron-brass {
+	border-style: solid;
+	border-width: 14px;
+	border-color: transparent;
+	border-image-source: url('/ui/frame-iron-brass.png');
+	border-image-slice: 84;
+	border-image-width: 42px;
+	border-image-outset: 3px;
+	border-image-repeat: round;
+	box-shadow:
+		0 22px 50px rgba(0, 0, 0, 0.88),
+		inset 0 0 26px rgba(0, 0, 0, 0.72);
+}
+
+/* True 9-slice double-beveled forged metal buttons */
+.fl-btn {
+	font-family: var(--font-display);
+	letter-spacing: 0.07em;
+	border-style: solid;
+	border-color: transparent;
+	border-width: 8px 12px;
+	transition:
+		filter 140ms ease,
+		transform 100ms ease,
+		box-shadow 140ms ease;
+}
+
+.fl-btn-brass {
+	border-image-source: url('/ui/btn-brass.png');
+	border-image-slice: 20 22 20 22 fill;
+	border-image-width: 12px 14px;
+	border-image-repeat: stretch;
+	color: #fff6dc;
+	text-shadow:
+		0 1px 2px rgba(24, 12, 2, 0.96),
+		0 0 8px rgba(42, 24, 4, 0.65);
+	box-shadow: 0 6px 16px rgba(0, 0, 0, 0.72);
+}
+
+.fl-btn-iron {
+	border-image-source: url('/ui/btn-iron.png');
+	border-image-slice: 20 22 20 22 fill;
+	border-image-width: 12px 14px;
+	border-image-repeat: stretch;
+	color: #ede6d6;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+	box-shadow: 0 5px 14px rgba(0, 0, 0, 0.68);
+}
+
+.fl-btn-crimson {
+	border-image-source: url('/ui/btn-crimson.png');
+	border-image-slice: 20 22 20 22 fill;
+	border-image-width: 12px 14px;
+	border-image-repeat: stretch;
+	color: #fce9e5;
+	text-shadow: 0 1px 2px rgba(20, 4, 4, 0.95);
+	box-shadow: 0 5px 14px rgba(0, 0, 0, 0.68);
+}
+
+.fl-btn:hover:not(:disabled) {
+	filter: brightness(1.12);
+}
+
+.fl-btn:active:not(:disabled) {
+	transform: translateY(1px);
+	filter: brightness(0.96);
+}
+
+.fl-btn:disabled {
+	cursor: not-allowed;
+	opacity: 0.55;
+}
+
+/* Engraved chiselled gold typography */
+.fl-gold-text {
+	background: linear-gradient(180deg, #fff4d1 0%, #eac371 48%, #a67626 100%);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+	filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.95));
+}
+
+/* Continuous riveted iron rail strip for header/footer beams */
+.fl-rivet-rail {
+	background-color: #262a2f;
+	background-image:
+		radial-gradient(circle at center, #a5adba 0px, #6c7380 2px, #16181c 3px, transparent 3.4px),
+		linear-gradient(180deg, #4b5059 0%, #2b2f35 55%, #17191d 100%);
+	background-size:
+		46px 10px,
+		100% 100%;
+	background-repeat: repeat-x, no-repeat;
+	border-top: 1px solid #636974;
+	border-bottom: 1px solid #0b0c0e;
+}
+
+/* Aged vellum parchment note */
+.fl-parchment {
+	background-color: #d7be8f;
+	background-image:
+		radial-gradient(ellipse at center, rgba(255, 246, 224, 0.16) 45%, rgba(92, 60, 24, 0.38) 100%),
+		url('/ui/tex-parchment.jpg');
+	background-size:
+		auto,
+		320px 320px;
+	background-repeat: repeat;
+	color: #2b1d10;
+	border: 1px solid #7f5f32;
+	box-shadow:
+		inset 0 0 20px rgba(72, 44, 14, 0.42),
+		0 5px 14px rgba(0, 0, 0, 0.65);
+}
+
+/* Recessed input field well */
+.fl-input {
+	background: linear-gradient(180deg, #101215 0%, #171a1f 100%);
+	border: 1px solid #444952;
+	color: #f3ead7;
+	box-shadow:
+		inset 0 2px 7px rgba(0, 0, 0, 0.9),
+		0 1px 0 rgba(255, 220, 165, 0.08);
+}
+
+.fl-input::placeholder {
+	color: #7c7568;
+}
+
+.fl-input:focus {
+	border-color: #d4ab62;
+	box-shadow:
+		inset 0 2px 7px rgba(0, 0, 0, 0.9),
+		0 0 0 2px rgba(212, 171, 98, 0.25);
+	outline: none;
+}
+
+/* Small brass pill badge (used for active slot tag) */
+.fl-brass-tag {
+	background: linear-gradient(180deg, #c89a49 0%, #8c6122 100%);
+	border: 1px solid #e6c477;
+	color: #fff6dc;
+	text-shadow: 0 1px 1px rgba(28, 16, 4, 0.9);
+	box-shadow: inset 0 1px 0 rgba(255, 238, 186, 0.45);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AuthError, loginAccount, logoutAccount, registerAccount } from './auth';
+import { AuthError, getCurrentAccount, loginAccount, logoutAccount, registerAccount } from './auth';
 
 describe('HTTP auth client', () => {
 	it('registers an account and maps 400/409 errors to AuthError', async () => {
@@ -95,6 +95,36 @@ describe('HTTP auth client', () => {
 		).rejects.toMatchObject({
 			status: 401,
 			message: 'invalid token'
+		});
+	});
+
+	it('fetches current account via GET /auth/me and throws AuthError on 401', async () => {
+		let capturedAuthHeader = '';
+		const okFetch: typeof fetch = async (input, init) => {
+			expect(String(input)).toBe('http://localhost:4321/api/auth/me');
+			expect(init?.method ?? 'GET').toBe('GET');
+			capturedAuthHeader = new Headers(init?.headers).get('Authorization') ?? '';
+			return new Response(JSON.stringify({ account_id: 'acc-1', username: 'Aldric' }), {
+				status: 200,
+				headers: { 'Content-Type': 'application/json' }
+			});
+		};
+
+		const me = await getCurrentAccount('http://localhost:4321/api/', 'tok-123', okFetch);
+		expect(capturedAuthHeader).toBe('Bearer tok-123');
+		expect(me).toEqual({ account_id: 'acc-1', username: 'Aldric' });
+
+		const unauthFetch: typeof fetch = async () =>
+			new Response(JSON.stringify({ error: 'token expired' }), {
+				status: 401,
+				headers: { 'Content-Type': 'application/json' }
+			});
+		await expect(
+			getCurrentAccount('http://localhost:4321/api', 'expired-tok', unauthFetch)
+		).rejects.toMatchObject({
+			name: 'AuthError',
+			status: 401,
+			message: 'token expired'
 		});
 	});
 });

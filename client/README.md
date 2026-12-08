@@ -9,13 +9,20 @@ client/
 ├── src/
 │   ├── env.ts                     # Public env configuration (PUBLIC_API_URL, PUBLIC_WS_URL)
 │   ├── lib/
+│   │   ├── auth/                  # Credential validation, localStorage/sessionStorage adapter, reactive session store
+│   │   ├── components/            # Reusable medieval UI kit (ui/) + auth/, lobby/, play/ components
 │   │   ├── data/schema.ts         # Shared TypeScript types for data/stages & archetypes
 │   │   ├── game/                  # Threlte 3D scene, entities, interactables
-│   │   ├── net/                   # REST auth client (auth.ts) & WebSocket client (connection.ts)
+│   │   ├── net/                   # REST auth/status clients & WebSocket GameConnection
 │   │   └── protocol/              # Protocol codec, actions, error codes, Vitest specs
 │   └── routes/
-│       ├── +layout.svelte
-│       └── +page.svelte           # Stage viewport, auth/connection HUD, stage chat overlay
+│       ├── +layout.ts / .svelte   # Client-only SPA shell & startup session verification
+│       ├── +page.svelte           # Frontier landing page
+│       ├── login/+page.svelte     # Account sign-in screen (with Remember Me & server status)
+│       ├── register/+page.svelte  # Account creation screen (redirects to /login on success)
+│       ├── lobby/+page.svelte     # Authenticated 3-column lobby, server status, Character Slots & Summary
+│       └── play/+page.svelte      # 3D stage viewport, HUD, stage chat, reconnect overlay
+├── static/ui/                     # Dusk frontier backdrops & tileable material textures
 └── package.json
 ```
 
@@ -27,12 +34,12 @@ pnpm install
 pnpm run dev
 ```
 
-Make sure the Go server is running (see `../server/README.md`), open the Vite URL, enter a username and password, and click **Register** (first time) or **Login**.
+Make sure the Go server is running (see `../server/README.md`), open the Vite URL, create an account on `/register` (or sign in on `/login`), and click **Enter World** from `/lobby`.
 
 ### Environment Variables
 
-| Variable         | Default                     | Description                  |
-| ---------------- | --------------------------- | ---------------------------- |
+| Variable         | Default                     | Description                   |
+| ---------------- | --------------------------- | ----------------------------- |
 | `PUBLIC_API_URL` | `http://localhost:4321/api` | Game server HTTP API base URL |
 | `PUBLIC_WS_URL`  | `ws://localhost:4321/ws`    | Game server WebSocket URL     |
 

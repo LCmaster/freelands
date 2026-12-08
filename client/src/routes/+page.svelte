@@ -1,368 +1,269 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
-	import { PUBLIC_API_URL, PUBLIC_WS_URL } from '$app/env/public';
-	import StageCanvas from '#lib/game/StageCanvas.svelte';
-	import { loginAccount, logoutAccount, registerAccount } from '#lib/net/auth.ts';
-	import { GameConnection } from '#lib/net/connection.ts';
-	import {
-		Action,
-		ErrorCode,
-		type EntitySnapshot,
-		type InteractAction,
-		type ServerMessage
-	} from '#lib/protocol/index.ts';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { authSession } from '#lib/auth/session.svelte.ts';
+	import FreelandsCrest from '#lib/components/ui/FreelandsCrest.svelte';
+	import LeatherWell from '#lib/components/ui/LeatherWell.svelte';
+	import MetalButton from '#lib/components/ui/MetalButton.svelte';
+	import OrnamentDivider from '#lib/components/ui/OrnamentDivider.svelte';
+	import TopBeamBar from '#lib/components/ui/TopBeamBar.svelte';
 
-	type ConnectionStatus = 'disconnected' | 'connecting' | 'loading_stage' | 'in_stage' | 'error';
+	const playDestination = $derived(
+		authSession.isAuthenticated ? resolve('/lobby') : resolve('/login')
+	);
 
-	interface ChatMessage {
-		id: number;
-		sender: string;
-		kind: 'you' | 'other' | 'system' | 'error';
-		text: string;
-		timestamp: string;
-	}
-
-	const STAGE_SIZE = 40;
-
-	let username = $state('Aldric');
-	let password = $state('');
-	let authToken = $state('');
-	let authBusy = $state(false);
-	let autoLoadStage = $state(true);
-	let status = $state<ConnectionStatus>('disconnected');
-	let playerId = $state('');
-	let stageId = $state('');
-	let stageName = $state('');
-	let tick = $state(0);
-	let entities = $state<EntitySnapshot[]>([]);
-	let messageInput = $state('');
-	let messages = $state<ChatMessage[]>([]);
-
-	let nextMsgId = 1;
-
-	function formatTime(): string {
-		return new Date().toLocaleTimeString();
-	}
-
-	function addLog(kind: ChatMessage['kind'], sender: string, text: string) {
-		messages.push({
-			id: nextMsgId++,
-			sender,
-			kind,
-			text,
-			timestamp: formatTime()
-		});
-	}
-
-	const connection = new GameConnection({
-		onOpen: () => {
-			connection.sendHandshake(authToken);
-		},
-		onMessage: (msg: ServerMessage) => {
-			switch (msg.action) {
-				case Action.Handshake:
-					playerId = msg.payload.player_id;
-					addLog('system', 'System', `Connected as ${msg.payload.player_name}`);
-					break;
-
-				case Action.StageLoad:
-					stageId = msg.payload.stage_id;
-					stageName = msg.payload.stage_name;
-					entities = [];
-					status = 'loading_stage';
-					if (autoLoadStage) {
-						confirmStageLoaded();
-					} else {
-						addLog('system', 'System', `Ready to spawn in ${stageName}`);
-					}
-					break;
-
-				case Action.Snapshot:
-					if (status !== 'in_stage') {
-						status = 'in_stage';
-						addLog('system', 'System', `Entered ${stageName}`);
-					}
-					tick = msg.payload.tick;
-					entities = msg.payload.entities;
-					break;
-
-				case Action.PlayerJoined:
-					addLog('system', 'System', `${msg.payload.player_name} joined`);
-					break;
-
-				case Action.PlayerLeft:
-					addLog('system', 'System', `Player ${msg.payload.player_id.slice(0, 8)} left`);
-					break;
-
-				case Action.ChatMessage:
-					addLog(
-						msg.payload.player_id === playerId ? 'you' : 'other',
-						msg.payload.player_name,
-						msg.payload.text
-					);
-					break;
-
-				case Action.PlayerMove:
-					if (!msg.payload.success) {
-						addLog('error', 'Move', 'Movement failed.');
-					}
-					break;
-
-				case Action.DoorOpen:
-				case Action.DoorClose:
-				case Action.NPCTalk:
-					addLog(
-						msg.payload.success ? 'system' : 'error',
-						'Interact',
-						msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
-					);
-					break;
-
-				case Action.Error:
-					if (
-						msg.payload.code === ErrorCode.Unauthorized ||
-						msg.payload.code === ErrorCode.AuthTimeout
-					) {
-						authToken = '';
-					}
-					addLog('error', 'Error', `[${msg.payload.code}] ${msg.payload.message}`);
-					break;
-			}
-		},
-		onInvalidMessage: (raw) => {
-			addLog('error', 'Server', `Unrecognized message: ${raw}`);
-		},
-		onError: () => {
-			status = 'error';
-			addLog('error', 'System', 'WebSocket error');
-		},
-		onClose: (code, reason) => {
-			if (status !== 'error') {
-				status = 'disconnected';
-			}
-			entities = [];
-			addLog(
-				'system',
-				'System',
-				reason ? `Disconnected (${code}: ${reason})` : `Disconnected (${code})`
-			);
-		}
-	});
-
-	function confirmStageLoaded() {
-		if (!stageId) return;
-		addLog('system', 'System', `Loading ${stageName}...`);
-		connection.sendStageLoaded(stageId);
-	}
-
-	async function authenticateAndConnect(mode: 'login' | 'register') {
-		if (authBusy) return;
-
-		const trimmedUser = username.trim();
-		if (!trimmedUser) {
-			addLog('error', 'Auth', 'Username is required.');
-			return;
-		}
-		if (!password) {
-			addLog('error', 'Auth', 'Password is required.');
-			return;
-		}
-		if (mode === 'register' && password.length < 8) {
-			addLog('error', 'Auth', 'Password must be at least 8 characters.');
-			return;
-		}
-
-		authBusy = true;
-		status = 'connecting';
-		stageId = '';
-		stageName = '';
-		entities = [];
-		tick = 0;
-
-		try {
-			if (mode === 'register') {
-				await registerAccount(PUBLIC_API_URL, trimmedUser, password);
-				addLog('system', 'Auth', `Registered account ${trimmedUser}`);
-			}
-			const session = await loginAccount(PUBLIC_API_URL, trimmedUser, password);
-			authToken = session.token;
-			connection.connect(PUBLIC_WS_URL);
-		} catch (err) {
-			status = 'error';
-			addLog('error', 'Auth', err instanceof Error ? err.message : String(err));
-		} finally {
-			authBusy = false;
-		}
-	}
-
-	function handleLoginSubmit(event: SubmitEvent) {
-		event.preventDefault();
-		void authenticateAndConnect('login');
-	}
-
-	function logout() {
-		const token = authToken;
-		authToken = '';
-		if (token) {
-			void logoutAccount(PUBLIC_API_URL, token).catch(() => {});
-		}
-		connection.disconnect('Logged out');
-	}
-
-	function handleMove(x: number, z: number) {
-		if (status !== 'in_stage') return;
-		connection.sendMove(x, z);
-	}
-
-	function handleInteract(action: string, targetId: string) {
-		if (status !== 'in_stage') return;
-		connection.sendInteract(action as InteractAction, targetId);
-	}
-
-	function sendChat(event: SubmitEvent) {
-		event.preventDefault();
-		const trimmed = messageInput.trim();
-		if (!trimmed || status !== 'in_stage') return;
-		connection.sendChat(trimmed);
-		messageInput = '';
-	}
-
-	onDestroy(() => {
-		connection.destroy();
-	});
+	const attributes = [
+		{ name: 'Vigor', focus: 'Maximum HP, wound tolerance, stamina pool & recovery' },
+		{ name: 'Might', focus: 'Melee damage, heavy bow draw, stagger & posture resistance' },
+		{ name: 'Quickness', focus: 'Attack, draw, and cast tempo, plus disengagement speed' },
+		{ name: 'Acuity', focus: 'Critical precision, weak-point hits, perception, Arcana & Alchemy' },
+		{ name: 'Resolve', focus: 'Focus/Mana capacity & recovery, mental & status resistance' }
+	];
 </script>
 
-<div class="fixed inset-0 h-screen w-screen overflow-hidden">
-	<StageCanvas
-		{entities}
-		localPlayerId={playerId}
-		stageSize={STAGE_SIZE}
-		interactive={status === 'in_stage'}
-		onMove={handleMove}
-		onInteract={handleInteract}
-	/>
+<svelte:head>
+	<title>Freelands · Authentic Classless Web MMORPG</title>
+</svelte:head>
 
-	<!-- Minimal top-left auth / stage HUD -->
-	<div class="pointer-events-none fixed top-3 left-3 flex flex-wrap items-center gap-2">
-		<div
-			class="pointer-events-auto flex flex-wrap items-center gap-2 rounded bg-black/70 px-3 py-2 text-xs text-white"
-		>
-			<span class="font-semibold uppercase">{status.replace('_', ' ')}</span>
-			{#if stageName}
-				<span class="text-gray-300">| {stageName} · tick {tick} · {entities.length} entities</span>
-			{/if}
+<div class="fl-stone min-h-screen text-[#ece4d3]">
+	<TopBeamBar>
+		{#snippet left()}
+			<a href={resolve('/')} class="transition hover:brightness-110">
+				<FreelandsCrest size="sm" subtitle="Open-Source Web MMORPG" />
+			</a>
+		{/snippet}
 
-			{#if status === 'disconnected' || status === 'error'}
-				<form onsubmit={handleLoginSubmit} class="flex flex-wrap items-center gap-2">
-					<input
-						type="text"
-						bind:value={username}
-						disabled={authBusy}
-						placeholder="Username"
-						aria-label="Username"
-						class="w-28 rounded border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white disabled:opacity-50"
-					/>
-					<input
-						type="password"
-						bind:value={password}
-						disabled={authBusy}
-						placeholder="Password"
-						aria-label="Password"
-						class="w-28 rounded border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white disabled:opacity-50"
-					/>
-					<label class="flex items-center gap-1 text-gray-300">
-						<input
-							type="checkbox"
-							bind:checked={autoLoadStage}
-							disabled={authBusy}
-							class="rounded border-gray-600"
-						/>
-						<span>Auto</span>
-					</label>
-					<button
-						type="submit"
-						disabled={authBusy}
-						class="rounded bg-indigo-600 px-2.5 py-1 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-					>
-						Login
-					</button>
-					<button
-						type="button"
-						disabled={authBusy}
-						onclick={() => void authenticateAndConnect('register')}
-						class="rounded bg-slate-600 px-2.5 py-1 font-medium text-white hover:bg-slate-500 disabled:opacity-50"
-					>
-						Register
-					</button>
-				</form>
-			{:else}
-				{#if status === 'loading_stage'}
-					<button
-						type="button"
-						onclick={confirmStageLoaded}
-						class="rounded bg-emerald-600 px-2.5 py-1 font-medium text-white hover:bg-emerald-500"
-					>
-						Spawn
-					</button>
-				{/if}
-				<button
-					type="button"
-					onclick={logout}
-					class="rounded bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-500"
+		{#snippet center()}
+			<nav
+				aria-label="Primary navigation"
+				class="hidden items-center gap-6 text-xs font-semibold tracking-[0.14em] uppercase md:flex"
+			>
+				<a href={playDestination} class="text-[#ecd091] transition hover:text-white">Play</a>
+				<a href="#about" class="text-[#d3c5aa] transition hover:text-[#ecd091]">About</a>
+				<a href="#skills" class="text-[#d3c5aa] transition hover:text-[#ecd091]">
+					Skills &amp; System
+				</a>
+				<a href="#development" class="text-[#d3c5aa] transition hover:text-[#ecd091]">
+					Development
+				</a>
+				<a
+					href="https://github.com/LCmaster/freelands"
+					target="_blank"
+					rel="noreferrer"
+					class="text-[#d3c5aa] transition hover:text-[#ecd091]"
 				>
-					Logout
-				</button>
-			{/if}
-		</div>
-	</div>
+					GitHub
+				</a>
+			</nav>
+		{/snippet}
 
-	<!-- Lower-right chat overlay -->
-	<section
-		aria-label="Stage chat"
-		class="fixed right-3 bottom-3 flex h-64 w-80 flex-col rounded bg-black/70 p-2 text-xs text-white"
-	>
-		<div class="flex flex-1 flex-col gap-1 overflow-y-auto pr-1">
-			{#if messages.length === 0}
-				<p class="m-auto text-gray-400">Login or register, then click the ground to move.</p>
-			{:else}
-				{#each messages as msg (msg.id)}
-					<div class="break-words">
-						<span class="text-gray-400">[{msg.timestamp}]</span>
-						{#if msg.kind === 'system'}
-							<span class="text-gray-300"> {msg.text}</span>
-						{:else if msg.kind === 'error'}
-							<span class="text-red-400"> {msg.text}</span>
-						{:else}
-							<span
-								class="font-semibold"
-								class:text-indigo-300={msg.kind === 'you'}
-								class:text-emerald-300={msg.kind === 'other'}
-							>
-								{msg.sender}:
-							</span>
-							<span> {msg.text}</span>
-						{/if}
+		{#snippet right()}
+			{#if authSession.isAuthenticated && authSession.session}
+				<span class="fl-iron hidden rounded-sm px-2.5 py-1 text-xs text-[#ecd091] sm:inline-block">
+					{authSession.session.username}
+				</span>
+			{/if}
+			<a
+				href="https://github.com/LCmaster/freelands"
+				target="_blank"
+				rel="noreferrer"
+				class="fl-btn fl-btn-iron hidden items-center text-[11px] font-semibold uppercase sm:inline-flex"
+			>
+				GitHub Repo
+			</a>
+			<MetalButton variant="brass" size="sm" onclick={() => void goto(playDestination)}>
+				{authSession.isAuthenticated ? 'Enter Lobby' : 'Play Now'}
+			</MetalButton>
+		{/snippet}
+	</TopBeamBar>
+
+	<!-- Centered frontier frame bordered by ashlar stone on wide displays -->
+	<main class="mx-auto max-w-6xl border-x border-[#494e56] shadow-[0_0_70px_rgba(0,0,0,0.95)]">
+		<!-- Hero banner framed by heavy vertical oak timber beams -->
+		<section aria-label="Freelands frontier introduction" class="relative flex overflow-hidden">
+			<!-- Left vertical timber beam -->
+			<div
+				aria-hidden="true"
+				class="fl-wood hidden w-5 shrink-0 border-r border-[#4f545e] shadow-[inset_-2px_0_6px_rgba(0,0,0,0.8)] sm:block"
+			></div>
+
+			<div class="relative flex-1 overflow-hidden">
+				<div
+					aria-hidden="true"
+					class="absolute inset-0 bg-cover bg-center bg-no-repeat"
+					style="background-image: url('/ui/bg-hero-frontier.jpg');"
+				></div>
+				<div
+					aria-hidden="true"
+					class="absolute inset-0 bg-[linear-gradient(180deg,rgba(8,10,13,0.48)_0%,rgba(10,12,16,0.22)_46%,rgba(8,6,4,0.72)_100%)]"
+				></div>
+
+				<div class="relative z-10 mx-auto max-w-3xl px-6 py-16 text-center sm:py-24">
+					<h1
+						class="fl-gold-text font-display text-5xl font-bold tracking-[0.14em] uppercase sm:text-6xl"
+					>
+						FREELANDS
+					</h1>
+
+					<p
+						class="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-[#f2ead8] drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] sm:text-base"
+					>
+						A living, persistent frontier shaped entirely by the players who brave it. No rigid
+						classes. No scripted railroading. Train through use and forge your own path directly in
+						your browser.
+					</p>
+
+					<div class="mt-8 flex flex-wrap items-center justify-center gap-4">
+						<MetalButton variant="brass" size="lg" onclick={() => void goto(playDestination)}>
+							{authSession.isAuthenticated
+								? 'Enter the Frontier (Go to Lobby) →'
+								: 'Enter the Frontier (Play in Browser) →'}
+						</MetalButton>
+						<a
+							href="https://github.com/LCmaster/freelands"
+							target="_blank"
+							rel="noreferrer"
+							class="fl-btn fl-btn-iron inline-flex items-center px-6 py-2.5 text-sm font-semibold uppercase"
+						>
+							View on GitHub
+						</a>
+					</div>
+
+					<p class="mt-5 text-xs tracking-wide text-[#e0d4bc] drop-shadow">
+						3D Isometric Web Client · Authoritative Go Simulation Server · Open-Source
+					</p>
+				</div>
+			</div>
+
+			<!-- Right vertical timber beam -->
+			<div
+				aria-hidden="true"
+				class="fl-wood hidden w-5 shrink-0 border-l border-[#4f545e] shadow-[inset_2px_0_6px_rgba(0,0,0,0.8)] sm:block"
+			></div>
+		</section>
+
+		<!-- Riveted iron 4-badge strip -->
+		<div class="fl-rivet-rail h-[9px] w-full"></div>
+		<div class="fl-iron border-x-0 border-t-0 px-4 py-3">
+			<div class="grid grid-cols-2 gap-4 lg:grid-cols-3">
+				{#each ['Player-Shaped World', 'Skill-By-Doing Growth', '100% Open Source'] as badge (badge)}
+					<div
+						class="fl-leather flex items-center justify-center rounded-sm border border-[#614830] px-3 py-2 text-center"
+					>
+						<span
+							class="fl-gold-text font-display text-[11px] font-bold tracking-[0.1em] uppercase"
+						>
+							{badge}
+						</span>
 					</div>
 				{/each}
-			{/if}
+			</div>
 		</div>
 
-		<form onsubmit={sendChat} class="mt-2 flex gap-1.5">
-			<input
-				type="text"
-				bind:value={messageInput}
-				disabled={status !== 'in_stage'}
-				placeholder={status === 'in_stage' ? 'Chat...' : 'Not in stage'}
-				aria-label="Chat message"
-				class="flex-1 rounded border-gray-600 bg-gray-900/90 px-2 py-1 text-xs text-white placeholder-gray-400 disabled:opacity-50"
-			/>
-			<button
-				type="submit"
-				disabled={status !== 'in_stage' || messageInput.trim().length === 0}
-				class="rounded bg-indigo-600 px-2.5 py-1 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-			>
-				Send
-			</button>
-		</form>
-	</section>
+		<!-- Pillars of the Frontier with sculpted transparent relief icons -->
+		<section id="about" class="fl-wood border-b border-[#494e56] px-6 py-12 sm:px-10">
+			<OrnamentDivider label="The Pillars of the Frontier" />
+
+			<div class="mt-8 grid gap-5 md:grid-cols-3">
+				<LeatherWell class="p-5 text-center">
+					<img
+						src="/ui/icon-pillar-freedom.png"
+						alt=""
+						aria-hidden="true"
+						class="mx-auto mb-3 h-20 w-20 object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)]"
+					/>
+					<h3 class="fl-gold-text font-display text-base font-bold tracking-[0.1em] uppercase">
+						Classless Freedom
+					</h3>
+					<p class="mt-2.5 text-xs leading-relaxed text-[#cfc3ad] sm:text-sm">
+						No permanent classes or locked templates. Improve skills actively through use under a
+						shared <strong>300.0 Global Skill Cap</strong>, toggling each skill
+						<strong>UP</strong>, <strong>LOCK</strong>, or <strong>DOWN</strong> anytime.
+					</p>
+				</LeatherWell>
+
+				<LeatherWell class="p-5 text-center">
+					<img
+						src="/ui/icon-pillar-frontier.png"
+						alt=""
+						aria-hidden="true"
+						class="mx-auto mb-3 h-20 w-20 object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)]"
+					/>
+					<h3 class="fl-gold-text font-display text-base font-bold tracking-[0.1em] uppercase">
+						A Living Frontier
+					</h3>
+					<p class="mt-2.5 text-xs leading-relaxed text-[#cfc3ad] sm:text-sm">
+						Frontier settlements, watchtowers, wilderness camps, and player trade routes intertwine
+						in an authoritative real-time simulation driven by player presence and risk.
+					</p>
+				</LeatherWell>
+
+				<LeatherWell class="p-5 text-center">
+					<img
+						src="/ui/icon-pillar-open.png"
+						alt=""
+						aria-hidden="true"
+						class="mx-auto mb-3 h-20 w-20 object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)]"
+					/>
+					<h3 class="fl-gold-text font-display text-base font-bold tracking-[0.1em] uppercase">
+						Built in the Open
+					</h3>
+					<p class="mt-2.5 text-xs leading-relaxed text-[#cfc3ad] sm:text-sm">
+						Written openly with a Go 20 Hz ECS server and SvelteKit + Three.js 3D web client.
+						Inspect the architecture, play immediately in your browser, or contribute.
+					</p>
+				</LeatherWell>
+			</div>
+		</section>
+
+		<!-- Attributes & Skill Progression overview -->
+		<section id="skills" class="fl-wood border-b border-[#494e56] px-6 py-12 sm:px-10">
+			<OrnamentDivider label="Attributes & Skill Cap System" />
+
+			<p class="mx-auto mt-4 max-w-2xl text-center text-sm text-[#cfc3ad]">
+				Characters begin with five static innate attributes (base 10, +25 allocated at creation)
+				that interact with equipment and learned proficiency across all skills.
+			</p>
+
+			<div class="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+				{#each attributes as attr (attr.name)}
+					<LeatherWell class="p-4">
+						<h3 class="fl-gold-text font-display text-sm font-bold tracking-wider uppercase">
+							{attr.name}
+						</h3>
+						<p class="mt-1.5 text-xs leading-relaxed text-[#c6baa5]">{attr.focus}</p>
+					</LeatherWell>
+				{/each}
+			</div>
+		</section>
+
+		<!-- Development & Open Source Footer -->
+		<footer id="development" class="fl-iron border-x-0 border-b-0 px-6 py-6 text-xs text-[#b5aa95]">
+			<div class="flex flex-wrap items-center justify-between gap-4">
+				<div>
+					<p class="fl-gold-text font-display font-semibold tracking-wider uppercase">
+						Freelands · Early Active Development
+					</p>
+					<p class="mt-1">
+						Accounts, persistent sessions, and 3D stage movement &amp; interactions are live;
+						Character Creation and Skill Simulation are next.
+					</p>
+				</div>
+
+				<div class="flex items-center gap-3">
+					<a
+						href="https://github.com/LCmaster/freelands"
+						target="_blank"
+						rel="noreferrer"
+						class="text-[#d9b263] transition hover:text-[#f5dca2] hover:underline"
+					>
+						github.com/LCmaster/freelands
+					</a>
+					<MetalButton variant="brass" size="sm" onclick={() => void goto(playDestination)}>
+						{authSession.isAuthenticated ? 'Enter Lobby' : 'Sign In'}
+					</MetalButton>
+				</div>
+			</div>
+		</footer>
+	</main>
 </div>
