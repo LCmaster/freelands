@@ -65,6 +65,18 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 			IsOpen: door.IsOpen,
 		}
 	}
+	for _, p := range s.Players {
+		if p != nil && p.EntityID == id {
+			view.Name = p.Name
+			break
+		}
+	}
+	if health, ok := stage.Get[stage.HealthComponent](s.ECS, id); ok {
+		view.Health = &gameevents.HealthView{
+			Current: health.Current,
+			Maximum: health.Maximum,
+		}
+	}
 	return view
 }
 

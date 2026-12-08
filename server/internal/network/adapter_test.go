@@ -175,6 +175,24 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 			t.Fatalf("expected unsupported InteractableView action %v omitted, got %+v", bad, snap.Interactable)
 		}
 	}
+
+	// Name and Health map onto protocol.EntitySnapshot, and nil Health stays omitted.
+	playerSnap := adapter.encodeEntityView(gameevents.EntityView{
+		ID:     target,
+		Kind:   "player",
+		Name:   "Aldric",
+		Health: &gameevents.HealthView{Current: 95, Maximum: 125},
+	})
+	if playerSnap.Name != "Aldric" || playerSnap.Health == nil || playerSnap.Health.Current != 95 || playerSnap.Health.Maximum != 125 {
+		t.Fatalf("expected Name and Health mapped onto EntitySnapshot, got %+v", playerSnap)
+	}
+	noHealthSnap := adapter.encodeEntityView(gameevents.EntityView{
+		ID:   target,
+		Kind: "object",
+	})
+	if noHealthSnap.Health != nil || noHealthSnap.Name != "" {
+		t.Fatalf("expected nil Health and empty Name when unset, got %+v", noHealthSnap)
+	}
 }
 
 func TestWSHandlerRejectsAdmissionAfterBeginShutdown(t *testing.T) {

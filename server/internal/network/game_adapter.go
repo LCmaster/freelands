@@ -253,6 +253,7 @@ func (a *gameAdapter) encodeEntityView(v gameevents.EntityView) protocol.EntityS
 		ID:          v.ID.String(),
 		Kind:        v.Kind,
 		ArchetypeID: v.ArchetypeID,
+		Name:        v.Name,
 		Position: protocol.Vec3Payload{
 			X: v.Position.X,
 			Y: v.Position.Y,
@@ -282,6 +283,12 @@ func (a *gameAdapter) encodeEntityView(v gameevents.EntityView) protocol.EntityS
 	if v.Door != nil {
 		snap.Door = &protocol.DoorSnapshot{
 			IsOpen: v.Door.IsOpen,
+		}
+	}
+	if v.Health != nil {
+		snap.Health = &protocol.HealthSnapshot{
+			Current: v.Health.Current,
+			Maximum: v.Health.Maximum,
 		}
 	}
 	return snap

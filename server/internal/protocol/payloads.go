@@ -146,12 +146,19 @@ type DoorSnapshot struct {
 	IsOpen bool `json:"is_open"`
 }
 
+type HealthSnapshot struct {
+	Current uint8 `json:"current"`
+	Maximum uint8 `json:"maximum"`
+}
+
 type EntitySnapshot struct {
 	ID           string                `json:"id"`
 	Kind         string                `json:"kind"`
 	ArchetypeID  string                `json:"archetype_id,omitempty"`
+	Name         string                `json:"name,omitempty"`
 	Position     Vec3Payload           `json:"position"`
 	Rotation     QuatPayload           `json:"rotation"`
+	Health       *HealthSnapshot       `json:"health,omitempty"`
 	Interactable *InteractableSnapshot `json:"interactable,omitempty"`
 	Door         *DoorSnapshot         `json:"door,omitempty"`
 }

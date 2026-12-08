@@ -33,11 +33,12 @@ type MovementComponent struct {
 func (MovementComponent) ComponentName() string { return "movement" }
 
 type HealthComponent struct {
-	Current int `json:"current"`
-	Maximum int `json:"maximum"`
+	Current uint8 `json:"current"`
+	Maximum uint8 `json:"maximum"`
 }
 
 func (HealthComponent) ComponentName() string { return "health" }
+func (c HealthComponent) IsDead() bool        { return c.Current == 0 }
 
 type InteractableComponent struct {
 	Action string  `json:"action"`

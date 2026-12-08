@@ -341,6 +341,12 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 	for _, ent := range snapPayload.Entities {
 		if ent.ID == snapPayload.LocalEntityID && ent.Kind == "player" {
 			foundLocalPlayer = true
+			if ent.Name != ch.Name {
+				t.Fatalf("expected local player entity name %q, got %q", ch.Name, ent.Name)
+			}
+			if ent.Health == nil || ent.Health.Current != 125 || ent.Health.Maximum != 125 {
+				t.Fatalf("expected local player entity health 125/125, got %+v", ent.Health)
+			}
 			break
 		}
 	}

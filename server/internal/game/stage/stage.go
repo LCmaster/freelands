@@ -55,8 +55,9 @@ func (id *StageID) UnmarshalText(text []byte) error {
 // Player is the runtime glue binding persistent character.Character data to
 // its ephemeral in-world ECS entity representation (EntityID) inside a Stage.
 type Player struct {
-	EntityID EntityID
 	character.Character
+	EntityID EntityID
+	Health   HealthComponent
 }
 
 type Stage struct {
@@ -225,9 +226,14 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 		entityID = uuid.New()
 	}
 
+	if p.Health == (HealthComponent{}) {
+		max := uint8(100 + 5*(int(p.Attributes.Vigor)-10))
+		p.Health = HealthComponent{Current: max, Maximum: max}
+	}
+
 	entityID = s.SpawnEntity(entityID, EntityPlayer, "", spawn)
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
-	Set(s.ECS, entityID, HealthComponent{Current: 100, Maximum: 100})
+	Set(s.ECS, entityID, p.Health)
 
 	p.EntityID = entityID
 	s.Players[p.ID] = p
@@ -239,11 +245,15 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 	if !ok {
 		return
 	}
-	delete(s.Players, id)
+
 	if p.EntityID != uuid.Nil {
+		if health, ok := Get[HealthComponent](s.ECS, p.EntityID); ok {
+			p.Health = *health
+		}
 		s.RemoveEntity(p.EntityID)
 		p.EntityID = uuid.Nil
 	}
+	delete(s.Players, id)
 }
 
 func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction string) error {

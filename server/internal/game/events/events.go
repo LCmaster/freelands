@@ -25,6 +25,11 @@ type DoorView struct {
 	IsOpen bool
 }
 
+type HealthView struct {
+	Current uint8 `json:"current"`
+	Maximum uint8 `json:"maximum"`
+}
+
 type EntityView struct {
 	ID           uuid.UUID
 	Kind         string
@@ -33,6 +38,8 @@ type EntityView struct {
 	Rotation     Quat
 	Interactable *InteractableView
 	Door         *DoorView
+	Name         string      `json:"name,omitempty"`
+	Health       *HealthView `json:"health,omitempty"`
 }
 
 type RejectionCode uint8
