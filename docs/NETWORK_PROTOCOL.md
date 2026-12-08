@@ -140,13 +140,17 @@ Client                             Server
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "kind": "npc",
   "archetype_id": "town_guard",
+  "name": "Aldric",
   "position": { "x": 20, "y": 0, "z": 20 },
   "rotation": { "x": 0, "y": 0, "z": 0, "w": 1 },
+  "health": { "current": 125, "maximum": 125 },
   "interactable": { "action": "npc.talk", "label": "Talk to Guard", "range": 3.5 },
   "door": { "is_open": false }
 }
 ```
 
+* `name` is present when the entity carries a display name (e.g., player characters).
+* `health` (`{ current: number, maximum: number }`) is present only when the entity has a `HealthComponent`.
 * `interactable` is present only when the entity has an `InteractableComponent`.
 * `door` (`{ is_open: boolean }`) is present only when the entity has a `DoorComponent`.
 * Lock, portal, and dialogue state (`LockComponent`, `PortalComponent`, `DialogueComponent`) stay server-only and are never included in snapshots.
