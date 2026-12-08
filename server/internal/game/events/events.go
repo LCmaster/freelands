@@ -123,6 +123,9 @@ type StageSnapshotUpdated struct {
 	Tick       uint64
 	Entities   []EntityView
 	Initial    bool
+	// LocalEntityID is the recipient's ephemeral in-world ECS entity ID
+	// (distinct from CharacterID), set only on reliable initial stage-entry snapshots.
+	LocalEntityID uuid.UUID
 }
 
 type PlayerJoinedStage struct {

@@ -331,6 +331,22 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 	if err != nil || snapPayload.StageID != loadPayload.StageID || len(snapPayload.Entities) == 0 {
 		t.Fatalf("unexpected initial snapshot payload: %+v err=%v", snapPayload, err)
 	}
+	if snapPayload.LocalEntityID == "" {
+		t.Fatal("expected initial snapshot to include non-empty local_entity_id")
+	}
+	if snapPayload.LocalEntityID == ch.ID.String() {
+		t.Fatalf("expected local_entity_id (%s) to differ from character_id (%s)", snapPayload.LocalEntityID, ch.ID.String())
+	}
+	foundLocalPlayer := false
+	for _, ent := range snapPayload.Entities {
+		if ent.ID == snapPayload.LocalEntityID && ent.Kind == "player" {
+			foundLocalPlayer = true
+			break
+		}
+	}
+	if !foundLocalPlayer {
+		t.Fatalf("expected initial snapshot entities to contain player entity %s, got %+v", snapPayload.LocalEntityID, snapPayload.Entities)
+	}
 
 	readNonSnapshot := func(action string) protocol.Message {
 		t.Helper()

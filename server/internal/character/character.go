@@ -74,6 +74,10 @@ type CharacterAttributes struct {
 	Resolve   uint8 `json:"resolve"`
 }
 
+// Character holds the persistent, account-owned data for a playable character
+// (identity, name, attributes, and respecialization history) independent of any
+// live ECS stage. At runtime, stage.Player binds a Character to its ephemeral
+// in-world ECS entity.
 type Character struct {
 	ID      CharacterID `json:"id"`
 	OwnerID AccountID   `json:"owner"`

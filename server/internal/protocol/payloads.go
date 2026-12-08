@@ -160,6 +160,9 @@ type StageSnapshotPayload struct {
 	StageID  string           `json:"stage_id"`
 	Tick     uint64           `json:"tick"`
 	Entities []EntitySnapshot `json:"entities"`
+	// LocalEntityID is the recipient's ephemeral in-world ECS entity ID
+	// (distinct from character_id), sent only on the reliable initial stage-entry snapshot.
+	LocalEntityID string `json:"local_entity_id,omitempty"`
 }
 
 type PlayerJoinedPayload struct {

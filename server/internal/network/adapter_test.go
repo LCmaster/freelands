@@ -113,15 +113,21 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 
 	// StageSnapshotUpdated delivery class is a network decision based on domain fact Initial.
 	stageID := uuid.New()
+	localEntityID := uuid.New()
 	bus.Publish(gameevents.StageSnapshotUpdated{
-		Recipients: []uuid.UUID{sid},
-		StageID:    stageID,
-		Tick:       1,
-		Initial:    true,
+		Recipients:    []uuid.UUID{sid},
+		StageID:       stageID,
+		Tick:          1,
+		Initial:       true,
+		LocalEntityID: localEntityID,
 	})
 	initMsg := <-c.reliable
 	if initMsg.Action != protocol.ActionSnapshot {
 		t.Fatalf("expected initial snapshot on reliable channel, got %+v", initMsg)
+	}
+	initPayload, err := protocol.DecodePayload[protocol.StageSnapshotPayload](initMsg)
+	if err != nil || initPayload.LocalEntityID != localEntityID.String() {
+		t.Fatalf("expected initial snapshot LocalEntityID %s, got %+v err=%v", localEntityID, initPayload, err)
 	}
 
 	bus.Publish(gameevents.StageSnapshotUpdated{
@@ -133,6 +139,10 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 	tickMsg := <-c.snapshots
 	if tickMsg.Action != protocol.ActionSnapshot {
 		t.Fatalf("expected periodic snapshot on droppable channel, got %+v", tickMsg)
+	}
+	tickPayload, err := protocol.DecodePayload[protocol.StageSnapshotPayload](tickMsg)
+	if err != nil || tickPayload.LocalEntityID != "" {
+		t.Fatalf("expected periodic snapshot to omit LocalEntityID, got %+v err=%v", tickPayload, err)
 	}
 
 	// InteractableView.Action maps domain InteractionAction -> wire string, and drops invalid values safely.

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/google/uuid"
 )
@@ -146,5 +147,61 @@ func TestHierarchyWorldTransformAndLoadCatalog(t *testing.T) {
 	portal, ok := stage.Get[stage.PortalComponent](town.ECS, doorID)
 	if !ok || portal.TargetStageID != inn.ID {
 		t.Fatalf("expected Inn Door portal to target inn (%s), got %+v", inn.ID, portal)
+	}
+}
+
+func TestAddAndRemovePlayerEntityLifecycle(t *testing.T) {
+	s := &stage.Stage{
+		ID:      stage.StageID(uuid.New()),
+		Slug:    "test_stage",
+		Name:    "Test Stage",
+		Width:   40,
+		Height:  40,
+		Players: make(map[character.CharacterID]*stage.Player),
+		SpawnPoints: map[stage.SpawnPointID]stage.Transform{
+			stage.DefaultSpawnPoint: {Position: stage.Vec3{X: 10, Z: 10}},
+		},
+		ECS:    stage.NewStore(),
+		Events: stage.NewEventBus(),
+	}
+
+	ch, err := character.NewCharacter(
+		character.AccountID(uuid.New()),
+		"Aldric",
+		character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
+	)
+	if err != nil {
+		t.Fatalf("NewCharacter failed: %v", err)
+	}
+
+	p := &stage.Player{Character: ch}
+	eid1 := s.AddPlayer(p, stage.DefaultSpawnPoint)
+	if eid1 == uuid.Nil {
+		t.Fatal("expected non-nil entity ID from AddPlayer")
+	}
+	if eid1 == uuid.UUID(ch.ID) {
+		t.Fatalf("expected ephemeral entity ID (%s) to differ from persistent character ID (%s)", eid1, ch.ID)
+	}
+	if p.EntityID != eid1 {
+		t.Fatalf("expected Player.EntityID %s, got %s", eid1, p.EntityID)
+	}
+	if !s.ECS.HasEntity(eid1) {
+		t.Fatalf("expected ECS to contain player entity %s", eid1)
+	}
+
+	s.RemovePlayer(ch.ID)
+	if p.EntityID != uuid.Nil {
+		t.Fatalf("expected Player.EntityID cleared on RemovePlayer, got %s", p.EntityID)
+	}
+	if s.ECS.HasEntity(eid1) {
+		t.Fatalf("expected ECS entity %s destroyed on RemovePlayer", eid1)
+	}
+	if s.PlayerCount() != 0 {
+		t.Fatalf("expected PlayerCount 0 after RemovePlayer, got %d", s.PlayerCount())
+	}
+
+	eid2 := s.AddPlayer(p, stage.DefaultSpawnPoint)
+	if eid2 == uuid.Nil || eid2 == eid1 || eid2 == uuid.UUID(ch.ID) {
+		t.Fatalf("expected fresh distinct entity ID on re-add, got eid2=%s (eid1=%s, charID=%s)", eid2, eid1, ch.ID)
 	}
 }

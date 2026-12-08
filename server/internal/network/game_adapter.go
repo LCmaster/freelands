@@ -45,11 +45,15 @@ func (a *gameAdapter) subscribe() []func() {
 			a.hub.Send(evt.SessionID, msg)
 		}),
 		events.On(a.bus, func(evt gameevents.StageSnapshotUpdated) {
-			msg, err := protocol.NewEvent(protocol.ActionSnapshot, protocol.StageSnapshotPayload{
+			payload := protocol.StageSnapshotPayload{
 				StageID:  evt.StageID.String(),
 				Tick:     evt.Tick,
 				Entities: a.encodeEntityViews(evt.Entities),
-			})
+			}
+			if evt.LocalEntityID != uuid.Nil {
+				payload.LocalEntityID = evt.LocalEntityID.String()
+			}
+			msg, err := protocol.NewEvent(protocol.ActionSnapshot, payload)
 			if err != nil {
 				a.logger.Error("Failed to encode snapshot event", logger.Err(err))
 				return

@@ -52,6 +52,8 @@ func (id *StageID) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// Player is the runtime glue binding persistent character.Character data to
+// its ephemeral in-world ECS entity representation (EntityID) inside a Stage.
 type Player struct {
 	EntityID EntityID
 	character.Character
@@ -220,7 +222,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 
 	entityID := p.EntityID
 	if entityID == uuid.Nil {
-		entityID = uuid.UUID(p.ID)
+		entityID = uuid.New()
 	}
 
 	entityID = s.SpawnEntity(entityID, EntityPlayer, "", spawn)
@@ -240,6 +242,7 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 	delete(s.Players, id)
 	if p.EntityID != uuid.Nil {
 		s.RemoveEntity(p.EntityID)
+		p.EntityID = uuid.Nil
 	}
 }
 

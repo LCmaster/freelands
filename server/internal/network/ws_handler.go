@@ -352,6 +352,11 @@ func (h *wsHandler) authenticate(parentCtx context.Context, conn *ws.Conn, log *
 			return auth.Identity{}, character.Character{}, "", false
 		}
 		charID, err := character.ParseCharacterID(payload.CharacterID)
+		if err != nil {
+			log.Debug("Invalid character id in handshake", logger.Err(err))
+			writeDirectMsg(parentCtx, conn, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "Invalid character id."))
+			continue
+		}
 		ch, err := h.char.GetByIDAndAccount(parentCtx, charID, character.AccountID(identity.AccountID))
 		if err != nil {
 			stopTimer()

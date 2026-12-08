@@ -48,11 +48,12 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 	sess.state = sessionStateStageLoaded
 
 	r.bus.Publish(gameevents.StageSnapshotUpdated{
-		Recipients: []uuid.UUID{sess.sessionID},
-		StageID:    uuid.UUID(s.ID),
-		Tick:       *r.tick,
-		Entities:   buildStageEntities(s),
-		Initial:    true,
+		Recipients:    []uuid.UUID{sess.sessionID},
+		StageID:       uuid.UUID(s.ID),
+		Tick:          *r.tick,
+		Entities:      buildStageEntities(s),
+		Initial:       true,
+		LocalEntityID: uuid.UUID(avatarID),
 	})
 
 	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
