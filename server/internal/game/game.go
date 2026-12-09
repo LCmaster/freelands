@@ -126,7 +126,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			movementSys, respawnSys,
+			movementSys, damageSys, respawnSys,
 		},
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		stopCh:        make(chan struct{}),
@@ -828,35 +828,57 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 
 func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 	sess, ok := g.sessions.getByPlayer(evt.CharacterID)
+	if sess.state == sessionStateStageLoading {
+		return
+	}
 	if !ok {
 		return
 	}
+	if evt.FromStage == nil ||
+		sess.player.EntityID != evt.TargetID ||
+		sess.stageID != evt.FromStage.ID {
+		return
+	}
+
 	destStage, ok := g.stages[evt.TargetStageID]
 	if !ok {
 		g.router.reject(sess.sessionID, "", gameevents.RejectionStageNotFound, "Destination stage does not exist.")
 		return
 	}
 
-	entityID := sess.player.EntityID
-	evt.FromStage.RemovePlayer(sess.player.ID)
-
-	if recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID); len(recipients) > 0 {
-		g.bus.Publish(gameevents.PlayerLeftStage{
-			Recipients:  recipients,
-			StageID:     uuid.UUID(evt.FromStage.ID),
-			CharacterID: uuid.UUID(sess.player.ID),
-			EntityID:    uuid.UUID(entityID),
-		})
-	}
-
 	spawn := evt.TargetSpawn
 	if spawn == "" {
 		spawn = stage.DefaultSpawnPoint
 	}
+	if _, ok := destStage.SpawnPoints[spawn]; !ok {
+		g.logger.Error("Invalid transition spawn point",
+			logger.String("stage", destStage.Name),
+			logger.String("spawn", string(spawn)),
+		)
+		return
+	}
+
+	entityID := sess.player.EntityID
+	if evt.Reason == stage.StageTransitionNormal {
+		evt.FromStage.RemovePlayer(sess.player.ID)
+		if recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID); len(recipients) > 0 {
+			g.bus.Publish(gameevents.PlayerLeftStage{
+				Recipients:  recipients,
+				StageID:     uuid.UUID(evt.FromStage.ID),
+				CharacterID: uuid.UUID(sess.player.ID),
+				EntityID:    uuid.UUID(entityID),
+			})
+		}
+	}
+
 	sess.stageID = stage.StageID{}
 	sess.pendingStageID = destStage.ID
+	sess.pendingReason = evt.Reason
 	sess.pendingSpawn = spawn
 	sess.state = sessionStateStageLoading
+	if evt.Reason == stage.StageTransitionRespawn {
+		sess.pendingFromStageID = evt.FromStage.ID
+	}
 
 	g.bus.Publish(gameevents.StageLoadAssigned{
 		SessionID: sess.sessionID,

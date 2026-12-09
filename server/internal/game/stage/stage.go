@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/google/uuid"
@@ -278,6 +279,14 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	entityID = s.SpawnEntity(entityID, EntityPlayer, "", spawn)
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
 	Set(s.ECS, entityID, p.Health)
+
+	if s.Slug != "inn" {
+		Set(s.ECS, entityID, TimedDamageComponent{
+			Damage:     25,
+			Interval:   time.Second,
+			NextDamage: time.Now().Add(time.Second),
+		})
+	}
 
 	p.EntityID = entityID
 	s.Players[p.ID] = p

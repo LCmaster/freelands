@@ -14,12 +14,14 @@ const (
 )
 
 type playerSession struct {
-	sessionID      netevents.SessionID
-	player         *stage.Player
-	stageID        stage.StageID
-	pendingStageID stage.StageID
-	pendingSpawn   stage.SpawnPointID
-	state          sessionState
+	sessionID          netevents.SessionID
+	player             *stage.Player
+	stageID            stage.StageID
+	pendingStageID     stage.StageID
+	pendingSpawn       stage.SpawnPointID
+	pendingReason      stage.StageTransitionReason
+	pendingFromStageID stage.StageID
+	state              sessionState
 }
 
 type sessionRegistry struct {

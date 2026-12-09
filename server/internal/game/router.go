@@ -40,12 +40,46 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionStageNotFound, "Target stage does not exist.")
 		return
 	}
+	if sess.pendingReason != stage.StageTransitionNormal && sess.pendingReason != stage.StageTransitionRespawn {
+		r.logger.Error("Invalid pending stage transition reason",
+			logger.String("player_id", sess.player.ID.String()),
+		)
+		return
+	}
+
+	if sess.pendingReason == stage.StageTransitionRespawn {
+		source, ok := r.stages[sess.pendingFromStageID]
+		if !ok {
+			r.logger.Error("Respawn source stage not found",
+				logger.String("stage_id", sess.pendingFromStageID.String()),
+			)
+			return
+		}
+
+		oldEntityID := sess.player.EntityID
+
+		recipients := r.stageRecipients(source, sess.player.ID)
+
+		stage.Remove[stage.HealthComponent](source.ECS, sess.player.EntityID)
+		source.RemovePlayer(sess.player.ID)
+
+		if len(recipients) > 0 {
+			r.bus.Publish(gameevents.PlayerLeftStage{
+				Recipients:  recipients,
+				StageID:     uuid.UUID(source.ID),
+				CharacterID: uuid.UUID(sess.player.ID),
+				EntityID:    uuid.UUID(oldEntityID),
+			})
+		}
+	}
 
 	avatarID := s.AddPlayer(sess.player, sess.pendingSpawn)
 	sess.stageID = s.ID
-	sess.pendingStageID = stage.StageID{}
-	sess.pendingSpawn = ""
 	sess.state = sessionStateStageLoaded
+	sess.pendingStageID = stage.StageID{}
+	sess.pendingFromStageID = stage.StageID{}
+	sess.pendingSpawn = ""
+	sess.pendingReason = stage.StageTransitionNormal
 
 	r.bus.Publish(gameevents.StageSnapshotUpdated{
 		Recipients:    []uuid.UUID{sess.sessionID},

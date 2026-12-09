@@ -56,9 +56,10 @@ func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, 
 			s.Events.Emit(stage.StageTransitionEvent{
 				FromStage:     s,
 				CharacterID:   characterID,
-				TargetID:      targetID,
+				TargetID:      actorID,
 				TargetStageID: portal.TargetStageID,
 				TargetSpawn:   portal.TargetSpawn,
+				Reason:        stage.StageTransitionNormal,
 			})
 		}
 		return nil
