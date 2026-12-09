@@ -1,5 +1,7 @@
 package stage
 
+import "time"
+
 type EntityKind string
 
 const (
@@ -39,6 +41,16 @@ type HealthComponent struct {
 
 func (HealthComponent) ComponentName() string { return "health" }
 func (c HealthComponent) IsDead() bool        { return c.Current == 0 }
+
+type DeathComponent struct {
+	KilledBy         EntityID
+	RespawnAt        time.Time
+	RespawnStage     StageID
+	SpawnPoint       SpawnPointID
+	RespawnRequested bool
+}
+
+func (DeathComponent) ComponentName() string { return "death" }
 
 type InteractableComponent struct {
 	Action string  `json:"action"`

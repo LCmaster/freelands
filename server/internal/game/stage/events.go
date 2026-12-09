@@ -2,6 +2,13 @@ package stage
 
 import "github.com/LCmaster/freelands/server/internal/character"
 
+type StageTransitionReason uint8
+
+const (
+	StageTransitionNormal StageTransitionReason = iota
+	StageTransitionRespawn
+)
+
 type MovementStartedEvent struct {
 	StageID     StageID
 	EntityID    EntityID
@@ -35,10 +42,25 @@ type NPCSpokeEvent struct {
 	Message     string
 }
 
+type DamageEvent struct {
+	StageID   StageID
+	Target    EntityID
+	Source    EntityID
+	RawAmount float64
+}
+
+type EntityDiedEvent struct {
+	StageID        StageID
+	EntityID       EntityID
+	KillerEntityID EntityID
+}
+
 type StageTransitionEvent struct {
 	FromStage     *Stage
 	CharacterID   character.CharacterID
 	TargetID      EntityID
 	TargetStageID StageID
 	TargetSpawn   SpawnPointID
+
+	Reason StageTransitionReason
 }

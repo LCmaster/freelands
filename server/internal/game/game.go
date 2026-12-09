@@ -112,6 +112,8 @@ func New(opts Options, bus *events.Bus) *Game {
 	movementSys := systems.NewMovement()
 	doorSys := systems.NewDoor()
 	dialogueSys := systems.NewDialogue()
+	damageSys := systems.NewDamage()
+	respawnSys := systems.NewRespawn()
 
 	g := &Game{
 		dataDir:            opts.DataDir,
@@ -124,7 +126,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			movementSys,
+			movementSys, respawnSys,
 		},
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		stopCh:        make(chan struct{}),
@@ -144,7 +146,25 @@ func New(opts Options, bus *events.Bus) *Game {
 		logger:   log,
 	}
 
+	stage.On(gameEvents, g.handleEntityDied)
 	stage.On(gameEvents, g.handleStageTransition)
+	stage.On(gameEvents, func(evt stage.DamageEvent) {
+		s, ok := g.stages[evt.StageID]
+		if !ok || s == nil {
+			return
+		}
+
+		if damageSys.RespawnStageID.IsNil() {
+			for _, stage := range g.stages {
+				if stage.Slug == "inn" {
+					damageSys.RespawnStageID = stage.ID
+					break
+				}
+			}
+		}
+
+		damageSys.Apply(s, evt)
+	})
 
 	return g
 }
@@ -800,6 +820,10 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 		logger.String("stage", s.Name),
 		logger.Int("stage_players", s.PlayerCount()),
 	)
+}
+
+func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
+	//TODO: implement this function
 }
 
 func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
