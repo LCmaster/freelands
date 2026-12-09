@@ -60,12 +60,25 @@ type Player struct {
 	Health   HealthComponent
 }
 
+type NPCID uuid.UUID
+
+func NewNPCID() NPCID {
+	return NPCID(uuid.New())
+}
+
+type NPC struct {
+	ID       NPCID
+	EntityID EntityID
+	Name     string
+}
+
 type Stage struct {
 	ID          StageID
 	Slug        string
 	Name        string
 	Width       float32
 	Height      float32
+	NPCs        map[NPCID]*NPC
 	Players     map[character.CharacterID]*Player
 	SpawnPoints map[SpawnPointID]Transform
 
@@ -83,6 +96,7 @@ func New(id StageID, slug, name string, width, height float32) *Stage {
 		Name:        name,
 		Width:       width,
 		Height:      height,
+		NPCs:        make(map[NPCID]*NPC),
 		Players:     make(map[character.CharacterID]*Player),
 		SpawnPoints: make(map[SpawnPointID]Transform),
 		ECS:         NewStore(),
@@ -211,6 +225,36 @@ func (s *Stage) WorldTransform(id EntityID) (Transform, bool) {
 		h, hasHier = Get[HierarchyComponent](s.ECS, h.Parent)
 	}
 	return tr, true
+}
+
+func (s *Stage) AddNPC(npc *NPC, transform Transform) EntityID {
+	if npc == nil {
+		return uuid.Nil
+	}
+
+	entityID := npc.EntityID
+	if entityID == uuid.Nil {
+		entityID = uuid.New()
+	}
+
+	entityID = s.SpawnEntity(entityID, EntityNPC, "", transform)
+
+	npc.EntityID = entityID
+	s.NPCs[npc.ID] = npc
+	return entityID
+}
+
+func (s *Stage) RemoveNPC(id NPCID) {
+	npc, ok := s.NPCs[id]
+	if !ok {
+		return
+	}
+
+	if npc.EntityID != uuid.Nil {
+		s.RemoveEntity(npc.EntityID)
+		npc.EntityID = uuid.Nil
+	}
+	delete(s.NPCs, id)
 }
 
 func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {

@@ -71,6 +71,14 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 			break
 		}
 	}
+	if view.Name == "" {
+		for _, npc := range s.NPCs {
+			if npc != nil && npc.EntityID == id {
+				view.Name = npc.Name
+				break
+			}
+		}
+	}
 	if health, ok := stage.Get[stage.HealthComponent](s.ECS, id); ok {
 		view.Health = &gameevents.HealthView{
 			Current: health.Current,

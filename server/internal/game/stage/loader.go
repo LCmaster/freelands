@@ -298,7 +298,16 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 			return nil, fmt.Errorf("entity %s has invalid or missing kind %q", eid, kind)
 		}
 
-		stage.SpawnEntity(eid, kind, ent.ArchetypeID, ent.Transform.toTransform())
+		if kind == "npc" {
+			npc := &NPC{
+				ID:       NewNPCID(),
+				EntityID: eid,
+				Name:     ent.Name,
+			}
+			stage.AddNPC(npc, ent.Transform.toTransform())
+		} else {
+			stage.SpawnEntity(eid, kind, ent.ArchetypeID, ent.Transform.toTransform())
+		}
 
 		if hasArch {
 			if err := applyComponents(stage.ECS, eid, arch.Components, reg); err != nil {
