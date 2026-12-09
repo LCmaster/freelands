@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { authSession } from '#lib/auth/session.svelte.ts';
 	import ConnectionOverlay from '#lib/components/play/ConnectionOverlay.svelte';
+	import DeathOverlay from '#lib/components/play/DeathOverlay.svelte';
 	import PlayHud, { type PlayConnectionStatus } from '#lib/components/play/PlayHud.svelte';
 	import StageChat, { type StageChatMessage } from '#lib/components/play/StageChat.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
@@ -31,6 +32,7 @@
 	let messages = $state<StageChatMessage[]>([]);
 	let disconnectReason = $state('');
 	let loggingOut = $state(false);
+	let isDead = $state(false);
 
 	let nextMsgId = 1;
 	let intentionalExit = false;
@@ -95,6 +97,21 @@
 					}
 					tick = msg.payload.tick;
 					entities = msg.payload.entities;
+					{
+						const localEntity = localEntityId
+							? entities.find((e) => e.id === localEntityId)
+							: undefined;
+						if (localEntity?.health) {
+							if (localEntity.health.current === 0) {
+								if (!isDead) {
+									isDead = true;
+									addLog('system', 'System', 'You died.');
+								}
+							} else if (isDead) {
+								isDead = false;
+							}
+						}
+					}
 					break;
 
 				case Action.PlayerJoined:
@@ -146,6 +163,7 @@
 			addLog('error', 'Server', `Unrecognized message: ${raw}`);
 		},
 		onError: () => {
+			isDead = false;
 			if (intentionalExit) return;
 			status = 'error';
 			disconnectReason = 'WebSocket connection error.';
@@ -153,6 +171,7 @@
 		},
 		onClose: (code, reason) => {
 			entities = [];
+			isDead = false;
 			if (intentionalExit) return;
 			if (status !== 'error') {
 				status = 'disconnected';
@@ -175,6 +194,7 @@
 		entities = [];
 		localEntityId = '';
 		tick = 0;
+		isDead = false;
 		connection.connect(PUBLIC_WS_URL);
 	}
 
@@ -205,12 +225,12 @@
 	}
 
 	function handleMove(x: number, z: number) {
-		if (status !== 'in_stage') return;
+		if (status !== 'in_stage' || isDead) return;
 		connection.sendMove(x, z);
 	}
 
 	function handleInteract(action: string, targetId: string) {
-		if (status !== 'in_stage') return;
+		if (status !== 'in_stage' || isDead) return;
 		connection.sendInteract(action as InteractAction, targetId);
 	}
 
@@ -231,7 +251,7 @@
 				{entities}
 				{localEntityId}
 				stageSize={STAGE_SIZE}
-				interactive={status === 'in_stage'}
+				interactive={status === 'in_stage' && !isDead}
 				onMove={handleMove}
 				onInteract={handleInteract}
 			/>
@@ -247,9 +267,9 @@
 				onLogout={() => void handleLogout()}
 			/>
 
-			<StageChat {messages} disabled={status !== 'in_stage'} onSend={handleSendChat} />
+			<StageChat {messages} disabled={status !== 'in_stage' || isDead} onSend={handleSendChat} />
 
-			{#if status !== 'in_stage'}
+			{#if status !== 'in_stage' && !(isDead && status === 'loading_stage')}
 				<ConnectionOverlay
 					mode={status}
 					{stageName}
@@ -258,6 +278,8 @@
 					onReturnToLobby={returnToLobby}
 				/>
 			{/if}
+
+			<DeathOverlay visible={isDead} />
 		</div>
 	{/if}
 </ProtectedRouteGuard>

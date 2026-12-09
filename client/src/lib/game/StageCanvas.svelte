@@ -27,7 +27,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	oncontextmenu={(e) => e.preventDefault()}
-	class="h-full w-full bg-sky-100"
+	class="relative isolate z-0 h-full w-full bg-sky-100"
 	class:cursor-pointer={interactive && hoveringInteractable}
 	class:cursor-crosshair={interactive && !hoveringInteractable}
 >
