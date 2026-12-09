@@ -33,7 +33,7 @@
 			</div>
 		{/if}
 
-		{#if health}
+		{#if isLocalPlayer && health}
 			<div
 				class="relative h-3 w-24 overflow-hidden rounded-xs border border-[#565b64] bg-[#141210]/90 shadow-md"
 			>

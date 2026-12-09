@@ -132,10 +132,9 @@
 {/snippet}
 
 <T.Group name={entity.id} bind:ref={group}>
-	{#if entity.kind === 'player' && (entity.name || entity.health)}
+	{#if entity.kind === 'player' || entity.kind === 'npc'}
 		<CharacterNameplate name={entity.name} health={entity.health} {isLocalPlayer} />
 	{/if}
-
 	{#if entity.interactable}
 		<Interactable
 			label={entity.interactable.label}
