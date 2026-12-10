@@ -23,6 +23,7 @@ const (
 	defaultTickRateHz         = 20
 	defaultInboxBufferSize    = 256
 	defaultTickLagWarnPercent = 0.5
+	defaultGracePeriod        = 30 * time.Second
 )
 
 var ErrLifecycleOverflow = errors.New("game: lifecycle inbox overflow, disconnect could not be admitted")
@@ -67,6 +68,7 @@ type Game struct {
 	events         *stage.EventBus
 	router         *router
 	tickSystems    []tickSystem
+	damageSys      *systems.Damage
 	inbox          *gameInbox
 
 	mu                   sync.Mutex
@@ -113,7 +115,7 @@ func New(opts Options, bus *events.Bus) *Game {
 	doorSys := systems.NewDoor()
 	dialogueSys := systems.NewDialogue()
 	damageSys := systems.NewDamage()
-	respawnSys := systems.NewRespawn()
+	respawnSys := systems.NewRespawn(log)
 
 	g := &Game{
 		dataDir:            opts.DataDir,
@@ -128,6 +130,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		tickSystems: []tickSystem{
 			movementSys, damageSys, respawnSys,
 		},
+		damageSys:     damageSys,
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		stopCh:        make(chan struct{}),
 		runningCh:     make(chan struct{}),
@@ -155,16 +158,16 @@ func New(opts Options, bus *events.Bus) *Game {
 		}
 
 		if damageSys.RespawnStageID.IsNil() {
-			for _, stage := range g.stages {
-				if stage.Slug == "inn" {
-					damageSys.RespawnStageID = stage.ID
-					break
-				}
+			if inn := g.findStageBySlug("inn"); inn != nil {
+				damageSys.RespawnStageID = inn.ID
+			} else {
+				damageSys.RespawnStageID = s.ID
 			}
 		}
 
 		damageSys.Apply(s, evt)
 	})
+	stage.On(gameEvents, g.handlePlayerRespawn)
 
 	return g
 }
@@ -320,6 +323,7 @@ func (g *Game) Run(ctx context.Context) error {
 				g.drainDisconnectsOnly()
 				continue
 			}
+
 			start := time.Now()
 			g.step(dt)
 			if elapsed := time.Since(start); elapsed > lagThreshold {
@@ -735,6 +739,7 @@ func (g *Game) step(dt float64) {
 		return
 	default:
 	}
+	g.expireDisconnected(time.Now())
 	g.tick++
 
 	for _, s := range g.stages {
@@ -750,6 +755,43 @@ func (g *Game) step(dt float64) {
 	g.broadcastSnapshots()
 }
 
+func (g *Game) expireDisconnected(now time.Time) {
+	for _, expired := range g.sessions.expired(now, defaultGracePeriod) {
+		sess := g.sessions.removeBySession(expired.sessionID)
+		if sess == nil {
+			continue
+		}
+
+		g.removePlayerFromStage(sess)
+
+		if sess.player != nil {
+			g.logger.Info(
+				"Disconnected player session expired",
+				logger.String("character_id", sess.player.ID.String()),
+			)
+		}
+	}
+}
+
+func (g *Game) findStageBySlug(slug string) *stage.Stage {
+	for _, s := range g.stages {
+		if s != nil && s.Slug == slug {
+			return s
+		}
+	}
+	return nil
+}
+
+func clearRespawnRequested(s *stage.Stage, entityID stage.EntityID) {
+	if s == nil || s.ECS == nil || entityID == uuid.Nil {
+		return
+	}
+	if death, ok := stage.Get[stage.DeathComponent](s.ECS, entityID); ok && death.RespawnRequested {
+		death.RespawnRequested = false
+		stage.Set(s.ECS, entityID, *death)
+	}
+}
+
 func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	defStage, ok := g.stages[g.defaultStageID]
 	if !ok {
@@ -760,53 +802,113 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 		return
 	}
 
+	targetStage := defStage
+	targetSpawn := stage.DefaultSpawnPoint
+	var carriedHealth stage.HealthComponent
+
+	if prev, hasPrev := g.sessions.getByPlayer(evt.Character.ID); hasPrev {
+		if !prev.disconnectedAt.IsZero() {
+			switch prev.state {
+			case sessionStateStageLoaded:
+				prevStageID := prev.stageID
+				wasDead := false
+				if prevStage, exists := g.stages[prevStageID]; exists && prev.player != nil {
+					wasDead = stage.Has[stage.DeathComponent](prevStage.ECS, prev.player.EntityID)
+				}
+				g.removePlayerFromStage(prev)
+				if !wasDead && prev.player != nil && !prev.player.Health.IsDead() {
+					if s, exists := g.stages[prevStageID]; exists {
+						targetStage = s
+						carriedHealth = prev.player.Health
+					}
+				} else if respawnStage := g.findStageBySlug("inn"); respawnStage != nil {
+					targetStage = respawnStage
+				}
+
+			case sessionStateStageLoading:
+				if s, exists := g.stages[prev.pendingStageID]; exists {
+					targetStage = s
+					if prev.pendingSpawn != "" {
+						if _, validSpawn := s.SpawnPoints[prev.pendingSpawn]; validSpawn {
+							targetSpawn = prev.pendingSpawn
+						}
+					}
+					if prev.player != nil && !prev.player.Health.IsDead() {
+						carriedHealth = prev.player.Health
+					}
+				}
+			}
+		} else {
+			g.removePlayerFromStage(prev)
+		}
+	}
+
 	sess := &playerSession{
 		sessionID: evt.SessionID,
 		player: &stage.Player{
 			Character: evt.Character,
+			Health:    carriedHealth,
 		},
-		pendingStageID: defStage.ID,
-		pendingSpawn:   stage.DefaultSpawnPoint,
+		pendingStageID: targetStage.ID,
+		pendingSpawn:   targetSpawn,
 		state:          sessionStateStageLoading,
 	}
-	if evicted := g.sessions.add(sess); evicted != nil {
-		g.removePlayerFromStage(evicted)
-	}
+	g.sessions.add(sess)
 
 	g.bus.Publish(gameevents.StageLoadAssigned{
 		SessionID: evt.SessionID,
-		StageID:   uuid.UUID(defStage.ID),
-		StageName: defStage.Name,
+		StageID:   uuid.UUID(targetStage.ID),
+		StageName: targetStage.Name,
 	})
 
 	g.logger.Info("Player connected to game",
 		logger.String("character_id", sess.player.ID.String()),
 		logger.String("player_name", sess.player.Name),
-		logger.String("pending_stage", defStage.Name),
+		logger.String("pending_stage", targetStage.Name),
 	)
 }
 
 func (g *Game) handleDisconnect(sessionID netevents.SessionID) {
-	sess := g.sessions.removeBySession(sessionID)
+	if g.isStopRequested() || g.faulted.Load() {
+		sess := g.sessions.removeBySession(sessionID)
+		g.removePlayerFromStage(sess)
+		return
+	}
+
+	sess := g.sessions.markDisconnected(sessionID, time.Now())
 	if sess == nil {
 		return
 	}
-	g.removePlayerFromStage(sess)
+	g.logger.Info(
+		"Player session disconnected",
+		logger.String("character_id", sess.player.ID.String()),
+	)
 }
 
 func (g *Game) removePlayerFromStage(sess *playerSession) {
-	if sess.state != sessionStateStageLoaded {
+	if sess == nil || sess.player == nil || sess.state != sessionStateStageLoaded {
 		return
 	}
+
 	s, ok := g.stages[sess.stageID]
 	if !ok {
+		sess.stageID = stage.StageID{}
 		return
 	}
 
-	entityID := sess.player.EntityID
-	s.RemovePlayer(sess.player.ID)
+	player, exists := s.Players[sess.player.ID]
+	if !exists {
+		sess.stageID = stage.StageID{}
+		return
+	}
 
-	if recipients := g.router.stageRecipients(s, sess.player.ID); len(recipients) > 0 {
+	entityID := player.EntityID
+	recipients := g.router.stageRecipients(s, sess.player.ID)
+
+	s.RemovePlayer(sess.player.ID)
+	sess.stageID = stage.StageID{}
+
+	if len(recipients) > 0 {
 		g.bus.Publish(gameevents.PlayerLeftStage{
 			Recipients:  recipients,
 			StageID:     uuid.UUID(s.ID),
@@ -816,7 +918,7 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 	}
 
 	g.logger.Info("Player removed from stage",
-		logger.String("player_id", sess.player.ID.String()),
+		logger.String("character_id", sess.player.ID.String()),
 		logger.String("stage", s.Name),
 		logger.Int("stage_players", s.PlayerCount()),
 	)
@@ -841,23 +943,131 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 	})
 }
 
-func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
-	sess, ok := g.sessions.getByPlayer(evt.CharacterID)
-	if sess.state == sessionStateStageLoading {
+func (g *Game) handlePlayerRespawn(evt stage.PlayerRespawnEvent) {
+	if evt.FromStage == nil {
 		return
 	}
+	currentStage, ok := g.stages[evt.FromStage.ID]
+	if !ok || currentStage != evt.FromStage {
+		clearRespawnRequested(evt.FromStage, evt.EntityID)
+		return
+	}
+
+	sess, ok := g.sessions.getByPlayer(evt.CharacterID)
+	if !ok || sess.player == nil || sess.state != sessionStateStageLoaded || sess.stageID != currentStage.ID || sess.player.EntityID != evt.EntityID {
+		clearRespawnRequested(currentStage, evt.EntityID)
+		return
+	}
+
+	destStage, ok := g.stages[evt.ToStageID]
+	if !ok {
+		g.logger.Error("Respawn destination stage not found",
+			logger.String("character_id", evt.CharacterID.String()),
+			logger.String("stage_id", evt.ToStageID.String()),
+		)
+		clearRespawnRequested(currentStage, evt.EntityID)
+		return
+	}
+
+	spawn := evt.ToSpawnPoint
+	if spawn == "" {
+		spawn = stage.DefaultSpawnPoint
+	}
+	if _, ok := destStage.SpawnPoints[spawn]; !ok {
+		g.logger.Error("Invalid respawn spawn point",
+			logger.String("character_id", evt.CharacterID.String()),
+			logger.String("stage", destStage.Name),
+			logger.String("spawn", string(spawn)),
+		)
+		clearRespawnRequested(currentStage, evt.EntityID)
+		return
+	}
+
+	if currentStage.ID == destStage.ID {
+		g.relocateInStage(currentStage, sess, spawn)
+		return
+	}
+
+	currentStage.Events.Emit(stage.StageTransitionEvent{
+		FromStage:     currentStage,
+		TargetID:      evt.EntityID,
+		CharacterID:   evt.CharacterID,
+		TargetStageID: destStage.ID,
+		TargetSpawn:   spawn,
+	})
+}
+
+func (g *Game) relocateInStage(s *stage.Stage, sess *playerSession, spawn stage.SpawnPointID) {
+	if s == nil || sess == nil || sess.player == nil {
+		return
+	}
+	entityID := sess.player.EntityID
+	if err := s.RespawnPlayer(sess.player, spawn); err != nil {
+		g.logger.Error("Failed to respawn player in same stage",
+			logger.String("character_id", sess.player.ID.String()),
+			logger.String("stage", s.Name),
+			logger.Err(err),
+		)
+		clearRespawnRequested(s, entityID)
+		return
+	}
+
+	tr, ok := stage.Get[stage.Transform](s.ECS, entityID)
 	if !ok {
 		return
 	}
-	if evt.FromStage == nil ||
-		sess.player.EntityID != evt.TargetID ||
-		sess.stageID != evt.FromStage.ID {
+	var healthView *gameevents.HealthView
+	if health, hasHealth := stage.Get[stage.HealthComponent](s.ECS, entityID); hasHealth {
+		healthView = &gameevents.HealthView{
+			Current: health.Current,
+			Maximum: health.Maximum,
+		}
+	}
+
+	if recipients := g.router.stageRecipients(s, character.CharacterID{}); len(recipients) > 0 {
+		g.bus.Publish(gameevents.PlayerRespawned{
+			Recipients:  recipients,
+			StageID:     uuid.UUID(s.ID),
+			CharacterID: uuid.UUID(sess.player.ID),
+			EntityID:    uuid.UUID(entityID),
+			Position: gameevents.Vec3{
+				X: tr.Position.X,
+				Y: tr.Position.Y,
+				Z: tr.Position.Z,
+			},
+			Rotation: gameevents.Quat{
+				X: tr.Rotation.X,
+				Y: tr.Rotation.Y,
+				Z: tr.Rotation.Z,
+				W: tr.Rotation.W,
+			},
+			Health: healthView,
+		})
+	}
+}
+
+func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
+	if evt.FromStage == nil {
+		return
+	}
+	sess, ok := g.sessions.getByPlayer(evt.CharacterID)
+	if !ok || sess.player == nil {
+		clearRespawnRequested(evt.FromStage, evt.TargetID)
+		return
+	}
+	if sess.state != sessionStateStageLoaded ||
+		sess.stageID != evt.FromStage.ID ||
+		sess.player.EntityID != evt.TargetID {
+		clearRespawnRequested(evt.FromStage, evt.TargetID)
 		return
 	}
 
 	destStage, ok := g.stages[evt.TargetStageID]
 	if !ok {
-		g.router.reject(sess.sessionID, "", gameevents.RejectionStageNotFound, "Destination stage does not exist.")
+		clearRespawnRequested(evt.FromStage, evt.TargetID)
+		if sess.disconnectedAt.IsZero() {
+			g.router.reject(sess.sessionID, "", gameevents.RejectionStageNotFound, "Destination stage does not exist.")
+		}
 		return
 	}
 
@@ -866,6 +1076,7 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 		spawn = stage.DefaultSpawnPoint
 	}
 	if _, ok := destStage.SpawnPoints[spawn]; !ok {
+		clearRespawnRequested(evt.FromStage, evt.TargetID)
 		g.logger.Error("Invalid transition spawn point",
 			logger.String("stage", destStage.Name),
 			logger.String("spawn", string(spawn)),
@@ -873,36 +1084,38 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 		return
 	}
 
+	if evt.FromStage.ID == destStage.ID {
+		g.relocateInStage(evt.FromStage, sess, spawn)
+		return
+	}
+
 	entityID := sess.player.EntityID
-	if evt.Reason == stage.StageTransitionNormal {
-		evt.FromStage.RemovePlayer(sess.player.ID)
-		if recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID); len(recipients) > 0 {
-			g.bus.Publish(gameevents.PlayerLeftStage{
-				Recipients:  recipients,
-				StageID:     uuid.UUID(evt.FromStage.ID),
-				CharacterID: uuid.UUID(sess.player.ID),
-				EntityID:    uuid.UUID(entityID),
-			})
-		}
+	recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID)
+	evt.FromStage.RemovePlayer(sess.player.ID)
+	if len(recipients) > 0 {
+		g.bus.Publish(gameevents.PlayerLeftStage{
+			Recipients:  recipients,
+			StageID:     uuid.UUID(evt.FromStage.ID),
+			CharacterID: uuid.UUID(sess.player.ID),
+			EntityID:    uuid.UUID(entityID),
+		})
 	}
 
 	sess.stageID = stage.StageID{}
 	sess.pendingStageID = destStage.ID
-	sess.pendingReason = evt.Reason
 	sess.pendingSpawn = spawn
 	sess.state = sessionStateStageLoading
-	if evt.Reason == stage.StageTransitionRespawn {
-		sess.pendingFromStageID = evt.FromStage.ID
+
+	if sess.disconnectedAt.IsZero() {
+		g.bus.Publish(gameevents.StageLoadAssigned{
+			SessionID: sess.sessionID,
+			StageID:   uuid.UUID(destStage.ID),
+			StageName: destStage.Name,
+		})
 	}
 
-	g.bus.Publish(gameevents.StageLoadAssigned{
-		SessionID: sess.sessionID,
-		StageID:   uuid.UUID(destStage.ID),
-		StageName: destStage.Name,
-	})
-
 	g.logger.Info("Player transitioning stage",
-		logger.String("player_id", sess.player.ID.String()),
+		logger.String("character_id", sess.player.ID.String()),
 		logger.String("from_stage", evt.FromStage.Name),
 		logger.String("to_stage", destStage.Name),
 	)

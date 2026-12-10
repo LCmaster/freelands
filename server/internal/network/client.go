@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	defaultWriteTimeout   = 5 * time.Second
 	defaultSendBufferSize = 64
+	defaultWriteTimeout   = 5 * time.Second
+	defaultPingInterval   = 15 * time.Second
+	defaultPongTimeout    = 5 * time.Second
 )
 
 type client struct {
@@ -79,6 +81,7 @@ func (c *client) run(parentCtx context.Context, onMessage func(ctx context.Conte
 
 	defer c.conn.CloseNow()
 
+	keepAliveDone := make(chan struct{})
 	writeDone := make(chan struct{})
 	go func() {
 		defer close(writeDone)
@@ -86,16 +89,46 @@ func (c *client) run(parentCtx context.Context, onMessage func(ctx context.Conte
 		c.writePump(ctx)
 	}()
 
+	go func() {
+		defer close(keepAliveDone)
+		c.keepAlive(ctx, cancel)
+	}()
+
 	c.readPump(ctx, onMessage)
 
 	cancel()
 	<-writeDone
+	<-keepAliveDone
 
 	if code, reason, closed := c.closeStatus(); closed {
 		_ = c.conn.Close(code, reason)
 		return
 	}
 	_ = c.conn.Close(ws.StatusNormalClosure, "")
+}
+
+func (c *client) keepAlive(ctx context.Context, cancel context.CancelFunc) {
+	ticker := time.NewTicker(defaultPingInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pingCtx, pingCancel := context.WithTimeout(ctx, defaultPongTimeout)
+			err := c.conn.Ping(pingCtx)
+			pingCancel()
+
+			if err != nil {
+				if ctx.Err() == nil {
+					c.logger.Warn("WebSocket heartbeat failed", logger.Err(err))
+					cancel()
+				}
+				return
+			}
+		}
+	}
 }
 
 // close requests connection shutdown without performing blocking network I/O.

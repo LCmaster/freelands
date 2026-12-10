@@ -1,6 +1,8 @@
 package game
 
 import (
+	"time"
+
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
@@ -14,14 +16,13 @@ const (
 )
 
 type playerSession struct {
-	sessionID          netevents.SessionID
-	player             *stage.Player
-	stageID            stage.StageID
-	pendingStageID     stage.StageID
-	pendingSpawn       stage.SpawnPointID
-	pendingReason      stage.StageTransitionReason
-	pendingFromStageID stage.StageID
-	state              sessionState
+	sessionID      netevents.SessionID
+	player         *stage.Player
+	stageID        stage.StageID
+	pendingStageID stage.StageID
+	pendingSpawn   stage.SpawnPointID
+	state          sessionState
+	disconnectedAt time.Time
 }
 
 type sessionRegistry struct {
@@ -46,6 +47,20 @@ func (r *sessionRegistry) add(sess *playerSession) (evicted *playerSession) {
 	return evicted
 }
 
+func (r *sessionRegistry) markDisconnected(id netevents.SessionID, at time.Time) *playerSession {
+	sess, ok := r.getBySession(id)
+	if !ok {
+		return nil
+	}
+
+	if !sess.disconnectedAt.IsZero() {
+		return sess
+	}
+
+	sess.disconnectedAt = at
+	return sess
+}
+
 // removeBySession only deletes byPlayer if it still points to the removed session
 // so a late SessionDisconnected for a kicked client cannot evict its replacement.
 func (r *sessionRegistry) removeBySession(id netevents.SessionID) *playerSession {
@@ -68,4 +83,20 @@ func (r *sessionRegistry) getBySession(id netevents.SessionID) (*playerSession, 
 func (r *sessionRegistry) getByPlayer(id character.CharacterID) (*playerSession, bool) {
 	sess, ok := r.byPlayer[id]
 	return sess, ok
+}
+
+func (r *sessionRegistry) expired(now time.Time, gracePeriod time.Duration) []*playerSession {
+	var expired []*playerSession
+
+	for _, sess := range r.bySession {
+		if sess.disconnectedAt.IsZero() {
+			continue
+		}
+
+		if now.After(sess.disconnectedAt.Add(gracePeriod)) {
+			expired = append(expired, sess)
+		}
+	}
+
+	return expired
 }

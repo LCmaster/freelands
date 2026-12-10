@@ -59,7 +59,6 @@ func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, 
 				TargetID:      actorID,
 				TargetStageID: portal.TargetStageID,
 				TargetSpawn:   portal.TargetSpawn,
-				Reason:        stage.StageTransitionNormal,
 			})
 		}
 		return nil

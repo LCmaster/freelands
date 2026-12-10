@@ -53,6 +53,17 @@ func (id *StageID) UnmarshalText(text []byte) error {
 	return nil
 }
 
+func MaxHealthForCharacter(c character.Character) uint8 {
+	raw := 100 + 5*(int(c.Attributes.Vigor)-10)
+	if raw < 1 {
+		return 1
+	}
+	if raw > math.MaxUint8 {
+		return math.MaxUint8
+	}
+	return uint8(raw)
+}
+
 // Player is the runtime glue binding persistent character.Character data to
 // its ephemeral in-world ECS entity representation (EntityID) inside a Stage.
 type Player struct {
@@ -68,9 +79,10 @@ func NewNPCID() NPCID {
 }
 
 type NPC struct {
-	ID       NPCID
-	EntityID EntityID
-	Name     string
+	ID          NPCID
+	EntityID    EntityID
+	ArchetypeID string
+	Name        string
 }
 
 type Stage struct {
@@ -238,7 +250,7 @@ func (s *Stage) AddNPC(npc *NPC, transform Transform) EntityID {
 		entityID = uuid.New()
 	}
 
-	entityID = s.SpawnEntity(entityID, EntityNPC, "", transform)
+	entityID = s.SpawnEntity(entityID, EntityNPC, npc.ArchetypeID, transform)
 
 	npc.EntityID = entityID
 	s.NPCs[npc.ID] = npc
@@ -271,9 +283,14 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 		entityID = uuid.New()
 	}
 
-	if p.Health == (HealthComponent{}) {
-		max := uint8(100 + 5*(int(p.Attributes.Vigor)-10))
-		p.Health = HealthComponent{Current: max, Maximum: max}
+	maxHP := MaxHealthForCharacter(p.Character)
+	if p.Health.Maximum == 0 || p.Health.IsDead() {
+		p.Health = HealthComponent{Current: maxHP, Maximum: maxHP}
+	} else {
+		p.Health.Maximum = maxHP
+		if p.Health.Current > maxHP {
+			p.Health.Current = maxHP
+		}
 	}
 
 	entityID = s.SpawnEntity(entityID, EntityPlayer, "", spawn)
@@ -293,6 +310,53 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	return entityID
 }
 
+func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {
+	if player == nil {
+		return fmt.Errorf("stage: cannot respawn nil player")
+	}
+
+	existing, ok := s.Players[player.ID]
+	if !ok || existing != player {
+		return fmt.Errorf("stage: player %s is not in stage %s", player.ID, s.Slug)
+	}
+
+	entityID := player.EntityID
+	if entityID == uuid.Nil || !s.ECS.HasEntity(entityID) {
+		return fmt.Errorf("stage: player entity not found")
+	}
+	if _, hasTr := Get[Transform](s.ECS, entityID); !hasTr {
+		return fmt.Errorf("stage: player entity transform not found")
+	}
+
+	if spawnID == "" {
+		spawnID = DefaultSpawnPoint
+	}
+	spawn, ok := s.SpawnPoints[spawnID]
+	if !ok {
+		return fmt.Errorf("stage: unknown spawn point %q", spawnID)
+	}
+	spawn.Position = s.ClampPosition(spawn.Position)
+
+	Set(s.ECS, entityID, spawn)
+
+	if _, isDead := Get[DeathComponent](s.ECS, entityID); isDead {
+		speed := 5.0
+		if mc, ok := Get[MovementComponent](s.ECS, entityID); ok && mc.Speed > 0 {
+			speed = mc.Speed
+		}
+		Set(s.ECS, entityID, MovementComponent{Speed: speed})
+
+		maxHP := MaxHealthForCharacter(player.Character)
+		restored := HealthComponent{Current: maxHP, Maximum: maxHP}
+		player.Health = restored
+		Set(s.ECS, entityID, restored)
+
+		Remove[DeathComponent](s.ECS, entityID)
+	}
+
+	return nil
+}
+
 func (s *Stage) RemovePlayer(id character.CharacterID) {
 	p, ok := s.Players[id]
 	if !ok {
@@ -310,6 +374,9 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 }
 
 func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction string) error {
+	if Has[DeathComponent](s.ECS, actorID) {
+		return fmt.Errorf("%w: dead actor cannot interact", ErrNotInteractable)
+	}
 	ic, ok := Get[InteractableComponent](s.ECS, targetID)
 	if !ok {
 		return fmt.Errorf("%w: target is not interactable", ErrNotInteractable)

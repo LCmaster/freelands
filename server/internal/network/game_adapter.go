@@ -168,6 +168,38 @@ func (a *gameAdapter) subscribe() []func() {
 				a.hub.Send(sid, msg)
 			}
 		}),
+		events.On(a.bus, func(evt gameevents.PlayerRespawned) {
+			payload := protocol.PlayerRespawnedPayload{
+				StageID:     evt.StageID.String(),
+				CharacterID: evt.CharacterID.String(),
+				EntityID:    evt.EntityID.String(),
+				Position: protocol.Vec3Payload{
+					X: evt.Position.X,
+					Y: evt.Position.Y,
+					Z: evt.Position.Z,
+				},
+				Rotation: protocol.QuatPayload{
+					X: evt.Rotation.X,
+					Y: evt.Rotation.Y,
+					Z: evt.Rotation.Z,
+					W: evt.Rotation.W,
+				},
+			}
+			if evt.Health != nil {
+				payload.Health = &protocol.HealthSnapshot{
+					Current: evt.Health.Current,
+					Maximum: evt.Health.Maximum,
+				}
+			}
+			msg, err := protocol.NewEvent(protocol.ActionPlayerRespawned, payload)
+			if err != nil {
+				a.logger.Error("Failed to encode player.respawned event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				a.hub.Send(sid, msg)
+			}
+		}),
 	}
 }
 

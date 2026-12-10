@@ -1,6 +1,8 @@
 package events
 
-import "github.com/google/uuid"
+import (
+	"github.com/google/uuid"
+)
 
 type Vec3 struct {
 	X float64
@@ -185,4 +187,13 @@ type EntityDied struct {
 	StageID    uuid.UUID
 	EntityID   uuid.UUID
 	KillerID   uuid.UUID
+}
+type PlayerRespawned struct {
+	Recipients  []uuid.UUID
+	StageID     uuid.UUID
+	CharacterID uuid.UUID
+	EntityID    uuid.UUID
+	Position    Vec3
+	Rotation    Quat
+	Health      *HealthView
 }

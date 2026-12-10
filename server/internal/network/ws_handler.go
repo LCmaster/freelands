@@ -266,7 +266,10 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c.send(resp)
+	if !c.send(resp) {
+		h.hub.Remove(c.id)
+		return
+	}
 
 	h.bus.Publish(netevents.SessionConnected{
 		SessionID: c.id,

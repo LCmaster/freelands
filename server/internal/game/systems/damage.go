@@ -67,6 +67,9 @@ func (r *Damage) Tick(s *stage.Stage, dt float64) {
 }
 
 func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
+	if s == nil || s.ECS == nil {
+		return
+	}
 	if evt.RawAmount <= 0 ||
 		math.IsNaN(evt.RawAmount) ||
 		math.IsInf(evt.RawAmount, 0) {
@@ -87,20 +90,38 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	health.Current -= uint8(damage)
 
 	stage.Set(s.ECS, evt.Target, *health)
+	for _, p := range s.Players {
+		if p != nil && p.EntityID == evt.Target {
+			p.Health = *health
+			break
+		}
+	}
 
 	if health.IsDead() {
-		death := stage.DeathComponent{}
-		death.RespawnAt = time.Now().Add(5 * time.Second)
-		death.KilledBy = evt.Source
-		death.SpawnPoint = stage.DefaultSpawnPoint
-		death.RespawnStage = d.RespawnStageID
+		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, evt.Target); ok {
+			mc.Path = nil
+			mc.NextWaypoint = 0
+		}
 
+		respawnStage := d.RespawnStageID
+		if respawnStage.IsNil() {
+			respawnStage = s.ID
+		}
+
+		death := stage.DeathComponent{
+			RespawnAt:    time.Now().Add(5 * time.Second),
+			KilledBy:     evt.Source,
+			SpawnPoint:   stage.DefaultSpawnPoint,
+			RespawnStage: respawnStage,
+		}
 		stage.Set(s.ECS, evt.Target, death)
 
-		s.Events.Emit(stage.EntityDiedEvent{
-			StageID:        s.ID,
-			EntityID:       evt.Target,
-			KillerEntityID: evt.Source,
-		})
+		if s.Events != nil {
+			s.Events.Emit(stage.EntityDiedEvent{
+				StageID:        s.ID,
+				EntityID:       evt.Target,
+				KillerEntityID: evt.Source,
+			})
+		}
 	}
 }

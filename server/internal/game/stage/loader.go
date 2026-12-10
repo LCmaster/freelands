@@ -300,9 +300,10 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 
 		if kind == "npc" {
 			npc := &NPC{
-				ID:       NewNPCID(),
-				EntityID: eid,
-				Name:     ent.Name,
+				ID:          NewNPCID(),
+				EntityID:    eid,
+				ArchetypeID: ent.ArchetypeID,
+				Name:        ent.Name,
 			}
 			stage.AddNPC(npc, ent.Transform.toTransform())
 		} else {

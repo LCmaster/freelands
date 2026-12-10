@@ -9,6 +9,8 @@ import (
 var movingQuery = stage.NewQuery(
 	stage.Comp[stage.MovementComponent](),
 	stage.Comp[stage.Transform](),
+).Without(
+	stage.Comp[stage.DeathComponent](),
 )
 
 type Movement struct{}
@@ -23,6 +25,9 @@ func (m *Movement) Name() string {
 
 func (m *Movement) Move(s *stage.Stage, entityID stage.EntityID, x, z float64) error {
 	if s == nil || math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(z) || math.IsInf(z, 0) {
+		return stage.ErrCannotMove
+	}
+	if stage.Has[stage.DeathComponent](s.ECS, entityID) {
 		return stage.ErrCannotMove
 	}
 

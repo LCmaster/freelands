@@ -1,12 +1,7 @@
 package stage
 
-import "github.com/LCmaster/freelands/server/internal/character"
-
-type StageTransitionReason uint8
-
-const (
-	StageTransitionNormal StageTransitionReason = iota
-	StageTransitionRespawn
+import (
+	"github.com/LCmaster/freelands/server/internal/character"
 )
 
 type MovementStartedEvent struct {
@@ -61,6 +56,12 @@ type StageTransitionEvent struct {
 	TargetID      EntityID
 	TargetStageID StageID
 	TargetSpawn   SpawnPointID
+}
 
-	Reason StageTransitionReason
+type PlayerRespawnEvent struct {
+	CharacterID  character.CharacterID
+	EntityID     EntityID
+	FromStage    *Stage
+	ToStageID    StageID
+	ToSpawnPoint SpawnPointID
 }
