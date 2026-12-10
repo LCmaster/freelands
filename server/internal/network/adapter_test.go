@@ -193,6 +193,34 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 	if noHealthSnap.Health != nil || noHealthSnap.Name != "" {
 		t.Fatalf("expected nil Health and empty Name when unset, got %+v", noHealthSnap)
 	}
+
+	// EntityDied broadcasts reliably with optional KillerID.
+	killerID := uuid.New()
+	bus.Publish(gameevents.EntityDied{
+		Recipients: []uuid.UUID{sid},
+		StageID:    stageID,
+		EntityID:   target,
+		KillerID:   killerID,
+	})
+	diedMsg := <-c.reliable
+	if diedMsg.Action != protocol.ActionEntityDied || diedMsg.Type != protocol.MsgEvent {
+		t.Fatalf("expected reliable entity.died event, got %+v", diedMsg)
+	}
+	diedPayload, err := protocol.DecodePayload[protocol.EntityDiedPayload](diedMsg)
+	if err != nil || diedPayload.StageID != stageID.String() || diedPayload.EntityID != target.String() || diedPayload.KillerID != killerID.String() {
+		t.Fatalf("unexpected entity.died payload: %+v err=%v", diedPayload, err)
+	}
+
+	bus.Publish(gameevents.EntityDied{
+		Recipients: []uuid.UUID{sid},
+		StageID:    stageID,
+		EntityID:   target,
+	})
+	envDiedMsg := <-c.reliable
+	envDiedPayload, err := protocol.DecodePayload[protocol.EntityDiedPayload](envDiedMsg)
+	if err != nil || envDiedPayload.StageID != stageID.String() || envDiedPayload.EntityID != target.String() || envDiedPayload.KillerID != "" {
+		t.Fatalf("expected environmental entity.died with empty KillerID, got %+v err=%v", envDiedPayload, err)
+	}
 }
 
 func TestWSHandlerRejectsAdmissionAfterBeginShutdown(t *testing.T) {

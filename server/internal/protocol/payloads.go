@@ -185,6 +185,12 @@ type PlayerLeftPayload struct {
 	EntityID    string `json:"entity_id"`
 }
 
+type EntityDiedPayload struct {
+	StageID  string `json:"stage_id"`
+	EntityID string `json:"entity_id"`
+	KillerID string `json:"killer_id,omitempty"`
+}
+
 type ChatEventPayload struct {
 	StageID     string `json:"stage_id"`
 	CharacterID string `json:"character_id"`

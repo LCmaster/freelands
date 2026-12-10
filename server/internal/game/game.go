@@ -823,7 +823,22 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 }
 
 func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
-	//TODO: implement this function
+	stg, ok := g.stages[evt.StageID]
+	if !ok {
+		return
+	}
+
+	recipients := g.router.stageRecipients(stg, character.CharacterID{})
+	if len(recipients) == 0 {
+		return
+	}
+
+	g.bus.Publish(gameevents.EntityDied{
+		Recipients: recipients,
+		StageID:    uuid.UUID(evt.StageID),
+		EntityID:   uuid.UUID(evt.EntityID),
+		KillerID:   uuid.UUID(evt.KillerEntityID),
+	})
 }
 
 func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {

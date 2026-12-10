@@ -151,6 +151,23 @@ func (a *gameAdapter) subscribe() []func() {
 		events.On(a.bus, func(evt gameevents.ActionRejected) {
 			a.hub.Send(evt.SessionID, protocol.NewError(evt.CorrelationID, mapRejectionCode(evt.Code), evt.Message))
 		}),
+		events.On(a.bus, func(evt gameevents.EntityDied) {
+			payload := protocol.EntityDiedPayload{
+				StageID:  evt.StageID.String(),
+				EntityID: evt.EntityID.String(),
+			}
+			if evt.KillerID != uuid.Nil {
+				payload.KillerID = evt.KillerID.String()
+			}
+			msg, err := protocol.NewEvent(protocol.ActionEntityDied, payload)
+			if err != nil {
+				a.logger.Error("Failed to encode entity.died event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				a.hub.Send(sid, msg)
+			}
+		}),
 	}
 }
 

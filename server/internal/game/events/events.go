@@ -179,3 +179,10 @@ type ActionRejected struct {
 	Code          RejectionCode
 	Message       string
 }
+
+type EntityDied struct {
+	Recipients []uuid.UUID
+	StageID    uuid.UUID
+	EntityID   uuid.UUID
+	KillerID   uuid.UUID
+}
