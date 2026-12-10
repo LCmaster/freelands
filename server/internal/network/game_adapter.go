@@ -185,12 +185,6 @@ func (a *gameAdapter) subscribe() []func() {
 					W: evt.Rotation.W,
 				},
 			}
-			if evt.Health != nil {
-				payload.Health = &protocol.HealthSnapshot{
-					Current: evt.Health.Current,
-					Maximum: evt.Health.Maximum,
-				}
-			}
 			msg, err := protocol.NewEvent(protocol.ActionPlayerRespawned, payload)
 			if err != nil {
 				a.logger.Error("Failed to encode player.respawned event", logger.Err(err))

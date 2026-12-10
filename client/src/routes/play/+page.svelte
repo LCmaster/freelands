@@ -136,8 +136,7 @@
 							? {
 									...e,
 									position: msg.payload.position,
-									rotation: msg.payload.rotation,
-									...(msg.payload.health !== undefined ? { health: msg.payload.health } : {})
+									rotation: msg.payload.rotation
 								}
 							: e
 					);

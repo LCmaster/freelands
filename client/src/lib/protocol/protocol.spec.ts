@@ -292,7 +292,6 @@ describe('shared protocol fixtures', () => {
 			expect(parsed.payload.entity_id).toBe('a1111111-1111-4111-8111-111111111111');
 			expect(parsed.payload.position).toEqual({ x: 20, y: 0, z: 20 });
 			expect(parsed.payload.rotation).toEqual({ x: 0, y: 0, z: 0, w: 1 });
-			expect(parsed.payload.health).toEqual({ current: 125, maximum: 125 });
 		}
 
 		for (const bad of [
@@ -314,7 +313,7 @@ describe('shared protocol fixtures', () => {
 				action: 'player.respawned',
 				payload: {
 					...(respawnFixture!.message.payload as Record<string, unknown>),
-					health: { current: -1, maximum: 125 }
+					position: { x: 'bad', y: 0, z: 0 }
 				}
 			}
 		]) {

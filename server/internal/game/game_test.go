@@ -331,8 +331,8 @@ func TestGameSameStageRespawnAndHealthResetRegression(t *testing.T) {
 	if tr.Position != defSpawn.Position {
 		t.Fatalf("expected relocation to %+v, got %+v", defSpawn.Position, tr.Position)
 	}
-	if len(rec.respawned) != 1 || rec.respawned[0].EntityID != uuid.UUID(origEntityID) || rec.respawned[0].Health == nil || rec.respawned[0].Health.Current != 125 {
-		t.Fatalf("expected PlayerRespawned with restored health, got %+v", rec.respawned)
+	if len(rec.respawned) != 1 || rec.respawned[0].EntityID != uuid.UUID(origEntityID) {
+		t.Fatalf("expected PlayerRespawned for entity %s, got %+v", origEntityID, rec.respawned)
 	}
 
 	// Next periodic snapshot exposes restored health.
@@ -442,8 +442,8 @@ func TestGameLivingRelocationPreservesHealthAndComponents(t *testing.T) {
 	if hc.Current != 75 || hc.Maximum != 125 || sess.player.Health.Current != 75 {
 		t.Fatalf("expected living relocation to keep 75/125 health, got ecs=%+v player=%+v", hc, sess.player.Health)
 	}
-	if len(rec.respawned) != 1 || rec.respawned[0].Health == nil || rec.respawned[0].Health.Current != 75 {
-		t.Fatalf("expected PlayerRespawned with current living health 75, got %+v", rec.respawned)
+	if len(rec.respawned) != 1 || rec.respawned[0].EntityID != uuid.UUID(sess.player.EntityID) {
+		t.Fatalf("expected PlayerRespawned for living relocation, got %+v", rec.respawned)
 	}
 	lastSnap := rec.snapshots[len(rec.snapshots)-1]
 	ent, _ := findSnapshotEntity(lastSnap, uuid.UUID(sess.player.EntityID))

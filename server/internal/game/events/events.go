@@ -195,5 +195,4 @@ type PlayerRespawned struct {
 	EntityID    uuid.UUID
 	Position    Vec3
 	Rotation    Quat
-	Health      *HealthView
 }

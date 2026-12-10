@@ -120,7 +120,7 @@ Client                             Server
 | `event` | `snapshot` | Reliable (initial) / Latest-wins (tick) | `{ stage_id, tick, entities[], local_entity_id? }` |
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
-| `event` | `player.respawned` | Reliable | `{ stage_id, character_id, entity_id, position, rotation, health? }` |
+| `event` | `player.respawned` | Reliable | `{ stage_id, character_id, entity_id, position, rotation }` |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
 | `event` | `chat.message` | Reliable | `{ stage_id, character_id, player_name, text }` |
 | `event` | `server.broadcast` | Reliable | Server-wide announcement |

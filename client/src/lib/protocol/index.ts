@@ -203,7 +203,6 @@ export interface PlayerRespawnedPayload {
 	entity_id: string;
 	position: Vec3Payload;
 	rotation: QuatPayload;
-	health?: HealthSnapshot;
 }
 
 export interface ChatEventPayload {
@@ -547,8 +546,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				!isNonEmptyString(p.character_id) ||
 				!isNonEmptyString(p.entity_id) ||
 				!isVec3(p.position) ||
-				!isQuat(p.rotation) ||
-				(p.health !== undefined && !isHealthSnapshot(p.health))
+				!isQuat(p.rotation)
 			) {
 				return null;
 			}
@@ -561,8 +559,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 					character_id: p.character_id,
 					entity_id: p.entity_id,
 					position: p.position,
-					rotation: p.rotation,
-					...(p.health !== undefined ? { health: p.health } : {})
+					rotation: p.rotation
 				}
 			};
 

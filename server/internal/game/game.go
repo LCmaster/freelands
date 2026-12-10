@@ -1016,13 +1016,6 @@ func (g *Game) relocateInStage(s *stage.Stage, sess *playerSession, spawn stage.
 	if !ok {
 		return
 	}
-	var healthView *gameevents.HealthView
-	if health, hasHealth := stage.Get[stage.HealthComponent](s.ECS, entityID); hasHealth {
-		healthView = &gameevents.HealthView{
-			Current: health.Current,
-			Maximum: health.Maximum,
-		}
-	}
 
 	if recipients := g.router.stageRecipients(s, character.CharacterID{}); len(recipients) > 0 {
 		g.bus.Publish(gameevents.PlayerRespawned{
@@ -1041,7 +1034,6 @@ func (g *Game) relocateInStage(s *stage.Stage, sess *playerSession, spawn stage.
 				Z: tr.Rotation.Z,
 				W: tr.Rotation.W,
 			},
-			Health: healthView,
 		})
 	}
 }

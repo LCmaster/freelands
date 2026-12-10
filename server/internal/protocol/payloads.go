@@ -192,12 +192,11 @@ type EntityDiedPayload struct {
 }
 
 type PlayerRespawnedPayload struct {
-	StageID     string          `json:"stage_id"`
-	CharacterID string          `json:"character_id"`
-	EntityID    string          `json:"entity_id"`
-	Position    Vec3Payload     `json:"position"`
-	Rotation    QuatPayload     `json:"rotation"`
-	Health      *HealthSnapshot `json:"health,omitempty"`
+	StageID     string      `json:"stage_id"`
+	CharacterID string      `json:"character_id"`
+	EntityID    string      `json:"entity_id"`
+	Position    Vec3Payload `json:"position"`
+	Rotation    QuatPayload `json:"rotation"`
 }
 
 type ChatEventPayload struct {

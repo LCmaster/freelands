@@ -222,7 +222,7 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		t.Fatalf("expected environmental entity.died with empty KillerID, got %+v err=%v", envDiedPayload, err)
 	}
 
-	// PlayerRespawned broadcasts reliably with transform and health.
+	// PlayerRespawned broadcasts reliably with transform.
 	charID := uuid.New()
 	bus.Publish(gameevents.PlayerRespawned{
 		Recipients:  []uuid.UUID{sid},
@@ -231,7 +231,6 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		EntityID:    target,
 		Position:    gameevents.Vec3{X: 20, Y: 0, Z: 20},
 		Rotation:    gameevents.Quat{X: 0, Y: 0, Z: 0, W: 1},
-		Health:      &gameevents.HealthView{Current: 125, Maximum: 125},
 	})
 	respawnMsg := <-c.reliable
 	if respawnMsg.Action != protocol.ActionPlayerRespawned || respawnMsg.Type != protocol.MsgEvent {
@@ -242,10 +241,7 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		respawnPayload.StageID != stageID.String() ||
 		respawnPayload.CharacterID != charID.String() ||
 		respawnPayload.EntityID != target.String() ||
-		respawnPayload.Position.X != 20 ||
-		respawnPayload.Health == nil ||
-		respawnPayload.Health.Current != 125 ||
-		respawnPayload.Health.Maximum != 125 {
+		respawnPayload.Position.X != 20 {
 		t.Fatalf("unexpected player.respawned payload: %+v err=%v", respawnPayload, err)
 	}
 }
