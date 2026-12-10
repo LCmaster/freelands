@@ -14,7 +14,7 @@ Client and server communicate over HTTP REST for account authentication/discover
 * **`request` (Client → Server):** Carries a namespaced `action`, optional `request_id`, and `payload`. The server validates the request and replies using a `response` with the same `request_id` (or processes the action and emits stage events).
 * **`response` (Server → Client only):** Direct reply to a client `request`, echoing `request_id`. Delivered on the connection's **reliable** channel.
 * **`event` (Server → Client):** Server-pushed notifications and state updates, split into two delivery classes:
-  * **Reliable events** (`stage.load`, `player.joined`, `player.left`, `entity.died`, `chat.message`, `server.broadcast`) — queued on the `Reliable` channel and prioritized over snapshots.
+  * **Reliable events** (`stage.load`, `player.joined`, `player.left`, `player.respawned`, `entity.died`, `chat.message`, `server.broadcast`) — queued on the `Reliable` channel and prioritized over snapshots.
   * **Droppable / latest-wins events** (`snapshot`) — queued on a 1-slot `Snapshots` channel where newer snapshots evict unread stale ones.
 
 Both the Go server ([server/internal/protocol](../server/internal/protocol/protocol.go)) and TypeScript client ([client/src/lib/protocol](../client/src/lib/protocol/index.ts)) implement this specification and are verified against shared golden fixtures in [docs/protocol-fixtures/](protocol-fixtures/valid.json).
@@ -120,6 +120,7 @@ Client                             Server
 | `event` | `snapshot` | Reliable (initial) / Latest-wins (tick) | `{ stage_id, tick, entities[], local_entity_id? }` |
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
+| `event` | `player.respawned` | Reliable | `{ stage_id, character_id, entity_id, position, rotation, health? }` |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
 | `event` | `chat.message` | Reliable | `{ stage_id, character_id, player_name, text }` |
 | `event` | `server.broadcast` | Reliable | Server-wide announcement |
@@ -129,6 +130,8 @@ Client                             Server
   * `local_entity_id` is included **only** on the reliable initial `snapshot` sent after `stage.loaded` and is omitted on shared periodic tick snapshots.
   * Clients must match their avatar in `entities[]` using `local_entity_id` (not `character_id`), while using `character_id` for persistent identity (`chat.message`, `player.joined`, `player.left`).
   * On stage transitions (`stage.load` → `stage.loaded`), the old stage's ECS entity is destroyed and the destination stage's initial `snapshot` delivers a new `local_entity_id`.
+* **`player.respawned`:**
+  * Emitted on same-stage respawn or relocation (`stage.load` is not used when the destination stage matches the current stage, preserving the entity ID). Cross-stage respawns use `stage.load` → `stage.loaded` → initial `snapshot`.
 
 ---
 
