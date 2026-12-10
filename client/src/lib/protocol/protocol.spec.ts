@@ -219,4 +219,64 @@ describe('shared protocol fixtures', () => {
 			expect(parseServerMessage(malformed)).toBeNull();
 		}
 	});
+
+	it('parses entity.died events and rejects malformed payloads', () => {
+		const killedFixture = validFixtures.find((f) => f.name === 'entity_died');
+		const envFixture = validFixtures.find((f) => f.name === 'entity_died_environmental');
+		expect(killedFixture).toBeDefined();
+		expect(envFixture).toBeDefined();
+
+		const parsedKilled = parseServerMessage(JSON.stringify(killedFixture!.message));
+		expect(parsedKilled?.action).toBe('entity.died');
+		if (parsedKilled?.action === 'entity.died') {
+			expect(parsedKilled.payload.stage_id).toBe('11111111-1111-4111-8111-111111111111');
+			expect(parsedKilled.payload.entity_id).toBe('a1111111-1111-4111-8111-111111111111');
+			expect(parsedKilled.payload.killer_id).toBe('b2222222-2222-4222-8222-222222222222');
+		}
+
+		const parsedEnv = parseServerMessage(JSON.stringify(envFixture!.message));
+		expect(parsedEnv?.action).toBe('entity.died');
+		if (parsedEnv?.action === 'entity.died') {
+			expect(parsedEnv.payload.killer_id).toBeUndefined();
+		}
+
+		for (const bad of [
+			{
+				type: 'response',
+				action: 'entity.died',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111'
+				}
+			},
+			{
+				type: 'event',
+				action: 'entity.died',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: ''
+				}
+			},
+			{
+				type: 'event',
+				action: 'entity.died',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111',
+					killer_id: ''
+				}
+			},
+			{
+				type: 'event',
+				action: 'entity.died',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111',
+					killer_id: 123
+				}
+			}
+		]) {
+			expect(parseServerMessage(JSON.stringify(bad))).toBeNull();
+		}
+	});
 });

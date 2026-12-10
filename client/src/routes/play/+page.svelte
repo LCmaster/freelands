@@ -33,6 +33,8 @@
 	let disconnectReason = $state('');
 	let loggingOut = $state(false);
 	let isDead = $state(false);
+	let deathMessage = $state('You died');
+	let deathSubtitle = $state('');
 
 	let nextMsgId = 1;
 	let intentionalExit = false;
@@ -94,23 +96,29 @@
 					}
 					if (msg.payload.local_entity_id) {
 						localEntityId = msg.payload.local_entity_id;
+						isDead = false;
 					}
 					tick = msg.payload.tick;
 					entities = msg.payload.entities;
-					{
-						const localEntity = localEntityId
-							? entities.find((e) => e.id === localEntityId)
-							: undefined;
-						if (localEntity?.health) {
-							if (localEntity.health.current === 0) {
-								if (!isDead) {
-									isDead = true;
-									addLog('system', 'System', 'You died.');
-								}
-							} else if (isDead) {
-								isDead = false;
-							}
+					break;
+
+				case Action.EntityDied:
+					if (localEntityId && msg.payload.entity_id === localEntityId && !isDead) {
+						if (msg.payload.killer_id) {
+							const killer = entities.find((e) => e.id === msg.payload.killer_id);
+							deathMessage = 'You were killed';
+							deathSubtitle = killer?.name ? `by ${killer.name}` : '';
+							addLog(
+								'system',
+								'System',
+								killer?.name ? `You were killed by ${killer.name}.` : 'You were killed.'
+							);
+						} else {
+							deathMessage = 'You died';
+							deathSubtitle = '';
+							addLog('system', 'System', 'You died.');
 						}
+						isDead = true;
 					}
 					break;
 
@@ -195,6 +203,8 @@
 		localEntityId = '';
 		tick = 0;
 		isDead = false;
+		deathMessage = 'You died';
+		deathSubtitle = '';
 		connection.connect(PUBLIC_WS_URL);
 	}
 
@@ -279,7 +289,7 @@
 				/>
 			{/if}
 
-			<DeathOverlay visible={isDead} />
+			<DeathOverlay visible={isDead} message={deathMessage} subtitle={deathSubtitle} />
 		</div>
 	{/if}
 </ProtectedRouteGuard>

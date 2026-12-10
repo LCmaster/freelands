@@ -13,6 +13,7 @@ export const Action = {
 	PlayerMove: 'player.move',
 	PlayerJoined: 'player.joined',
 	PlayerLeft: 'player.left',
+	EntityDied: 'entity.died',
 	ChatMessage: 'chat.message',
 	DoorOpen: 'door.open',
 	DoorClose: 'door.close',
@@ -189,6 +190,12 @@ export interface PlayerLeftPayload {
 	entity_id: string;
 }
 
+export interface EntityDiedPayload {
+	stage_id: string;
+	entity_id: string;
+	killer_id?: string;
+}
+
 export interface ChatEventPayload {
 	stage_id: string;
 	character_id: string;
@@ -271,6 +278,12 @@ export type ServerMessage =
 			action: typeof Action.PlayerLeft;
 			request_id?: string;
 			payload: PlayerLeftPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.EntityDied;
+			request_id?: string;
+			payload: EntityDiedPayload;
 	  }
 	| {
 			type: 'event';
@@ -488,6 +501,26 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 					stage_id: p.stage_id,
 					character_id: p.character_id,
 					entity_id: p.entity_id
+				}
+			};
+
+		case Action.EntityDied:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.entity_id) ||
+				(p.killer_id !== undefined && !isNonEmptyString(p.killer_id))
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.EntityDied,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					stage_id: p.stage_id,
+					entity_id: p.entity_id,
+					...(p.killer_id !== undefined ? { killer_id: p.killer_id } : {})
 				}
 			};
 
