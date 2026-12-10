@@ -52,14 +52,6 @@ type DeathComponent struct {
 
 func (DeathComponent) ComponentName() string { return "death" }
 
-type TimedDamageComponent struct {
-	Damage     float64
-	Interval   time.Duration
-	NextDamage time.Time
-}
-
-func (TimedDamageComponent) ComponentName() string { return "timed_damage" }
-
 type InteractableComponent struct {
 	Action string  `json:"action"`
 	Label  string  `json:"label"`

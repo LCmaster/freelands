@@ -8,13 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-var timedDamageQuery = stage.NewQuery(
-	stage.Comp[stage.TimedDamageComponent](),
-	stage.Comp[stage.HealthComponent](),
-).Without(
-	stage.Comp[stage.DeathComponent](),
-)
-
 type Damage struct {
 	RespawnStageID stage.StageID
 }
@@ -27,43 +20,6 @@ func NewDamage() *Damage {
 
 func (d *Damage) Name() string {
 	return "damage"
-}
-
-func (r *Damage) Tick(s *stage.Stage, dt float64) {
-	if dt <= 0 {
-		return
-	}
-	now := time.Now()
-
-	for id := range timedDamageQuery.Iter(s.ECS) {
-		health, ok := stage.Get[stage.HealthComponent](s.ECS, id)
-		if !ok || health.IsDead() {
-			continue
-		}
-
-		timedDamage, ok := stage.Get[stage.TimedDamageComponent](s.ECS, id)
-		if !ok || timedDamage.Interval <= 0 ||
-			timedDamage.Damage <= 0 ||
-			math.IsNaN(timedDamage.Damage) ||
-			math.IsInf(timedDamage.Damage, 0) ||
-			now.Before(timedDamage.NextDamage) {
-			continue
-		}
-
-		if timedDamage.Damage >= float64(health.Current) {
-			stage.Remove[stage.TimedDamageComponent](s.ECS, id)
-		} else {
-			timedDamage.NextDamage = now.Add(timedDamage.Interval)
-			stage.Set(s.ECS, id, *timedDamage)
-		}
-
-		s.Events.Emit(stage.DamageEvent{
-			StageID:   s.ID,
-			Target:    id,
-			Source:    stage.EntityID{},
-			RawAmount: timedDamage.Damage,
-		})
-	}
 }
 
 func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {

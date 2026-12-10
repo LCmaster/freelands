@@ -128,7 +128,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			movementSys, damageSys, respawnSys,
+			movementSys, respawnSys,
 		},
 		damageSys:     damageSys,
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
