@@ -13,6 +13,7 @@ export const Action = {
 	PlayerMove: 'player.move',
 	PlayerJoined: 'player.joined',
 	PlayerLeft: 'player.left',
+	PlayerRespawned: 'player.respawned',
 	EntityDied: 'entity.died',
 	ChatMessage: 'chat.message',
 	DoorOpen: 'door.open',
@@ -196,6 +197,15 @@ export interface EntityDiedPayload {
 	killer_id?: string;
 }
 
+export interface PlayerRespawnedPayload {
+	stage_id: string;
+	character_id: string;
+	entity_id: string;
+	position: Vec3Payload;
+	rotation: QuatPayload;
+	health?: HealthSnapshot;
+}
+
 export interface ChatEventPayload {
 	stage_id: string;
 	character_id: string;
@@ -284,6 +294,12 @@ export type ServerMessage =
 			action: typeof Action.EntityDied;
 			request_id?: string;
 			payload: EntityDiedPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.PlayerRespawned;
+			request_id?: string;
+			payload: PlayerRespawnedPayload;
 	  }
 	| {
 			type: 'event';
@@ -521,6 +537,32 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 					stage_id: p.stage_id,
 					entity_id: p.entity_id,
 					...(p.killer_id !== undefined ? { killer_id: p.killer_id } : {})
+				}
+			};
+
+		case Action.PlayerRespawned:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.character_id) ||
+				!isNonEmptyString(p.entity_id) ||
+				!isVec3(p.position) ||
+				!isQuat(p.rotation) ||
+				(p.health !== undefined && !isHealthSnapshot(p.health))
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.PlayerRespawned,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					stage_id: p.stage_id,
+					character_id: p.character_id,
+					entity_id: p.entity_id,
+					position: p.position,
+					rotation: p.rotation,
+					...(p.health !== undefined ? { health: p.health } : {})
 				}
 			};
 

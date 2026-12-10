@@ -279,4 +279,46 @@ describe('shared protocol fixtures', () => {
 			expect(parseServerMessage(JSON.stringify(bad))).toBeNull();
 		}
 	});
+
+	it('parses player.respawned events and rejects malformed payloads', () => {
+		const respawnFixture = validFixtures.find((f) => f.name === 'player_respawned');
+		expect(respawnFixture).toBeDefined();
+
+		const parsed = parseServerMessage(JSON.stringify(respawnFixture!.message));
+		expect(parsed?.action).toBe('player.respawned');
+		if (parsed?.action === 'player.respawned') {
+			expect(parsed.payload.stage_id).toBe('11111111-1111-4111-8111-111111111111');
+			expect(parsed.payload.character_id).toBe('550e8400-e29b-41d4-a716-446655440000');
+			expect(parsed.payload.entity_id).toBe('a1111111-1111-4111-8111-111111111111');
+			expect(parsed.payload.position).toEqual({ x: 20, y: 0, z: 20 });
+			expect(parsed.payload.rotation).toEqual({ x: 0, y: 0, z: 0, w: 1 });
+			expect(parsed.payload.health).toEqual({ current: 125, maximum: 125 });
+		}
+
+		for (const bad of [
+			{
+				type: 'response',
+				action: 'player.respawned',
+				payload: respawnFixture!.message.payload
+			},
+			{
+				type: 'event',
+				action: 'player.respawned',
+				payload: {
+					...(respawnFixture!.message.payload as Record<string, unknown>),
+					entity_id: ''
+				}
+			},
+			{
+				type: 'event',
+				action: 'player.respawned',
+				payload: {
+					...(respawnFixture!.message.payload as Record<string, unknown>),
+					health: { current: -1, maximum: 125 }
+				}
+			}
+		]) {
+			expect(parseServerMessage(JSON.stringify(bad))).toBeNull();
+		}
+	});
 });

@@ -130,6 +130,23 @@
 					addLog('system', 'System', `Player ${msg.payload.character_id.slice(0, 8)} left`);
 					break;
 
+				case Action.PlayerRespawned:
+					entities = entities.map((e) =>
+						e.id === msg.payload.entity_id
+							? {
+									...e,
+									position: msg.payload.position,
+									rotation: msg.payload.rotation,
+									...(msg.payload.health !== undefined ? { health: msg.payload.health } : {})
+								}
+							: e
+					);
+					if (localEntityId && msg.payload.entity_id === localEntityId) {
+						isDead = false;
+						addLog('system', 'System', 'You respawned.');
+					}
+					break;
+
 				case Action.ChatMessage:
 					addLog(
 						msg.payload.character_id === characterId ? 'you' : 'other',
