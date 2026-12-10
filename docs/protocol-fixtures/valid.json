@@ -149,6 +149,31 @@
 		}
 	},
 	{
+		"name": "entity_died",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "entity.died",
+			"payload": {
+				"stage_id": "11111111-1111-4111-8111-111111111111",
+				"entity_id": "a1111111-1111-4111-8111-111111111111",
+				"killer_id": "b2222222-2222-4222-8222-222222222222"
+			}
+		}
+	},
+	{
+		"name": "entity_died_environmental",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "entity.died",
+			"payload": {
+				"stage_id": "11111111-1111-4111-8111-111111111111",
+				"entity_id": "a1111111-1111-4111-8111-111111111111"
+			}
+		}
+	},
+	{
 		"name": "player_left",
 		"direction": "s2c",
 		"message": {
