@@ -147,8 +147,8 @@ type DoorSnapshot struct {
 }
 
 type HealthSnapshot struct {
-	Current uint8 `json:"current"`
-	Maximum uint8 `json:"maximum"`
+	Current int32 `json:"current"`
+	Maximum int32 `json:"maximum"`
 }
 
 type EntitySnapshot struct {

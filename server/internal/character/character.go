@@ -67,11 +67,11 @@ func ParseCharacterID(idStr string) (CharacterID, error) {
 }
 
 type CharacterAttributes struct {
-	Vigor     uint8 `json:"vigor"`
-	Might     uint8 `json:"might"`
-	Quickness uint8 `json:"quickness"`
-	Acuity    uint8 `json:"acuity"`
-	Resolve   uint8 `json:"resolve"`
+	Vigor     int32 `json:"vigor"`
+	Might     int32 `json:"might"`
+	Quickness int32 `json:"quickness"`
+	Acuity    int32 `json:"acuity"`
+	Resolve   int32 `json:"resolve"`
 }
 
 // Character holds the persistent, account-owned data for a playable character
@@ -91,7 +91,7 @@ type Character struct {
 }
 
 func (attr *CharacterAttributes) IsValid() bool {
-	attrLimitTest := []*uint8{
+	attrLimitTest := []*int32{
 		&attr.Vigor,
 		&attr.Might,
 		&attr.Quickness,
@@ -151,6 +151,3 @@ func (ch *Character) Respecialize(attr CharacterAttributes) error {
 	ch.LastRespecializedAt = time.Now()
 	return nil
 }
-
-//TODO: GetCharacter(id) error
-//TODO: DeleteCharacter(id) error

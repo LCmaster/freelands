@@ -106,9 +106,9 @@ func newStartedTestGame(t *testing.T) (*Game, *events.Bus, *gameTestRecorder) {
 	return g, bus, rec
 }
 
-func makeTestCharacter(t *testing.T, name string, vigor uint8) character.Character {
+func makeTestCharacter(t *testing.T, name string, vigor int32) character.Character {
 	t.Helper()
-	resolve := uint8(30 - vigor)
+	resolve := int32(30 - vigor)
 	ch, err := character.NewCharacter(
 		character.AccountID(uuid.New()),
 		name,

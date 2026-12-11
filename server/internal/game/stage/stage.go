@@ -52,15 +52,15 @@ func (id *StageID) UnmarshalText(text []byte) error {
 	return nil
 }
 
-func MaxHealthForCharacter(c character.Character) uint8 {
-	raw := 100 + 5*(int(c.Attributes.Vigor)-10)
+func MaxHealthForCharacter(attr *AttributesComponent) int32 {
+	raw := 100 + 5*(attr.Vigor-10)
 	if raw < 1 {
 		return 1
 	}
 	if raw > math.MaxUint8 {
 		return math.MaxUint8
 	}
-	return uint8(raw)
+	return int32(raw)
 }
 
 // Player is the runtime glue binding persistent character.Character data to
@@ -282,7 +282,12 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 		entityID = uuid.New()
 	}
 
-	maxHP := MaxHealthForCharacter(p.Character)
+	attr, err := s.RecalculateCharacterStats(entityID, p.Character.Attributes)
+	if err != nil {
+		//TODO: Log the error
+		return uuid.Nil
+	}
+	maxHP := MaxHealthForCharacter(attr)
 	if p.Health.Maximum == 0 || p.Health.IsDead() {
 		p.Health = HealthComponent{Current: maxHP, Maximum: maxHP}
 	} else {
@@ -336,8 +341,11 @@ func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {
 			speed = mc.Speed
 		}
 		Set(s.ECS, entityID, MovementComponent{Speed: speed})
-
-		maxHP := MaxHealthForCharacter(player.Character)
+		attr, err := s.RecalculateCharacterStats(entityID, player.Character.Attributes)
+		if err != nil {
+			return err
+		}
+		maxHP := MaxHealthForCharacter(attr)
 		restored := HealthComponent{Current: maxHP, Maximum: maxHP}
 		player.Health = restored
 		Set(s.ECS, entityID, restored)
@@ -393,4 +401,20 @@ func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction s
 	}
 
 	return nil
+}
+
+func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.CharacterAttributes) (*AttributesComponent, error) {
+	attrCmp := AttributesComponent{
+		Vigor:     baseAttrs.Vigor,
+		Might:     baseAttrs.Might,
+		Quickness: baseAttrs.Quickness,
+		Acuity:    baseAttrs.Acuity,
+		Resolve:   baseAttrs.Resolve,
+	}
+	attr := Set(s.ECS, id, attrCmp)
+	if attr == nil {
+		return nil, fmt.Errorf("failed to set attributes component for entity %v", id)
+	}
+
+	return attr, nil
 }

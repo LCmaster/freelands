@@ -43,7 +43,7 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	if damage > float64(health.Current) {
 		damage = float64(health.Current)
 	}
-	health.Current -= uint8(damage)
+	health.Current -= int32(damage)
 
 	stage.Set(s.ECS, evt.Target, *health)
 	for _, p := range s.Players {

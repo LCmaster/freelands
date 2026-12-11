@@ -35,12 +35,22 @@ type MovementComponent struct {
 func (MovementComponent) ComponentName() string { return "movement" }
 
 type HealthComponent struct {
-	Current uint8 `json:"current"`
-	Maximum uint8 `json:"maximum"`
+	Current int32 `json:"current"`
+	Maximum int32 `json:"maximum"`
 }
 
 func (HealthComponent) ComponentName() string { return "health" }
 func (c HealthComponent) IsDead() bool        { return c.Current == 0 }
+
+type AttributesComponent struct {
+	Vigor     int32 `json:"vigor"`
+	Might     int32 `json:"might"`
+	Quickness int32 `json:"quickness"`
+	Acuity    int32 `json:"acuity"`
+	Resolve   int32 `json:"resolve"`
+}
+
+func (AttributesComponent) ComponentName() string { return "attributes" }
 
 type DeathComponent struct {
 	KilledBy         EntityID

@@ -28,8 +28,8 @@ type DoorView struct {
 }
 
 type HealthView struct {
-	Current uint8 `json:"current"`
-	Maximum uint8 `json:"maximum"`
+	Current int32 `json:"current"`
+	Maximum int32 `json:"maximum"`
 }
 
 type EntityView struct {

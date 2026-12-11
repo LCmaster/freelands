@@ -49,11 +49,11 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 	`)
 	var (
 		name                  string
-		vigor                 uint8
-		might                 uint8
-		quickness             uint8
-		acuity                uint8
-		resolve               uint8
+		vigor                 int32
+		might                 int32
+		quickness             int32
+		acuity                int32
+		resolve               int32
 		waitPeriod            uint8
 		lastRespecializedAtNs int64
 		createdAtNs           int64
@@ -97,11 +97,11 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 		var (
 			id                    string
 			name                  string
-			vigor                 uint8
-			might                 uint8
-			quickness             uint8
-			acuity                uint8
-			resolve               uint8
+			vigor                 int32
+			might                 int32
+			quickness             int32
+			acuity                int32
+			resolve               int32
 			waitPeriod            uint8
 			lastRespecializedAtNs int64
 			createdAtNs           int64
