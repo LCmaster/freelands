@@ -11,6 +11,8 @@ var movingAIQuery = stage.NewQuery(
 	stage.Comp[stage.AIBehaviorComponent](),
 	stage.Comp[stage.AIStateComponent](),
 	stage.Comp[stage.MovementComponent](),
+).Without(
+	stage.Comp[stage.DeathComponent](),
 )
 
 type AI struct{}
@@ -32,17 +34,18 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 		moveCmp, _ := stage.Get[stage.MovementComponent](s.ECS, id)
 		aiStateCmp, _ := stage.Get[stage.AIStateComponent](s.ECS, id)
 		switch aiStateCmp.State {
-		case "wander":
+		case stage.AIStateWander:
 			if len(moveCmp.Path) == 0 {
-				aiStateCmp.State = "idle"
+				aiStateCmp.State = stage.AIStateIdle
 				aiStateCmp.StateSince = time.Now()
-				aiStateCmp.StateDuration = time.Duration(rand.IntN(4)+4) * time.Second
+				aiStateCmp.StateDuration = time.Duration(rand.IntN(3)+1) * time.Second
 			}
-		case "idle":
+		case stage.AIStateIdle:
 			if time.Now().After(aiStateCmp.StateSince.Add(aiStateCmp.StateDuration)) {
 				dest := randomDestination(s)
-				moveCmp.Path = append(moveCmp.Path, dest)
-				aiStateCmp.State = "wander"
+				moveCmp.Path = []stage.Vec3{dest}
+				moveCmp.NextWaypoint = 0
+				aiStateCmp.State = stage.AIStateWander
 			}
 		}
 
