@@ -133,7 +133,9 @@ type AIBehaviorComponent struct {
 func (AIBehaviorComponent) ComponentName() string { return "ai_behavior" }
 
 type AIStateComponent struct {
-	State string `json:"state"`
+	State         string        `json:"state"`
+	StateSince    time.Time     `json:"since,omitempty"`
+	StateDuration time.Duration `json:"duration,omitempty"`
 }
 
 func (AIStateComponent) ComponentName() string { return "ai_state" }

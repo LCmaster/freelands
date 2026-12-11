@@ -116,6 +116,7 @@ func New(opts Options, bus *events.Bus) *Game {
 	dialogueSys := systems.NewDialogue()
 	damageSys := systems.NewDamage()
 	respawnSys := systems.NewRespawn(log)
+	aiSys := systems.NewAI()
 
 	g := &Game{
 		dataDir:            opts.DataDir,
@@ -128,7 +129,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			movementSys, respawnSys,
+			aiSys, movementSys, respawnSys,
 		},
 		damageSys:     damageSys,
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),

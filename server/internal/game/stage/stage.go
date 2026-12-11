@@ -464,7 +464,7 @@ func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.Chara
 	return attr, nil
 }
 
-func (s *Stage) Populate() {
+func (s *Stage) Populate() error {
 	for arch, source := range s.SpawnSources {
 		if archDef, ok := s.Archetypes[arch]; ok {
 			for range source.Capacity {
@@ -475,10 +475,18 @@ func (s *Stage) Populate() {
 
 				entityID := s.SpawnEntity(uuid.New(), archDef.Kind, arch, RandomPointInRadius(tr.Position, source.Radius))
 
-				applyComponents(s.ECS, entityID, archDef.Components, s.Appliers)
+				if err := applyComponents(s.ECS, entityID, archDef.Components, s.Appliers); err != nil {
+					return fmt.Errorf(
+						"populating stage %s: applying components for archetype %s: %w",
+						s.Slug,
+						archDef.ID,
+						err,
+					)
+				}
 			}
 		}
 	}
+	return nil
 }
 
 func RandomPointInRadius(center Vec3, radius int32) Transform {

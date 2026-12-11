@@ -387,7 +387,9 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 		stage.SetParent(childID, parentID)
 	}
 
-	stage.Populate()
+	if err := stage.Populate(); err != nil {
+		return nil, err
+	}
 
 	return stage, nil
 }
