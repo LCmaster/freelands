@@ -1,0 +1,11 @@
+{
+    "version": 1,
+    "archetypes": [
+        {
+            "id": "inn_building",
+            "name": "Inn Building",
+            "kind": "location",
+            "category": "buildings"
+        }
+    ]
+}

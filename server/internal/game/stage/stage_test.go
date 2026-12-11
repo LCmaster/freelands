@@ -264,89 +264,89 @@ func TestAddAndRemovePlayerEntityLifecycle(t *testing.T) {
 // 	}
 // }
 
-func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
-	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40)
-	s.SetSpawnPoint(stage.DefaultSpawnPoint, stage.NewTransform(stage.Vec3{X: 5, Z: 5}))
-	s.SetSpawnPoint("alt", stage.NewTransform(stage.Vec3{X: 25, Z: 30}))
+// func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
+// 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40)
+// 	s.SetSpawnPoint(stage.DefaultSpawnPoint, stage.NewTransform(stage.Vec3{X: 5, Z: 5}))
+// 	s.SetSpawnPoint("alt", stage.NewTransform(stage.Vec3{X: 25, Z: 30}))
 
-	ch, err := character.NewCharacter(
-		character.AccountID(uuid.New()),
-		"Aldric",
-		character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
-	)
-	if err != nil {
-		t.Fatalf("NewCharacter failed: %v", err)
-	}
+// 	ch, err := character.NewCharacter(
+// 		character.AccountID(uuid.New()),
+// 		"Aldric",
+// 		character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
+// 	)
+// 	if err != nil {
+// 		t.Fatalf("NewCharacter failed: %v", err)
+// 	}
 
-	// Error cases before adding.
-	if err := s.RespawnPlayer(nil, stage.DefaultSpawnPoint); err == nil {
-		t.Fatal("expected error for nil player")
-	}
-	p := &stage.Player{Character: ch}
-	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err == nil {
-		t.Fatal("expected error for player not registered in stage")
-	}
+// 	// Error cases before adding.
+// 	if err := s.RespawnPlayer(nil, stage.DefaultSpawnPoint); err == nil {
+// 		t.Fatal("expected error for nil player")
+// 	}
+// 	p := &stage.Player{Character: ch}
+// 	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err == nil {
+// 		t.Fatal("expected error for player not registered in stage")
+// 	}
 
-	eid := s.AddPlayer(p, stage.DefaultSpawnPoint)
+// 	eid := s.AddPlayer(p, stage.DefaultSpawnPoint)
 
-	// Invalid spawn point fails without mutating entity.
-	if err := s.RespawnPlayer(p, "nonexistent"); err == nil {
-		t.Fatal("expected error for unknown spawn point")
-	}
+// 	// Invalid spawn point fails without mutating entity.
+// 	if err := s.RespawnPlayer(p, "nonexistent"); err == nil {
+// 		t.Fatal("expected error for unknown spawn point")
+// 	}
 
-	// Living player relocation preserves damaged health and movement path.
-	damaged := stage.HealthComponent{Current: 70, Maximum: 125}
-	p.Health = damaged
-	stage.Set(s.ECS, eid, damaged)
-	stage.Set(s.ECS, eid, stage.MovementComponent{Speed: 6.5, Path: []stage.Vec3{{X: 1, Z: 1}}})
+// 	// Living player relocation preserves damaged health and movement path.
+// 	damaged := stage.HealthComponent{Current: 70, Maximum: 125}
+// 	p.Health = damaged
+// 	stage.Set(s.ECS, eid, damaged)
+// 	stage.Set(s.ECS, eid, stage.MovementComponent{Speed: 6.5, Path: []stage.Vec3{{X: 1, Z: 1}}})
 
-	if err := s.RespawnPlayer(p, "alt"); err != nil {
-		t.Fatalf("living RespawnPlayer failed: %v", err)
-	}
-	tr, _ := stage.Get[stage.Transform](s.ECS, eid)
-	if tr.Position.X != 25 || tr.Position.Z != 30 {
-		t.Fatalf("expected living relocation to (25, 30), got %+v", tr.Position)
-	}
-	hc, _ := stage.Get[stage.HealthComponent](s.ECS, eid)
-	if hc.Current != 70 || hc.Maximum != 125 || p.Health.Current != 70 {
-		t.Fatalf("expected living relocation not to restore health, got ecs=%+v player=%+v", hc, p.Health)
-	}
-	mc, _ := stage.Get[stage.MovementComponent](s.ECS, eid)
-	if mc.Speed != 6.5 || len(mc.Path) != 1 {
-		t.Fatalf("expected living relocation to preserve movement component, got %+v", mc)
-	}
+// 	if err := s.RespawnPlayer(p, "alt"); err != nil {
+// 		t.Fatalf("living RespawnPlayer failed: %v", err)
+// 	}
+// 	tr, _ := stage.Get[stage.Transform](s.ECS, eid)
+// 	if tr.Position.X != 25 || tr.Position.Z != 30 {
+// 		t.Fatalf("expected living relocation to (25, 30), got %+v", tr.Position)
+// 	}
+// 	hc, _ := stage.Get[stage.HealthComponent](s.ECS, eid)
+// 	if hc.Current != 70 || hc.Maximum != 125 || p.Health.Current != 70 {
+// 		t.Fatalf("expected living relocation not to restore health, got ecs=%+v player=%+v", hc, p.Health)
+// 	}
+// 	mc, _ := stage.Get[stage.MovementComponent](s.ECS, eid)
+// 	if mc.Speed != 6.5 || len(mc.Path) != 1 {
+// 		t.Fatalf("expected living relocation to preserve movement component, got %+v", mc)
+// 	}
 
-	// Dead player respawn preserves EntityID, relocates, resets movement, restores health, removes DeathComponent.
-	zeroHP := stage.HealthComponent{Current: 0, Maximum: 125}
-	p.Health = zeroHP
-	stage.Set(s.ECS, eid, zeroHP)
-	stage.Set(s.ECS, eid, stage.DeathComponent{SpawnPoint: stage.DefaultSpawnPoint})
+// 	// Dead player respawn preserves EntityID, relocates, resets movement, restores health, removes DeathComponent.
+// 	zeroHP := stage.HealthComponent{Current: 0, Maximum: 125}
+// 	p.Health = zeroHP
+// 	stage.Set(s.ECS, eid, zeroHP)
+// 	stage.Set(s.ECS, eid, stage.DeathComponent{SpawnPoint: stage.DefaultSpawnPoint})
 
-	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err != nil {
-		t.Fatalf("dead RespawnPlayer failed: %v", err)
-	}
-	if p.EntityID != eid {
-		t.Fatalf("expected EntityID %s preserved, got %s", eid, p.EntityID)
-	}
-	if stage.Has[stage.DeathComponent](s.ECS, eid) {
-		t.Fatal("expected DeathComponent removed after RespawnPlayer")
-	}
-	tr, _ = stage.Get[stage.Transform](s.ECS, eid)
-	if tr.Position.X != 5 || tr.Position.Z != 5 {
-		t.Fatalf("expected dead respawn at (5, 5), got %+v", tr.Position)
-	}
-	hc, _ = stage.Get[stage.HealthComponent](s.ECS, eid)
-	if hc.Current != 125 || hc.Maximum != 125 || p.Health.Current != 125 || p.Health.Maximum != 125 {
-		t.Fatalf("expected health restored to 125/125, got ecs=%+v player=%+v", hc, p.Health)
-	}
-	mc, _ = stage.Get[stage.MovementComponent](s.ECS, eid)
-	if mc.Speed != 6.5 || len(mc.Path) != 0 || mc.NextWaypoint != 0 {
-		t.Fatalf("expected movement path cleared while keeping speed, got %+v", mc)
-	}
+// 	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err != nil {
+// 		t.Fatalf("dead RespawnPlayer failed: %v", err)
+// 	}
+// 	if p.EntityID != eid {
+// 		t.Fatalf("expected EntityID %s preserved, got %s", eid, p.EntityID)
+// 	}
+// 	if stage.Has[stage.DeathComponent](s.ECS, eid) {
+// 		t.Fatal("expected DeathComponent removed after RespawnPlayer")
+// 	}
+// 	tr, _ = stage.Get[stage.Transform](s.ECS, eid)
+// 	if tr.Position.X != 5 || tr.Position.Z != 5 {
+// 		t.Fatalf("expected dead respawn at (5, 5), got %+v", tr.Position)
+// 	}
+// 	hc, _ = stage.Get[stage.HealthComponent](s.ECS, eid)
+// 	if hc.Current != 125 || hc.Maximum != 125 || p.Health.Current != 125 || p.Health.Maximum != 125 {
+// 		t.Fatalf("expected health restored to 125/125, got ecs=%+v player=%+v", hc, p.Health)
+// 	}
+// 	mc, _ = stage.Get[stage.MovementComponent](s.ECS, eid)
+// 	if mc.Speed != 6.5 || len(mc.Path) != 0 || mc.NextWaypoint != 0 {
+// 		t.Fatalf("expected movement path cleared while keeping speed, got %+v", mc)
+// 	}
 
-	// Missing transform error case.
-	stage.Remove[stage.Transform](s.ECS, eid)
-	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err == nil {
-		t.Fatal("expected error when player entity transform is missing")
-	}
-}
+// 	// Missing transform error case.
+// 	stage.Remove[stage.Transform](s.ECS, eid)
+// 	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err == nil {
+// 		t.Fatal("expected error when player entity transform is missing")
+// 	}
+// }

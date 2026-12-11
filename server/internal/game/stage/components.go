@@ -112,3 +112,28 @@ type DialogueComponent struct {
 }
 
 func (DialogueComponent) ComponentName() string { return "dialogue" }
+
+const (
+	AIBehaviorFlee       = "flee"
+	AIBehaviorPassive    = "passive"
+	AIBehaviorAggressive = "aggressive"
+)
+
+const (
+	AIStateIdle     = "idle"
+	AIStateWander   = "wander"
+	AIStateFlee     = "flee"
+	AIStateApproach = "approach"
+)
+
+type AIBehaviorComponent struct {
+	Behavior string `json:"behavior"`
+}
+
+func (AIBehaviorComponent) ComponentName() string { return "ai_behavior" }
+
+type AIStateComponent struct {
+	State string `json:"state"`
+}
+
+func (AIStateComponent) ComponentName() string { return "ai_state" }

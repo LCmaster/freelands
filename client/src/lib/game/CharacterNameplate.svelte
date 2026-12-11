@@ -19,6 +19,8 @@
 	let barColorClass = $derived(
 		healthPercent > 50 ? 'bg-emerald-500' : healthPercent > 25 ? 'bg-amber-500' : 'bg-red-600'
 	);
+
+	console.log(name);
 </script>
 
 <HTML position={[0, 2.9, 0]} center pointerEvents="none">

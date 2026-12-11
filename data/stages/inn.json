@@ -35,7 +35,7 @@
     {
       "id": "22222222-0000-4000-8000-000000000001",
       "name": "Exit Door",
-      "archetype_id": "/props/town/inn_door",
+      "archetype_id": "/structures/doors/wooden/inn_door",
       "transform": {
         "position": {
           "x": 10,
@@ -58,7 +58,7 @@
     {
       "id": "22222222-0000-4000-8000-000000000002",
       "name": "Innkeeper",
-      "archetype_id": "/characters/town/innkeeper",
+      "archetype_id": "/characters/humanoids/inn/innkeeper",
       "transform": {
         "position": {
           "x": 10,
@@ -80,7 +80,7 @@
     {
       "id": "22222222-0000-4000-8000-000000000003",
       "name": "Bar Counter",
-      "archetype_id": "/props/town/tavern_counter",
+      "archetype_id": "/objects/furniture/tavern_counter",
       "transform": {
         "position": {
           "x": 10,
@@ -97,7 +97,7 @@
     {
       "id": "22222222-0000-4000-8000-000000000004",
       "name": "West Table",
-      "archetype_id": "/props/town/tavern_table",
+      "archetype_id": "/objects/furniture/tavern_table",
       "transform": {
         "position": {
           "x": 5,
@@ -109,7 +109,7 @@
     {
       "id": "22222222-0000-4000-8000-000000000005",
       "name": "East Table",
-      "archetype_id": "/props/town/tavern_table",
+      "archetype_id": "/objects/furniture/tavern_table",
       "transform": {
         "position": {
           "x": 15,
@@ -121,7 +121,7 @@
     {
       "id": "22222222-0000-4000-8000-000000000006",
       "name": "Cellar Door",
-      "archetype_id": "/props/town/inn_door",
+      "archetype_id": "/structures/doors/wooden/inn_door",
       "transform": {
         "position": {
           "x": 18,

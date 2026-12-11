@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -48,6 +49,14 @@ func (s SpawnPointData) toTransform() Transform {
 	}
 }
 
+type SpawnSourceDefinition struct {
+	ArchetypeID     string   `json:"archetype_id"`
+	Capacity        int32    `json:"capacity"`
+	Radius          int32    `json:"radius"`
+	RespawnInterval Duration `json:"respawn_interval"`
+	Locations       []Vec3   `json:"locations,omitempty"`
+}
+
 type ArchetypeDef struct {
 	ID         string                     `json:"id"`
 	Name       string                     `json:"name"`
@@ -70,18 +79,20 @@ type StageEntityDef struct {
 	ArchetypeID string                     `json:"archetype_id,omitempty"`
 	ParentID    string                     `json:"parent_id,omitempty"`
 	Transform   TransformData              `json:"transform"`
+	SpawnPoint  string                     `json:"spawn_point,omitempty"`
 	Components  map[string]json.RawMessage `json:"components,omitempty"`
 }
 
 type StageFile struct {
-	Version     int                             `json:"version"`
-	ID          string                          `json:"id"`
-	Slug        string                          `json:"slug"`
-	Name        string                          `json:"name"`
-	Width       float32                         `json:"width"`
-	Height      float32                         `json:"height"`
-	SpawnPoints map[SpawnPointID]SpawnPointData `json:"spawn_points,omitempty"`
-	Entities    []StageEntityDef                `json:"entities,omitempty"`
+	Version      int                             `json:"version"`
+	ID           string                          `json:"id"`
+	Slug         string                          `json:"slug"`
+	Name         string                          `json:"name"`
+	Width        float32                         `json:"width"`
+	Height       float32                         `json:"height"`
+	SpawnPoints  map[SpawnPointID]SpawnPointData `json:"spawn_points,omitempty"`
+	SpawnSources []SpawnSourceDefinition         `json:"spawn_sources,omitempty"`
+	Entities     []StageEntityDef                `json:"entities,omitempty"`
 }
 
 type Catalog struct {
@@ -115,6 +126,8 @@ func newComponentRegistry() map[string]componentApplier {
 	registerDataComponent[LockComponent](reg)
 	registerDataComponent[PortalComponent](reg)
 	registerDataComponent[DialogueComponent](reg)
+	registerDataComponent[AIBehaviorComponent](reg)
+	registerDataComponent[AIStateComponent](reg)
 	return reg
 }
 
@@ -205,8 +218,16 @@ func loadArchetypes(root string, reg map[string]componentApplier) (map[string]Ar
 		}
 
 		if !d.IsDir() && strings.HasSuffix(path, ".json") {
-			namespace := strings.TrimSuffix(filepath.ToSlash(path), filepath.Ext(path))
-			namespace = strings.TrimPrefix(namespace, root)
+			relative, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+
+			//TODO: Add in the documentation that the leading / is intentional
+			namespace := "/" + strings.TrimSuffix(
+				filepath.ToSlash(relative),
+				filepath.Ext(relative),
+			)
 
 			raw, err := os.ReadFile(path)
 			if err != nil {
@@ -279,12 +300,15 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 		return nil, fmt.Errorf("stage dimensions must be > 0 (got %.2fx%.2f)", sf.Width, sf.Height)
 	}
 
-	stage := New(StageID(parsedID), sf.Slug, sf.Name, sf.Width, sf.Height)
+	stage := New(StageID(parsedID), sf.Slug, sf.Name, sf.Width, sf.Height, archetypes, reg)
 	for spID, sp := range sf.SpawnPoints {
 		if spID == "" {
 			return nil, errors.New("spawn point id cannot be empty")
 		}
 		stage.SetSpawnPoint(spID, sp.toTransform())
+	}
+	for _, ssDef := range sf.SpawnSources {
+		stage.SetSpawnSource(ssDef)
 	}
 
 	entityIDs := make(map[EntityID]struct{}, len(sf.Entities))
@@ -363,6 +387,8 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 		stage.SetParent(childID, parentID)
 	}
 
+	stage.Populate()
+
 	return stage, nil
 }
 
@@ -419,4 +445,33 @@ func decodeStrictJSON(data []byte, dst any) error {
 		return errors.New("unexpected trailing JSON data")
 	}
 	return nil
+}
+
+type Duration time.Duration
+
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Duration(d).String())
+}
+
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	switch value := v.(type) {
+	case float64:
+		// Handle standard numeric nanoseconds
+		*d = Duration(time.Duration(value))
+		return nil
+	case string:
+		// Handle human-readable strings like "5s", "2m30s"
+		tmp, err := time.ParseDuration(value)
+		if err != nil {
+			return err
+		}
+		*d = Duration(tmp)
+		return nil
+	default:
+		return errors.New("invalid duration")
+	}
 }

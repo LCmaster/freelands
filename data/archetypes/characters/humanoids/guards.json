@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "town_guard",
+      "name": "Town Guard",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "interactable": {
+          "action": "npc.talk",
+          "label": "Talk to Guard",
+          "range": 3.5
+        },
+        "dialogue": {
+          "greeting": "Town Guard: Stay safe, traveler."
+        }
+      }
+    }
+  ]
+}

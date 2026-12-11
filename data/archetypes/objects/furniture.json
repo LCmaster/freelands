@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "archetypes": [
+        {
+            "id": "tavern_counter",
+            "name": "Tavern Counter",
+            "kind": "object",
+            "category": "props"
+        },
+        {
+            "id": "tavern_table",
+            "name": "Tavern Table",
+            "kind": "object",
+            "category": "props"
+        }
+    ]
+}

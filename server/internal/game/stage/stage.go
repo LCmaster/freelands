@@ -3,13 +3,16 @@ package stage
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"slices"
+	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/google/uuid"
 )
 
 type StageID uuid.UUID
+type ArchetypeID string
 type SpawnPointID string
 
 // type PlayerID uuid.UUID
@@ -63,6 +66,14 @@ func MaxHealthForCharacter(attr *AttributesComponent) int32 {
 	return int32(raw)
 }
 
+type SpawnSource struct {
+	Radius          int32
+	Capacity        int32
+	Archetype       string
+	RespawnInterval time.Duration
+	Locations       []Vec3
+}
+
 // Player is the runtime glue binding persistent character.Character data to
 // its ephemeral in-world ECS entity representation (EntityID) inside a Stage.
 type Player struct {
@@ -85,34 +96,40 @@ type NPC struct {
 }
 
 type Stage struct {
-	ID          StageID
-	Slug        string
-	Name        string
-	Width       float32
-	Height      float32
-	NPCs        map[NPCID]*NPC
-	Players     map[character.CharacterID]*Player
-	SpawnPoints map[SpawnPointID]Transform
+	ID           StageID
+	Slug         string
+	Name         string
+	Width        float32
+	Height       float32
+	NPCs         map[NPCID]*NPC
+	Players      map[character.CharacterID]*Player
+	SpawnPoints  map[SpawnPointID]Transform
+	SpawnSources map[string]SpawnSource
 
-	ECS    *Store
-	Events *EventBus
+	ECS        *Store
+	Events     *EventBus
+	Archetypes map[string]ArchetypeDef
+	Appliers   map[string]componentApplier
 }
 
-func New(id StageID, slug, name string, width, height float32) *Stage {
+func New(id StageID, slug, name string, width, height float32, archetypes map[string]ArchetypeDef, appliers map[string]componentApplier) *Stage {
 	if id.IsNil() {
 		id = NewStageID()
 	}
 	return &Stage{
-		ID:          id,
-		Slug:        slug,
-		Name:        name,
-		Width:       width,
-		Height:      height,
-		NPCs:        make(map[NPCID]*NPC),
-		Players:     make(map[character.CharacterID]*Player),
-		SpawnPoints: make(map[SpawnPointID]Transform),
-		ECS:         NewStore(),
-		Events:      NewEventBus(),
+		ID:           id,
+		Slug:         slug,
+		Name:         name,
+		Width:        width,
+		Height:       height,
+		NPCs:         make(map[NPCID]*NPC),
+		Players:      make(map[character.CharacterID]*Player),
+		SpawnPoints:  make(map[SpawnPointID]Transform),
+		SpawnSources: make(map[string]SpawnSource),
+		ECS:          NewStore(),
+		Events:       NewEventBus(),
+		Archetypes:   archetypes,
+		Appliers:     appliers,
 	}
 }
 
@@ -152,6 +169,34 @@ func (s *Stage) ResolveSpawnPoint(id SpawnPointID) Transform {
 		return tr
 	}
 	return NewTransform(Vec3{})
+}
+
+func (s *Stage) SetSpawnSource(def SpawnSourceDefinition) {
+	s.SpawnSources[def.ArchetypeID] = SpawnSource{
+		Radius:          def.Radius,
+		Capacity:        def.Capacity,
+		Archetype:       def.ArchetypeID,
+		RespawnInterval: time.Duration(def.RespawnInterval),
+		Locations:       append([]Vec3(nil), def.Locations...),
+	}
+}
+
+func (s *Stage) ResolveSpawnLocation(arch string, id int) (Transform, bool) {
+	sources, ok := s.SpawnSources[arch]
+	if !ok || id < 0 || id >= len(sources.Locations) {
+		return Transform{}, false
+	}
+
+	return NewTransform(sources.Locations[id]), true
+}
+
+func (s *Stage) ResolveRandomSpawnLocation(arch string) (Transform, bool) {
+	sources, ok := s.SpawnSources[arch]
+	if !ok || len(sources.Locations) == 0 {
+		return Transform{}, false
+	}
+
+	return NewTransform(sources.Locations[rand.IntN(len(sources.Locations))]), true
 }
 
 func (s *Stage) SpawnEntity(id EntityID, kind EntityKind, archetypeID string, tr Transform) EntityID {
@@ -417,4 +462,28 @@ func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.Chara
 	}
 
 	return attr, nil
+}
+
+func (s *Stage) Populate() {
+	for arch, source := range s.SpawnSources {
+		if archDef, ok := s.Archetypes[arch]; ok {
+			for range source.Capacity {
+				tr, ok := s.ResolveRandomSpawnLocation(arch)
+				if !ok {
+					break
+				}
+
+				entityID := s.SpawnEntity(uuid.New(), archDef.Kind, arch, RandomPointInRadius(tr.Position, source.Radius))
+
+				applyComponents(s.ECS, entityID, archDef.Components, s.Appliers)
+			}
+		}
+	}
+}
+
+func RandomPointInRadius(center Vec3, radius int32) Transform {
+	angle := rand.Float64() * 2 * math.Pi
+	distance := math.Sqrt(rand.Float64()) * float64(radius)
+
+	return NewTransform(Vec3{X: center.X + distance*math.Cos(angle), Z: center.Z + distance*math.Sin(angle)})
 }

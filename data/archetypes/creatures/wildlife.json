@@ -1,0 +1,31 @@
+{
+    "version": 1,
+    "archetypes": [
+        {
+            "id": "rabbit",
+            "name": "Rabbit",
+            "kind": "creature",
+            "category": "wildlife",
+            "components": {
+                "interactable": {
+                    "action": "door.open",
+                    "label": "Kill",
+                    "range": 3.5
+                },
+                "movement": {
+                    "speed": 3.0
+                },
+                "health": {
+                    "current": 20,
+                    "maximum": 20
+                },
+                "ai_behavior": {
+                    "behavior": "flee"
+                },
+                "ai_state": {
+                    "state": "idle"
+                }
+            }
+        }
+    ]
+}
