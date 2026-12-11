@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "town_guard",
+      "name": "Town Guard",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "health": {
+          "current": 100,
+          "maximum": 100
+        },
+        "interactable": {
+          "action": "npc.talk",
+          "label": "Talk to Guard",
+          "range": 3.5
+        },
+        "dialogue": {
+          "greeting": "Town Guard: Stay safe, traveler."
+        }
+      }
+    },
+    {
+      "id": "innkeeper",
+      "name": "Innkeeper",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "health": {
+          "current": 100,
+          "maximum": 100
+        },
+        "interactable": {
+          "action": "npc.talk",
+          "label": "Talk to Innkeeper",
+          "range": 3.5
+        },
+        "dialogue": {
+          "greeting": "Innkeeper: Welcome! Take a seat by the fire."
+        }
+      }
+    }
+  ]
+}

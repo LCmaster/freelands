@@ -1,0 +1,47 @@
+{
+    "version": 1,
+    "archetypes": [
+        {
+            "id": "fountain",
+            "name": "Town Fountain",
+            "kind": "object",
+            "category": "props"
+        },
+        {
+            "id": "inn_building",
+            "name": "Inn Building",
+            "kind": "location",
+            "category": "buildings"
+        },
+        {
+            "id": "inn_door",
+            "name": "Inn Door",
+            "kind": "object",
+            "category": "props",
+            "components": {
+                "door": {
+                    "is_open": false,
+                    "open_label": "Open Inn Door",
+                    "close_label": "Close Inn Door"
+                },
+                "interactable": {
+                    "action": "door.open",
+                    "label": "Open Inn Door",
+                    "range": 3.5
+                }
+            }
+        },
+        {
+            "id": "tavern_counter",
+            "name": "Tavern Counter",
+            "kind": "object",
+            "category": "props"
+        },
+        {
+            "id": "tavern_table",
+            "name": "Tavern Table",
+            "kind": "object",
+            "category": "props"
+        }
+    ]
+}
