@@ -17,7 +17,7 @@
       "position": {
         "x": 20,
         "y": 0,
-        "z": 4
+        "z": 2
       }
     },
     "inn_entrance": {
@@ -106,6 +106,29 @@
       "components": {
         "dialogue": {
           "greeting": "Town Guard: The inn is open! Head inside if you need a rest, adventurer."
+        }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000005",
+      "name": "Town Skirt's Forest Entrance",
+      "archetype_id": "inn_door",
+      "transform": {
+        "position": {
+          "x": 20,
+          "y": 0,
+          "z": 0
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "door.open",
+          "label": "Enter The Town Skirt's Forest",
+          "range": 3.5
+        },
+        "portal": {
+          "target_stage_id": "a83e9f21-6d42-4b87-9c31-2f5e8a71d604",
+          "target_spawn": "default"
         }
       }
     }
