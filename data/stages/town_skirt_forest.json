@@ -3,8 +3,8 @@
     "id": "a83e9f21-6d42-4b87-9c31-2f5e8a71d604",
     "slug": "town_skirt_forest",
     "name": "Town Skirt Forest",
-    "width": 40,
-    "height": 40,
+    "width": 250,
+    "height": 250,
     "spawn_points": {
         "default": {
             "position": {
@@ -17,8 +17,8 @@
     "entities": [
         {
             "id": "11111111-0000-4000-8000-000000000005",
-            "name": "Town Skirt's Forest Entrance",
-            "archetype_id": "inn_door",
+            "name": "Town Square's Entrance",
+            "archetype_id": "/props/town/inn_door",
             "transform": {
                 "position": {
                     "x": 20,

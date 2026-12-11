@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -153,7 +155,7 @@ func LoadCatalog(configuredDir string) (*Catalog, error) {
 
 	reg := newComponentRegistry()
 
-	archetypes, err := loadArchetypes(filepath.Join(dataDir, "archetypes.json"), reg)
+	archetypes, err := loadArchetypes(filepath.Join(dataDir, "archetypes"), reg)
 	if err != nil {
 		return nil, err
 	}
@@ -195,39 +197,58 @@ func LoadCatalog(configuredDir string) (*Catalog, error) {
 	return catalog, nil
 }
 
-func loadArchetypes(path string, reg map[string]componentApplier) (map[string]ArchetypeDef, error) {
-	raw, err := os.ReadFile(path)
+func loadArchetypes(root string, reg map[string]componentApplier) (map[string]ArchetypeDef, error) {
+	out := make(map[string]ArchetypeDef)
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if !d.IsDir() && strings.HasSuffix(path, ".json") {
+			namespace := strings.TrimSuffix(filepath.ToSlash(path), filepath.Ext(path))
+			namespace = strings.TrimPrefix(namespace, root)
+
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return fmt.Errorf("read archetypes %q: %w", path, err)
+			}
+
+			var catalog ArchetypeCatalogFile
+			if err := decodeStrictJSON(raw, &catalog); err != nil {
+				return fmt.Errorf("parse archetypes %q: %w", path, err)
+			}
+			if catalog.Version != dataSchemaVersion {
+				return fmt.Errorf("archetypes %q: unsupported version %d", path, catalog.Version)
+			}
+
+			scratchStore := NewStore()
+			for _, arch := range catalog.Archetypes {
+				if arch.ID == "" {
+					return fmt.Errorf("archetypes %q: archetype id cannot be empty", path)
+				}
+				if _, dup := out[arch.ID]; dup {
+					return fmt.Errorf("archetypes %q: duplicate archetype id %q", path, arch.ID)
+				}
+				if !isValidEntityKind(arch.Kind) {
+					return fmt.Errorf("archetypes %q: archetype %q has invalid kind %q", path, arch.ID, arch.Kind)
+				}
+				scratchID := scratchStore.CreateEntity(uuid.New())
+				if err := applyComponents(scratchStore, scratchID, arch.Components, reg); err != nil {
+					return fmt.Errorf("archetypes %q: archetype %q: %w", path, arch.ID, err)
+				}
+				scratchStore.DestroyEntity(scratchID)
+				out[namespace+"/"+arch.ID] = arch
+			}
+
+		}
+
+		return nil
+	})
+
 	if err != nil {
-		return nil, fmt.Errorf("read archetypes %q: %w", path, err)
+		return nil, err
 	}
 
-	var catalog ArchetypeCatalogFile
-	if err := decodeStrictJSON(raw, &catalog); err != nil {
-		return nil, fmt.Errorf("parse archetypes %q: %w", path, err)
-	}
-	if catalog.Version != dataSchemaVersion {
-		return nil, fmt.Errorf("archetypes %q: unsupported version %d", path, catalog.Version)
-	}
-
-	scratchStore := NewStore()
-	out := make(map[string]ArchetypeDef, len(catalog.Archetypes))
-	for _, arch := range catalog.Archetypes {
-		if arch.ID == "" {
-			return nil, fmt.Errorf("archetypes %q: archetype id cannot be empty", path)
-		}
-		if _, dup := out[arch.ID]; dup {
-			return nil, fmt.Errorf("archetypes %q: duplicate archetype id %q", path, arch.ID)
-		}
-		if !isValidEntityKind(arch.Kind) {
-			return nil, fmt.Errorf("archetypes %q: archetype %q has invalid kind %q", path, arch.ID, arch.Kind)
-		}
-		scratchID := scratchStore.CreateEntity(uuid.New())
-		if err := applyComponents(scratchStore, scratchID, arch.Components, reg); err != nil {
-			return nil, fmt.Errorf("archetypes %q: archetype %q: %w", path, arch.ID, err)
-		}
-		scratchStore.DestroyEntity(scratchID)
-		out[arch.ID] = arch
-	}
 	return out, nil
 }
 
@@ -282,6 +303,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 		var arch ArchetypeDef
 		hasArch := false
 		if ent.ArchetypeID != "" {
+
 			var ok bool
 			arch, ok = archetypes[ent.ArchetypeID]
 			if !ok {
