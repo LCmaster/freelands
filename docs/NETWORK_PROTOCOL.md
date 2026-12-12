@@ -14,7 +14,7 @@ Client and server communicate over HTTP REST for account authentication/discover
 * **`request` (Client → Server):** Carries a namespaced `action`, optional `request_id`, and `payload`. The server validates the request and replies using a `response` with the same `request_id` (or processes the action and emits stage events).
 * **`response` (Server → Client only):** Direct reply to a client `request`, echoing `request_id`. Delivered on the connection's **reliable** channel.
 * **`event` (Server → Client):** Server-pushed notifications and state updates, split into two delivery classes:
-  * **Reliable events** (`stage.load`, `player.joined`, `player.left`, `player.respawned`, `entity.died`, `chat.message`, `server.broadcast`) — queued on the `Reliable` channel and prioritized over snapshots.
+  * **Reliable events** (`stage.load`, `player.joined`, `player.left`, `player.respawned`, `entity.died`, `attack.started`, `attack.executed`, `attack.stopped`, `chat.message`, `server.broadcast`) — queued on the `Reliable` channel and prioritized over snapshots.
   * **Droppable / latest-wins events** (`snapshot`) — queued on a 1-slot `Snapshots` channel where newer snapshots evict unread stale ones.
 
 Both the Go server ([server/internal/protocol](../server/internal/protocol/protocol.go)) and TypeScript client ([client/src/lib/protocol](../client/src/lib/protocol/index.ts)) implement this specification and are verified against shared golden fixtures in [docs/protocol-fixtures/](protocol-fixtures/valid.json).
@@ -108,6 +108,7 @@ Client                             Server
 | `door.open` | `{ target_id }` | Requests opening (or entering, for portal doors) an interactable door entity within range |
 | `door.close` | `{ target_id }` | Requests closing an open in-stage door entity within range |
 | `npc.talk` | `{ target_id }` | Requests talking to an interactable NPC entity within range |
+| `target.attack` | `{ target_id }` | Requests initiating continuous melee attacks on an attackable entity within range |
 
 ### 5.2 Server → Client (`type: "response"` / `"event"`)
 
@@ -115,13 +116,16 @@ Client                             Server
 |---|---|---|---|
 | `response` | `session.handshake` | Reliable | `{ success, protocol_version, tick_rate_hz }` |
 | `response` | `player.move` | Reliable | `{ success }` |
-| `response` | `door.open` / `door.close` / `npc.talk` | Reliable | `{ target_id, success, message? }` |
+| `response` | `door.open` / `door.close` / `npc.talk` / `target.attack` | Reliable | `{ target_id, success, message? }` |
 | `event` | `stage.load` | Reliable | `{ stage_id, stage_name }` |
 | `event` | `snapshot` | Reliable (initial) / Latest-wins (tick) | `{ stage_id, tick, entities[], local_entity_id? }` |
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
 | `event` | `player.respawned` | Reliable | `{ stage_id, character_id, entity_id, position, rotation }` |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
+| `event` | `attack.started` | Reliable | `{ stage_id, attacker_id, target_id }` |
+| `event` | `attack.executed` | Reliable | `{ stage_id, attacker_id, target_id, damage }` |
+| `event` | `attack.stopped` | Reliable | `{ stage_id, attacker_id, target_id }` |
 | `event` | `chat.message` | Reliable | `{ stage_id, character_id, player_name, text }` |
 | `event` | `server.broadcast` | Reliable | Server-wide announcement |
 | `response \| event` | `error` | Reliable | `{ code, message }` |

@@ -20,6 +20,28 @@
             "capacity": 5,
             "respawn_interval": "30s",
             "archetype_id": "/creatures/wildlife/rabbit",
+            "name": "Rabbit",
+            "components": {
+                "attackable": {},
+                "interactable": {
+                    "action": "target.attack",
+                    "label": "Attack",
+                    "range": 3.5
+                },
+                "movement": {
+                    "speed": 2.0
+                },
+                "health": {
+                    "current": 20,
+                    "maximum": 20
+                },
+                "ai_behavior": {
+                    "behavior": "flee"
+                },
+                "ai_state": {
+                    "state": "idle"
+                }
+            },
             "locations": [
                 {
                     "x": 5,
@@ -44,24 +66,5 @@
             ]
         }
     ],
-    "entities": [
-        {
-            "id": "11111111-0000-4000-8000-000000000001",
-            "archetype_id": "/creatures/wildlife/rabbit",
-            "transform": {
-                "position": {
-                    "x": 20,
-                    "y": 0,
-                    "z": 20
-                }
-            },
-            "components": {
-                "interactable": {
-                    "action": "door.open",
-                    "label": "Kill",
-                    "range": 3.5
-                }
-            }
-        }
-    ]
+    "entities": []
 }

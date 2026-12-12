@@ -304,6 +304,71 @@
 		}
 	},
 	{
+		"name": "target_attack_request",
+		"direction": "c2s",
+		"message": {
+			"type": "request",
+			"action": "target.attack",
+			"request_id": "req-interact-3",
+			"payload": {
+				"target_id": "c3333333-3333-4333-8333-333333333333"
+			}
+		}
+	},
+	{
+		"name": "target_attack_response",
+		"direction": "s2c",
+		"message": {
+			"type": "response",
+			"action": "target.attack",
+			"request_id": "req-interact-3",
+			"payload": {
+				"target_id": "c3333333-3333-4333-8333-333333333333",
+				"success": true
+			}
+		}
+	},
+	{
+		"name": "attack_started",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "attack.started",
+			"payload": {
+				"stage_id": "11111111-1111-4111-8111-111111111111",
+				"attacker_id": "a1111111-1111-4111-8111-111111111111",
+				"target_id": "c3333333-3333-4333-8333-333333333333"
+			}
+		}
+	},
+	{
+		"name": "attack_executed",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "attack.executed",
+			"payload": {
+				"stage_id": "11111111-1111-4111-8111-111111111111",
+				"attacker_id": "a1111111-1111-4111-8111-111111111111",
+				"target_id": "c3333333-3333-4333-8333-333333333333",
+				"damage": 5
+			}
+		}
+	},
+	{
+		"name": "attack_stopped",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "attack.stopped",
+			"payload": {
+				"stage_id": "11111111-1111-4111-8111-111111111111",
+				"attacker_id": "a1111111-1111-4111-8111-111111111111",
+				"target_id": "c3333333-3333-4333-8333-333333333333"
+			}
+		}
+	},
+	{
 		"name": "error_response",
 		"direction": "s2c",
 		"message": {

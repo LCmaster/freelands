@@ -7,11 +7,6 @@
             "kind": "creature",
             "category": "wildlife",
             "components": {
-                "interactable": {
-                    "action": "door.open",
-                    "label": "Kill",
-                    "range": 3.5
-                },
                 "movement": {
                     "speed": 2.0
                 },
