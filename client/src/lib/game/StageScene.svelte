@@ -9,6 +9,8 @@
 	interface Props {
 		entities: EntitySnapshot[];
 		localEntityId: string;
+		attackTargetId?: string;
+		recentHits?: Record<string, { damage: number; seq: number }>;
 		stageSize: number;
 		interactive: boolean;
 		onMove?: (x: number, z: number) => void;
@@ -19,6 +21,8 @@
 	let {
 		entities,
 		localEntityId,
+		attackTargetId = '',
+		recentHits = {},
 		stageSize,
 		interactive,
 		onMove,
@@ -66,6 +70,7 @@
 		if (!localEntity) return set;
 		for (const e of entities) {
 			if (!e.interactable) continue;
+			if (e.health && e.health.current <= 0) continue;
 			if (distanceXZ(localEntity, e) <= e.interactable.range) {
 				set[e.id] = true;
 			}
@@ -79,6 +84,7 @@
 		let bestDist = Infinity;
 		for (const e of entities) {
 			if (!e.interactable) continue;
+			if (e.health && e.health.current <= 0) continue;
 			const d = distanceXZ(localEntity, e);
 			if (d <= e.interactable.range && d < bestDist) {
 				bestDist = d;
@@ -243,6 +249,8 @@
 		isLocalPlayer={entity.id === localEntityId}
 		inRange={Boolean(inRangeIds[entity.id])}
 		isPrimaryTarget={entity.id === nearestInteractableId}
+		isAttackTarget={entity.id === attackTargetId}
+		lastHit={recentHits[entity.id]}
 		{interactive}
 		onApproach={() => handleApproach(entity)}
 		onInteract={() => {

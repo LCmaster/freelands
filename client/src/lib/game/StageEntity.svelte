@@ -3,6 +3,7 @@
 	import * as THREE from 'three';
 	import CharacterNameplate from './CharacterNameplate.svelte';
 	import Interactable from './Interactable.svelte';
+	import TargetEntity from './TargetEntity.svelte';
 	import type { EntitySnapshot } from './types';
 
 	interface Props {
@@ -10,6 +11,8 @@
 		isLocalPlayer: boolean;
 		inRange?: boolean;
 		isPrimaryTarget?: boolean;
+		isAttackTarget?: boolean;
+		lastHit?: { damage: number; seq: number };
 		interactive?: boolean;
 		onApproach?: () => void;
 		onInteract?: () => void;
@@ -21,6 +24,8 @@
 		isLocalPlayer,
 		inRange = false,
 		isPrimaryTarget = false,
+		isAttackTarget = false,
+		lastHit,
 		interactive = false,
 		onApproach = () => {},
 		onInteract = () => {},
@@ -81,23 +86,62 @@
 	let headColor = $derived(
 		entity.kind === 'player' ? (isLocalPlayer ? '#818cf8' : '#34d399') : '#fbbf24'
 	);
+	let isEntityDead = $derived(Boolean(entity.health && entity.health.current <= 0));
+	let showNameplate = $derived(
+		entity.kind === 'player' ||
+			entity.kind === 'npc' ||
+			entity.kind === 'creature' ||
+			Boolean(entity.health && entity.interactable?.action === 'target.attack')
+	);
+	let isAttackable = $derived(entity.interactable?.action === 'target.attack');
+	let nameplateY = $derived(entity.kind === 'creature' ? 1.85 : 2.9);
+	let promptY = $derived(entity.kind === 'creature' ? 1.05 : showNameplate ? 1.7 : 2.7);
+	let hitY = $derived(entity.kind === 'creature' ? 1.4 : 2.2);
+	let creatureColor = $derived(isEntityDead ? '#6b645c' : '#d6c7b2');
+	let creatureAccentColor = $derived(isEntityDead ? '#524c46' : '#a8957e');
 </script>
 
 {#snippet meshes()}
 	{#if entity.kind === 'player' || entity.kind === 'npc'}
-		<!-- Stacked cubes: body + head + front visor (+Z) -->
-		<T.Mesh position.y={0.6} castShadow receiveShadow>
-			<T.BoxGeometry args={[1, 1.2, 1]} />
-			<T.MeshStandardMaterial color={bodyColor} roughness={0.6} />
-		</T.Mesh>
-		<T.Mesh position.y={1.525} castShadow receiveShadow>
-			<T.BoxGeometry args={[0.65, 0.65, 0.65]} />
-			<T.MeshStandardMaterial color={headColor} roughness={0.5} />
-		</T.Mesh>
-		<T.Mesh position={[0, 1.55, 0.35]}>
-			<T.BoxGeometry args={[0.35, 0.14, 0.12]} />
-			<T.MeshStandardMaterial color="#f8fafc" roughness={0.3} />
-		</T.Mesh>
+		<T.Group position.y={isEntityDead ? 0.5 : 0} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
+			<!-- Stacked cubes: body + head + front visor (+Z) -->
+			<T.Mesh position.y={0.6} castShadow receiveShadow>
+				<T.BoxGeometry args={[1, 1.2, 1]} />
+				<T.MeshStandardMaterial color={bodyColor} roughness={0.6} />
+			</T.Mesh>
+			<T.Mesh position.y={1.525} castShadow receiveShadow>
+				<T.BoxGeometry args={[0.65, 0.65, 0.65]} />
+				<T.MeshStandardMaterial color={headColor} roughness={0.5} />
+			</T.Mesh>
+			<T.Mesh position={[0, 1.55, 0.35]}>
+				<T.BoxGeometry args={[0.35, 0.14, 0.12]} />
+				<T.MeshStandardMaterial color="#f8fafc" roughness={0.3} />
+			</T.Mesh>
+		</T.Group>
+	{:else if entity.kind === 'creature'}
+		<T.Group position.y={isEntityDead ? 0.22 : 0} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
+			<!-- Creature body + head + ears + tail (+Z forward) -->
+			<T.Mesh position={[0, 0.26, -0.05]} castShadow receiveShadow>
+				<T.BoxGeometry args={[0.58, 0.44, 0.78]} />
+				<T.MeshStandardMaterial color={creatureColor} roughness={0.7} />
+			</T.Mesh>
+			<T.Mesh position={[0, 0.5, 0.32]} castShadow receiveShadow>
+				<T.BoxGeometry args={[0.4, 0.36, 0.4]} />
+				<T.MeshStandardMaterial color={creatureColor} roughness={0.65} />
+			</T.Mesh>
+			<T.Mesh position={[-0.1, 0.78, 0.28]} castShadow>
+				<T.BoxGeometry args={[0.1, 0.28, 0.1]} />
+				<T.MeshStandardMaterial color={creatureAccentColor} roughness={0.7} />
+			</T.Mesh>
+			<T.Mesh position={[0.1, 0.78, 0.28]} castShadow>
+				<T.BoxGeometry args={[0.1, 0.28, 0.1]} />
+				<T.MeshStandardMaterial color={creatureAccentColor} roughness={0.7} />
+			</T.Mesh>
+			<T.Mesh position={[0, 0.24, -0.5]}>
+				<T.BoxGeometry args={[0.2, 0.2, 0.2]} />
+				<T.MeshStandardMaterial color="#f5f5f4" roughness={0.75} />
+			</T.Mesh>
+		</T.Group>
 	{:else if entity.kind === 'location'}
 		<T.Mesh position.y={1.8} castShadow receiveShadow>
 			<T.BoxGeometry args={[6, 3.6, 6]} />
@@ -132,16 +176,24 @@
 {/snippet}
 
 <T.Group name={entity.id} bind:ref={group}>
-	{#if entity.kind === 'player' || entity.kind === 'npc' || entity.kind === 'creature'}
-		<CharacterNameplate name={entity.name} health={entity.health} {isLocalPlayer} />
+	{#if showNameplate}
+		<CharacterNameplate
+			name={entity.name}
+			health={entity.health}
+			{isLocalPlayer}
+			positionY={nameplateY}
+		/>
 	{/if}
-	{#if entity.interactable}
+	<TargetEntity activeTarget={isAttackTarget} isDead={isEntityDead} {lastHit} {hitY} />
+	{#if entity.interactable && !isEntityDead}
 		<Interactable
 			label={entity.interactable.label}
 			range={entity.interactable.range}
 			{inRange}
 			{isPrimaryTarget}
 			{interactive}
+			{isAttackable}
+			{promptY}
 			{onApproach}
 			{onInteract}
 			{onHoverChange}

@@ -35,9 +35,16 @@
 	let isDead = $state(false);
 	let deathMessage = $state('You died');
 	let deathSubtitle = $state('');
+	let attackTargetId = $state('');
+	let recentHits = $state<Record<string, { damage: number; seq: number }>>({});
 
 	let nextMsgId = 1;
+	let nextHitSeq = 1;
 	let intentionalExit = false;
+
+	function entityLabel(id: string): string {
+		return entities.find((e) => e.id === id)?.name || 'target';
+	}
 
 	function formatTime(): string {
 		return new Date().toLocaleTimeString();
@@ -84,6 +91,8 @@
 					stageName = msg.payload.stage_name;
 					entities = [];
 					localEntityId = '';
+					attackTargetId = '';
+					recentHits = {};
 					status = 'loading_stage';
 					addLog('system', 'System', `Loading ${msg.payload.stage_name}...`);
 					connection.sendStageLoaded(msg.payload.stage_id);
@@ -102,7 +111,21 @@
 					entities = msg.payload.entities;
 					break;
 
-				case Action.EntityDied:
+				case Action.EntityDied: {
+					const diedEntity = entities.find((e) => e.id === msg.payload.entity_id);
+					entities = entities.map((e) =>
+						e.id === msg.payload.entity_id && e.health
+							? { ...e, health: { ...e.health, current: 0 } }
+							: e
+					);
+					if (attackTargetId === msg.payload.entity_id) {
+						attackTargetId = '';
+					}
+					if (msg.payload.entity_id in recentHits) {
+						const rest = { ...recentHits };
+						delete rest[msg.payload.entity_id];
+						recentHits = rest;
+					}
 					if (localEntityId && msg.payload.entity_id === localEntityId && !isDead) {
 						if (msg.payload.killer_id) {
 							const killer = entities.find((e) => e.id === msg.payload.killer_id);
@@ -119,6 +142,57 @@
 							addLog('system', 'System', 'You died.');
 						}
 						isDead = true;
+					} else if (msg.payload.entity_id !== localEntityId) {
+						const diedName = diedEntity?.name || 'target';
+						if (localEntityId && msg.payload.killer_id === localEntityId) {
+							addLog('system', 'Combat', `You killed ${diedName}.`);
+						} else if (diedEntity?.name) {
+							addLog('system', 'System', `${diedName} died.`);
+						}
+					}
+					break;
+				}
+
+				case Action.AttackStarted:
+					if (localEntityId && msg.payload.attacker_id === localEntityId) {
+						attackTargetId = msg.payload.target_id;
+						addLog('system', 'Combat', `Attacking ${entityLabel(msg.payload.target_id)}.`);
+					}
+					break;
+
+				case Action.AttackExecuted:
+					recentHits = {
+						...recentHits,
+						[msg.payload.target_id]: { damage: msg.payload.damage, seq: nextHitSeq++ }
+					};
+					if (localEntityId && msg.payload.attacker_id === localEntityId) {
+						addLog(
+							'system',
+							'Combat',
+							`You hit ${entityLabel(msg.payload.target_id)} for ${msg.payload.damage} damage.`
+						);
+					} else if (localEntityId && msg.payload.target_id === localEntityId) {
+						addLog(
+							'error',
+							'Combat',
+							`${entityLabel(msg.payload.attacker_id)} hit you for ${msg.payload.damage} damage.`
+						);
+					}
+					break;
+
+				case Action.AttackStopped:
+					if (localEntityId && msg.payload.attacker_id === localEntityId) {
+						if (attackTargetId === msg.payload.target_id) {
+							attackTargetId = '';
+						}
+						const target = entities.find((e) => e.id === msg.payload.target_id);
+						if (!target?.health || target.health.current > 0) {
+							addLog(
+								'system',
+								'Combat',
+								`Stopped attacking ${entityLabel(msg.payload.target_id)}.`
+							);
+						}
 					}
 					break;
 
@@ -170,6 +244,14 @@
 					);
 					break;
 
+				case Action.TargetAttack:
+					if (!msg.payload.success) {
+						addLog('error', 'Combat', msg.payload.message || 'Cannot attack target.');
+					} else if (msg.payload.message) {
+						addLog('system', 'Combat', msg.payload.message);
+					}
+					break;
+
 				case Action.Error:
 					addLog('error', 'Error', `[${msg.payload.code}] ${msg.payload.message}`);
 					if (
@@ -188,6 +270,8 @@
 		},
 		onError: () => {
 			isDead = false;
+			attackTargetId = '';
+			recentHits = {};
 			if (intentionalExit) return;
 			status = 'error';
 			disconnectReason = 'WebSocket connection error.';
@@ -196,6 +280,8 @@
 		onClose: (code, reason) => {
 			entities = [];
 			isDead = false;
+			attackTargetId = '';
+			recentHits = {};
 			if (intentionalExit) return;
 			if (status !== 'error') {
 				status = 'disconnected';
@@ -217,6 +303,8 @@
 		stageName = '';
 		entities = [];
 		localEntityId = '';
+		attackTargetId = '';
+		recentHits = {};
 		tick = 0;
 		isDead = false;
 		deathMessage = 'You died';
@@ -276,6 +364,8 @@
 			<StageCanvas
 				{entities}
 				{localEntityId}
+				{attackTargetId}
+				{recentHits}
 				stageSize={STAGE_SIZE}
 				interactive={status === 'in_stage' && !isDead}
 				onMove={handleMove}

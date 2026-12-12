@@ -10,6 +10,8 @@
 		inRange: boolean;
 		isPrimaryTarget: boolean;
 		interactive: boolean;
+		isAttackable?: boolean;
+		promptY?: number;
 		onApproach: () => void;
 		onInteract: () => void;
 		onHoverChange?: (hovering: boolean) => void;
@@ -22,6 +24,8 @@
 		inRange,
 		isPrimaryTarget,
 		interactive,
+		isAttackable = false,
+		promptY = 2.7,
 		onApproach,
 		onInteract,
 		onHoverChange,
@@ -33,7 +37,17 @@
 	let showRing = $derived(inRange || hovered || isPrimaryTarget);
 	let showPrompt = $derived(interactive && (hovered || isPrimaryTarget));
 	let ringColor = $derived(
-		inRange ? (hovered || isPrimaryTarget ? '#10b981' : '#34d399') : '#38bdf8'
+		inRange
+			? isAttackable
+				? hovered || isPrimaryTarget
+					? '#ef4444'
+					: '#f87171'
+				: hovered || isPrimaryTarget
+					? '#10b981'
+					: '#34d399'
+			: isAttackable
+				? '#fb923c'
+				: '#38bdf8'
 	);
 
 	function setHovered(next: boolean) {
@@ -96,17 +110,24 @@
 	{/if}
 
 	{#if showPrompt}
-		<HTML position={[0, 2.7, 0]} center pointerEvents="none">
+		<HTML position={[0, promptY, 0]} center pointerEvents="none">
 			<div
-				class="rounded border px-2 py-1 text-xs font-medium whitespace-nowrap shadow-md select-none"
-				class:border-emerald-400={inRange}
-				class:bg-gray-900={true}
-				class:text-emerald-200={inRange}
-				class:border-sky-400={!inRange}
-				class:text-sky-100={!inRange}
+				class="rounded border bg-gray-900 px-2 py-1 text-xs font-medium whitespace-nowrap shadow-md select-none"
+				class:border-emerald-400={inRange && !isAttackable}
+				class:text-emerald-200={inRange && !isAttackable}
+				class:border-red-400={inRange && isAttackable}
+				class:text-red-200={inRange && isAttackable}
+				class:border-sky-400={!inRange && !isAttackable}
+				class:text-sky-100={!inRange && !isAttackable}
+				class:border-amber-400={!inRange && isAttackable}
+				class:text-amber-100={!inRange && isAttackable}
 			>
 				{#if inRange}
-					<span class="mr-1 rounded bg-emerald-600 px-1 py-0.5 text-[10px] font-bold text-white">
+					<span
+						class="mr-1 rounded px-1 py-0.5 text-[10px] font-bold text-white"
+						class:bg-emerald-600={!isAttackable}
+						class:bg-red-600={isAttackable}
+					>
 						E
 					</span>
 					<span>{label}</span>

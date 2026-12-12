@@ -6,6 +6,8 @@
 	interface Props {
 		entities: EntitySnapshot[];
 		localEntityId: string;
+		attackTargetId?: string;
+		recentHits?: Record<string, { damage: number; seq: number }>;
 		stageSize?: number;
 		interactive?: boolean;
 		onMove?: (x: number, z: number) => void;
@@ -15,6 +17,8 @@
 	let {
 		entities,
 		localEntityId,
+		attackTargetId = '',
+		recentHits = {},
 		stageSize = 40,
 		interactive = false,
 		onMove,
@@ -35,6 +39,8 @@
 		<StageScene
 			{entities}
 			{localEntityId}
+			{attackTargetId}
+			{recentHits}
 			{stageSize}
 			{interactive}
 			{onMove}

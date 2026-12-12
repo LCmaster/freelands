@@ -320,4 +320,66 @@ describe('shared protocol fixtures', () => {
 			expect(parseServerMessage(JSON.stringify(bad))).toBeNull();
 		}
 	});
+
+	it('parses attack events and rejects malformed payloads', () => {
+		const startedFixture = validFixtures.find((f) => f.name === 'attack_started');
+		const executedFixture = validFixtures.find((f) => f.name === 'attack_executed');
+		const stoppedFixture = validFixtures.find((f) => f.name === 'attack_stopped');
+		expect(startedFixture).toBeDefined();
+		expect(executedFixture).toBeDefined();
+		expect(stoppedFixture).toBeDefined();
+
+		const started = parseServerMessage(JSON.stringify(startedFixture!.message));
+		expect(started?.action).toBe('attack.started');
+		if (started?.action === 'attack.started') {
+			expect(started.payload.attacker_id).toBe('a1111111-1111-4111-8111-111111111111');
+			expect(started.payload.target_id).toBe('c3333333-3333-4333-8333-333333333333');
+		}
+
+		const executed = parseServerMessage(JSON.stringify(executedFixture!.message));
+		expect(executed?.action).toBe('attack.executed');
+		if (executed?.action === 'attack.executed') {
+			expect(executed.payload.damage).toBe(5);
+		}
+
+		const stopped = parseServerMessage(JSON.stringify(stoppedFixture!.message));
+		expect(stopped?.action).toBe('attack.stopped');
+
+		for (const bad of [
+			{
+				type: 'response',
+				action: 'attack.started',
+				payload: startedFixture!.message.payload
+			},
+			{
+				type: 'event',
+				action: 'attack.started',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					attacker_id: '',
+					target_id: 'c3333333-3333-4333-8333-333333333333'
+				}
+			},
+			{
+				type: 'event',
+				action: 'attack.executed',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					attacker_id: 'a1111111-1111-4111-8111-111111111111',
+					target_id: 'c3333333-3333-4333-8333-333333333333',
+					damage: -1
+				}
+			},
+			{
+				type: 'event',
+				action: 'attack.stopped',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					attacker_id: 'a1111111-1111-4111-8111-111111111111'
+				}
+			}
+		]) {
+			expect(parseServerMessage(JSON.stringify(bad))).toBeNull();
+		}
+	});
 });

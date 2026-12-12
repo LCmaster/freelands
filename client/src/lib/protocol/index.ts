@@ -19,12 +19,19 @@ export const Action = {
 	DoorOpen: 'door.open',
 	DoorClose: 'door.close',
 	NPCTalk: 'npc.talk',
+	TargetAttack: 'target.attack',
+	AttackStarted: 'attack.started',
+	AttackExecuted: 'attack.executed',
+	AttackStopped: 'attack.stopped',
 	ServerBroadcast: 'server.broadcast',
 	Error: 'error'
 } as const;
 
 export type InteractAction =
-	typeof Action.DoorOpen | typeof Action.DoorClose | typeof Action.NPCTalk;
+	| typeof Action.DoorOpen
+	| typeof Action.DoorClose
+	| typeof Action.NPCTalk
+	| typeof Action.TargetAttack;
 
 export const ErrorCategory = {
 	Protocol: 1,
@@ -205,6 +212,25 @@ export interface PlayerRespawnedPayload {
 	rotation: QuatPayload;
 }
 
+export interface AttackStartedPayload {
+	stage_id: string;
+	attacker_id: string;
+	target_id: string;
+}
+
+export interface AttackExecutedPayload {
+	stage_id: string;
+	attacker_id: string;
+	target_id: string;
+	damage: number;
+}
+
+export interface AttackStoppedPayload {
+	stage_id: string;
+	attacker_id: string;
+	target_id: string;
+}
+
 export interface ChatEventPayload {
 	stage_id: string;
 	character_id: string;
@@ -299,6 +325,24 @@ export type ServerMessage =
 			action: typeof Action.PlayerRespawned;
 			request_id?: string;
 			payload: PlayerRespawnedPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.AttackStarted;
+			request_id?: string;
+			payload: AttackStartedPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.AttackExecuted;
+			request_id?: string;
+			payload: AttackExecutedPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.AttackStopped;
+			request_id?: string;
+			payload: AttackStoppedPayload;
 	  }
 	| {
 			type: 'event';
@@ -563,6 +607,69 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				}
 			};
 
+		case Action.AttackStarted:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.attacker_id) ||
+				!isNonEmptyString(p.target_id)
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.AttackStarted,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					stage_id: p.stage_id,
+					attacker_id: p.attacker_id,
+					target_id: p.target_id
+				}
+			};
+
+		case Action.AttackExecuted:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.attacker_id) ||
+				!isNonEmptyString(p.target_id) ||
+				!isFiniteNumber(p.damage) ||
+				p.damage < 0
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.AttackExecuted,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					stage_id: p.stage_id,
+					attacker_id: p.attacker_id,
+					target_id: p.target_id,
+					damage: p.damage
+				}
+			};
+
+		case Action.AttackStopped:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.attacker_id) ||
+				!isNonEmptyString(p.target_id)
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.AttackStopped,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					stage_id: p.stage_id,
+					attacker_id: p.attacker_id,
+					target_id: p.target_id
+				}
+			};
+
 		case Action.ChatMessage:
 			if (
 				parsed.type !== 'event' ||
@@ -599,6 +706,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 		case Action.DoorOpen:
 		case Action.DoorClose:
 		case Action.NPCTalk:
+		case Action.TargetAttack:
 			if (
 				parsed.type !== 'response' ||
 				!isNonEmptyString(p.target_id) ||
