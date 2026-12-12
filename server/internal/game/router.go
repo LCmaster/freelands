@@ -17,6 +17,7 @@ type router struct {
 	sessions *sessionRegistry
 	stages   map[stage.StageID]*stage.Stage
 	tick     *uint64
+	attack   *systems.Attack
 	movement *systems.Movement
 	door     *systems.Door
 	dialogue *systems.Dialogue
@@ -199,6 +200,28 @@ func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
 		TargetID:      evt.TargetID,
 		Success:       true,
 		Message:       greeting,
+	})
+}
+
+func (r *router) handleTargetAttack(evt gameevents.TargetAttackRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+
+	err := r.attack.Attack(s, sess.player.EntityID, evt.TargetID)
+	var msg string
+	if err != nil {
+		msg = err.Error()
+	}
+
+	r.bus.Publish(gameevents.InteractionResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Action:        gameevents.InteractionTargetAttack,
+		TargetID:      evt.TargetID,
+		Success:       err == nil,
+		Message:       msg,
 	})
 }
 

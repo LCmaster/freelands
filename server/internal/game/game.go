@@ -111,6 +111,7 @@ func New(opts Options, bus *events.Bus) *Game {
 	sessions := newSessionRegistry()
 	gameEvents := stage.NewEventBus()
 	stages := make(map[stage.StageID]*stage.Stage)
+	attackSys := systems.NewAttack()
 	movementSys := systems.NewMovement()
 	doorSys := systems.NewDoor()
 	dialogueSys := systems.NewDialogue()
@@ -129,7 +130,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			aiSys, movementSys, respawnSys,
+			aiSys, movementSys, attackSys, respawnSys,
 		},
 		damageSys:     damageSys,
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
@@ -144,6 +145,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		sessions: sessions,
 		stages:   stages,
 		tick:     &g.tick,
+		attack:   attackSys,
 		movement: movementSys,
 		door:     doorSys,
 		dialogue: dialogueSys,
@@ -169,6 +171,58 @@ func New(opts Options, bus *events.Bus) *Game {
 		damageSys.Apply(s, evt)
 	})
 	stage.On(gameEvents, g.handlePlayerRespawn)
+	stage.On(gameEvents, func(evt stage.AttackStartedEvent) {
+		s, ok := g.stages[evt.StageID]
+		if !ok || s == nil {
+			return
+		}
+		recipients := g.router.stageRecipients(s, character.CharacterID{})
+		if len(recipients) == 0 {
+			return
+		}
+
+		g.bus.Publish(gameevents.AttackStarted{
+			Recipients: recipients,
+			StageID:    uuid.UUID(evt.StageID),
+			AttackerID: uuid.UUID(evt.SourceID),
+			TargetID:   uuid.UUID(evt.TargetID),
+		})
+	})
+	stage.On(gameEvents, func(evt stage.AttackExecutedEvent) {
+		s, ok := g.stages[evt.StageID]
+		if !ok || s == nil {
+			return
+		}
+		recipients := g.router.stageRecipients(s, character.CharacterID{})
+		if len(recipients) == 0 {
+			return
+		}
+
+		g.bus.Publish(gameevents.AttackExecuted{
+			Recipients: recipients,
+			StageID:    uuid.UUID(evt.StageID),
+			AttackerID: uuid.UUID(evt.SourceID),
+			TargetID:   uuid.UUID(evt.TargetID),
+			Damage:     evt.Damage,
+		})
+	})
+	stage.On(gameEvents, func(evt stage.AttackStoppedEvent) {
+		s, ok := g.stages[evt.StageID]
+		if !ok || s == nil {
+			return
+		}
+		recipients := g.router.stageRecipients(s, character.CharacterID{})
+		if len(recipients) == 0 {
+			return
+		}
+
+		g.bus.Publish(gameevents.AttackStopped{
+			Recipients: recipients,
+			StageID:    uuid.UUID(evt.StageID),
+			AttackerID: uuid.UUID(evt.SourceID),
+			TargetID:   uuid.UUID(evt.TargetID),
+		})
+	})
 
 	return g
 }
@@ -252,6 +306,11 @@ func (g *Game) subscribeLocked() {
 		events.On(g.bus, func(evt gameevents.NPCTalkRequested) {
 			g.enqueueGameplay("npc.talk", evt.SessionID, evt.CorrelationID, func() {
 				g.router.handleNPCTalk(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.TargetAttackRequested) {
+			g.enqueueGameplay("target.attack", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleTargetAttack(evt)
 			})
 		}),
 	)

@@ -1,6 +1,7 @@
 package stage
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -21,9 +22,10 @@ const (
 	DefaultSpawnPoint      SpawnPointID = "default"
 	interactRangeTolerance              = 0.15
 
-	ActionDoorOpen  = "door.open"
-	ActionDoorClose = "door.close"
-	ActionNPCTalk   = "npc.talk"
+	ActionDoorOpen     = "door.open"
+	ActionDoorClose    = "door.close"
+	ActionNPCTalk      = "npc.talk"
+	ActionTargetAttack = "target.attack"
 )
 
 func NewStageID() StageID {
@@ -70,8 +72,10 @@ type SpawnSource struct {
 	Radius          int32
 	Capacity        int32
 	Archetype       string
+	Name            string
 	RespawnInterval time.Duration
 	Locations       []Vec3
+	Components      map[string]json.RawMessage
 }
 
 // Player is the runtime glue binding persistent character.Character data to
@@ -175,9 +179,11 @@ func (s *Stage) SetSpawnSource(def SpawnSourceDefinition) {
 	s.SpawnSources[def.ArchetypeID] = SpawnSource{
 		Radius:          def.Radius,
 		Capacity:        def.Capacity,
+		Name:            def.Name,
 		Archetype:       def.ArchetypeID,
 		RespawnInterval: time.Duration(def.RespawnInterval),
 		Locations:       append([]Vec3(nil), def.Locations...),
+		Components:      def.Components,
 	}
 }
 
@@ -199,12 +205,15 @@ func (s *Stage) ResolveRandomSpawnLocation(arch string) (Transform, bool) {
 	return NewTransform(sources.Locations[rand.IntN(len(sources.Locations))]), true
 }
 
-func (s *Stage) SpawnEntity(id EntityID, kind EntityKind, archetypeID string, tr Transform) EntityID {
+func (s *Stage) SpawnEntity(id EntityID, name string, kind EntityKind, archetypeID string, tr Transform) EntityID {
 	id = s.ECS.CreateEntity(id)
-	Set(s.ECS, id, IdentityComponent{
+	idCmp := Set(s.ECS, id, IdentityComponent{
 		Kind:        kind,
 		ArchetypeID: archetypeID,
 	})
+	if name != "" {
+		idCmp.Name = name
+	}
 	Set(s.ECS, id, tr)
 	return id
 }
@@ -294,7 +303,7 @@ func (s *Stage) AddNPC(npc *NPC, transform Transform) EntityID {
 		entityID = uuid.New()
 	}
 
-	entityID = s.SpawnEntity(entityID, EntityNPC, npc.ArchetypeID, transform)
+	entityID = s.SpawnEntity(entityID, npc.Name, EntityNPC, npc.ArchetypeID, transform)
 
 	npc.EntityID = entityID
 	s.NPCs[npc.ID] = npc
@@ -342,7 +351,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 		}
 	}
 
-	entityID = s.SpawnEntity(entityID, EntityPlayer, "", spawn)
+	entityID = s.SpawnEntity(entityID, "", EntityPlayer, "", spawn)
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
 	Set(s.ECS, entityID, p.Health)
 
@@ -473,11 +482,19 @@ func (s *Stage) Populate() error {
 					break
 				}
 
-				entityID := s.SpawnEntity(uuid.New(), archDef.Kind, arch, RandomPointInRadius(tr.Position, source.Radius))
+				entityID := s.SpawnEntity(uuid.New(), source.Name, archDef.Kind, arch, RandomPointInRadius(tr.Position, source.Radius))
 
 				if err := applyComponents(s.ECS, entityID, archDef.Components, s.Appliers); err != nil {
 					return fmt.Errorf(
 						"populating stage %s: applying components for archetype %s: %w",
+						s.Slug,
+						archDef.ID,
+						err,
+					)
+				}
+				if err := applyComponents(s.ECS, entityID, source.Components, s.Appliers); err != nil {
+					return fmt.Errorf(
+						"populating stage %s: applying source components for entity %s: %w",
 						s.Slug,
 						archDef.ID,
 						err,

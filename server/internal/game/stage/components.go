@@ -15,6 +15,7 @@ const (
 type IdentityComponent struct {
 	Kind        EntityKind
 	ArchetypeID string
+	Name        string `json:"name,omitempty"`
 }
 
 func (IdentityComponent) ComponentName() string { return "identity" }
@@ -139,3 +140,20 @@ type AIStateComponent struct {
 }
 
 func (AIStateComponent) ComponentName() string { return "ai_state" }
+
+type AttackableComponent struct{}
+
+func (AttackableComponent) ComponentName() string { return "attackable" }
+
+type AttackComponent struct {
+	LastAttackedAt time.Time
+	Cooldown       time.Duration
+}
+
+func (AttackComponent) ComponentName() string { return "attack" }
+
+type TargetComponent struct {
+	TargetID EntityID
+}
+
+func (TargetComponent) ComponentName() string { return "target" }

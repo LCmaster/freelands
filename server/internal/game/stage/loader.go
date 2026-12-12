@@ -50,11 +50,13 @@ func (s SpawnPointData) toTransform() Transform {
 }
 
 type SpawnSourceDefinition struct {
-	ArchetypeID     string   `json:"archetype_id"`
-	Capacity        int32    `json:"capacity"`
-	Radius          int32    `json:"radius"`
-	RespawnInterval Duration `json:"respawn_interval"`
-	Locations       []Vec3   `json:"locations,omitempty"`
+	ArchetypeID     string                     `json:"archetype_id"`
+	Capacity        int32                      `json:"capacity"`
+	Radius          int32                      `json:"radius"`
+	Name            string                     `json:"name"`
+	RespawnInterval Duration                   `json:"respawn_interval"`
+	Locations       []Vec3                     `json:"locations,omitempty"`
+	Components      map[string]json.RawMessage `json:"components,omitempty"`
 }
 
 type ArchetypeDef struct {
@@ -128,6 +130,8 @@ func newComponentRegistry() map[string]componentApplier {
 	registerDataComponent[DialogueComponent](reg)
 	registerDataComponent[AIBehaviorComponent](reg)
 	registerDataComponent[AIStateComponent](reg)
+	registerDataComponent[TargetComponent](reg)
+	registerDataComponent[AttackableComponent](reg)
 	return reg
 }
 
@@ -353,7 +357,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 			}
 			stage.AddNPC(npc, ent.Transform.toTransform())
 		} else {
-			stage.SpawnEntity(eid, kind, ent.ArchetypeID, ent.Transform.toTransform())
+			stage.SpawnEntity(eid, ent.Name, kind, ent.ArchetypeID, ent.Transform.toTransform())
 		}
 
 		if hasArch {

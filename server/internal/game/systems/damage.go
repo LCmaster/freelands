@@ -54,6 +54,21 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	}
 
 	if health.IsDead() {
+		if targetCmp, hasTarget := stage.Get[stage.TargetComponent](s.ECS, evt.Target); hasTarget {
+			targetID := targetCmp.TargetID
+			stage.Remove[stage.TargetComponent](s.ECS, evt.Target)
+			stage.Remove[stage.AttackComponent](s.ECS, evt.Target)
+			if s.Events != nil {
+				s.Events.Emit(stage.AttackStoppedEvent{
+					StageID:  s.ID,
+					SourceID: evt.Target,
+					TargetID: targetID,
+				})
+			}
+		} else {
+			stage.Remove[stage.AttackComponent](s.ECS, evt.Target)
+		}
+
 		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, evt.Target); ok {
 			mc.Path = nil
 			mc.NextWaypoint = 0

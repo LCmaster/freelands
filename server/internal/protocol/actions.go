@@ -14,6 +14,10 @@ const (
 	ActionDoorOpen        = "door.open"
 	ActionDoorClose       = "door.close"
 	ActionNPCTalk         = "npc.talk"
+	ActionTargetAttack    = "target.attack"
+	ActionAttackStarted   = "attack.started"
+	ActionAttackExecuted  = "attack.executed"
+	ActionAttackStopped   = "attack.stopped"
 	ActionServerBroadcast = "server.broadcast"
 	ActionError           = "error"
 )

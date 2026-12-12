@@ -44,6 +44,31 @@ type DamageEvent struct {
 	RawAmount float64
 }
 
+type AttackEvent struct {
+	StageID StageID
+	Target  EntityID
+	Source  EntityID
+}
+
+type AttackStartedEvent struct {
+	StageID  StageID
+	SourceID EntityID
+	TargetID EntityID
+}
+
+type AttackExecutedEvent struct {
+	StageID  StageID
+	SourceID EntityID
+	TargetID EntityID
+	Damage   int32
+}
+
+type AttackStoppedEvent struct {
+	StageID  StageID
+	SourceID EntityID
+	TargetID EntityID
+}
+
 type EntityDiedEvent struct {
 	StageID        StageID
 	EntityID       EntityID

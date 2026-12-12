@@ -194,6 +194,49 @@ func (a *gameAdapter) subscribe() []func() {
 				a.hub.Send(sid, msg)
 			}
 		}),
+		events.On(a.bus, func(evt gameevents.AttackStarted) {
+			msg, err := protocol.NewEvent(protocol.ActionAttackStarted, protocol.AttackStartedPayload{
+				StageID:    evt.StageID.String(),
+				AttackerID: evt.AttackerID.String(),
+				TargetID:   evt.TargetID.String(),
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode attack.started event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				a.hub.Send(sid, msg)
+			}
+		}),
+		events.On(a.bus, func(evt gameevents.AttackExecuted) {
+			msg, err := protocol.NewEvent(protocol.ActionAttackExecuted, protocol.AttackExecutedPayload{
+				StageID:    evt.StageID.String(),
+				AttackerID: evt.AttackerID.String(),
+				TargetID:   evt.TargetID.String(),
+				Damage:     evt.Damage,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode attack.executed event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				a.hub.Send(sid, msg)
+			}
+		}),
+		events.On(a.bus, func(evt gameevents.AttackStopped) {
+			msg, err := protocol.NewEvent(protocol.ActionAttackStopped, protocol.AttackStoppedPayload{
+				StageID:    evt.StageID.String(),
+				AttackerID: evt.AttackerID.String(),
+				TargetID:   evt.TargetID.String(),
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode attack.stopped event", logger.Err(err))
+				return
+			}
+			for _, sid := range evt.Recipients {
+				a.hub.Send(sid, msg)
+			}
+		}),
 	}
 }
 
@@ -249,7 +292,7 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			Text:          req.Text,
 		})
 
-	case protocol.ActionDoorOpen, protocol.ActionDoorClose, protocol.ActionNPCTalk:
+	case protocol.ActionDoorOpen, protocol.ActionDoorClose, protocol.ActionNPCTalk, protocol.ActionTargetAttack:
 		req, err := protocol.DecodePayload[protocol.InteractRequestPayload](msg)
 		if err != nil {
 			a.sendDecodeError(sessionID, msg.RequestID, err)
@@ -267,6 +310,8 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.bus.Publish(gameevents.DoorCloseRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
 		case protocol.ActionNPCTalk:
 			a.bus.Publish(gameevents.NPCTalkRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
+		case protocol.ActionTargetAttack:
+			a.bus.Publish(gameevents.TargetAttackRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
 		}
 
 	default:
@@ -345,6 +390,8 @@ func mapInteractionAction(action gameevents.InteractionAction) (string, bool) {
 		return protocol.ActionDoorClose, true
 	case gameevents.InteractionNPCTalk:
 		return protocol.ActionNPCTalk, true
+	case gameevents.InteractionTargetAttack:
+		return protocol.ActionTargetAttack, true
 	default:
 		return "", false
 	}

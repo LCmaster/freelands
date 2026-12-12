@@ -28,6 +28,7 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		{domain: gameevents.InteractionDoorOpen, wire: protocol.ActionDoorOpen},
 		{domain: gameevents.InteractionDoorClose, wire: protocol.ActionDoorClose},
 		{domain: gameevents.InteractionNPCTalk, wire: protocol.ActionNPCTalk},
+		{domain: gameevents.InteractionTargetAttack, wire: protocol.ActionTargetAttack},
 	}
 	for _, tc := range supported {
 		got, ok := mapInteractionAction(tc.domain)
@@ -243,6 +244,63 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		respawnPayload.EntityID != target.String() ||
 		respawnPayload.Position.X != 20 {
 		t.Fatalf("unexpected player.respawned payload: %+v err=%v", respawnPayload, err)
+	}
+
+	// AttackStarted, AttackExecuted, and AttackStopped broadcast reliably.
+	bus.Publish(gameevents.AttackStarted{
+		Recipients: []uuid.UUID{sid},
+		StageID:    stageID,
+		AttackerID: killerID,
+		TargetID:   target,
+	})
+	atkStartMsg := <-c.reliable
+	if atkStartMsg.Action != protocol.ActionAttackStarted || atkStartMsg.Type != protocol.MsgEvent {
+		t.Fatalf("expected reliable attack.started event, got %+v", atkStartMsg)
+	}
+	atkStartPayload, err := protocol.DecodePayload[protocol.AttackStartedPayload](atkStartMsg)
+	if err != nil ||
+		atkStartPayload.StageID != stageID.String() ||
+		atkStartPayload.AttackerID != killerID.String() ||
+		atkStartPayload.TargetID != target.String() {
+		t.Fatalf("unexpected attack.started payload: %+v err=%v", atkStartPayload, err)
+	}
+
+	bus.Publish(gameevents.AttackExecuted{
+		Recipients: []uuid.UUID{sid},
+		StageID:    stageID,
+		AttackerID: killerID,
+		TargetID:   target,
+		Damage:     5,
+	})
+	atkExecMsg := <-c.reliable
+	if atkExecMsg.Action != protocol.ActionAttackExecuted || atkExecMsg.Type != protocol.MsgEvent {
+		t.Fatalf("expected reliable attack.executed event, got %+v", atkExecMsg)
+	}
+	atkExecPayload, err := protocol.DecodePayload[protocol.AttackExecutedPayload](atkExecMsg)
+	if err != nil ||
+		atkExecPayload.StageID != stageID.String() ||
+		atkExecPayload.AttackerID != killerID.String() ||
+		atkExecPayload.TargetID != target.String() ||
+		atkExecPayload.Damage != 5 {
+		t.Fatalf("unexpected attack.executed payload: %+v err=%v", atkExecPayload, err)
+	}
+
+	bus.Publish(gameevents.AttackStopped{
+		Recipients: []uuid.UUID{sid},
+		StageID:    stageID,
+		AttackerID: killerID,
+		TargetID:   target,
+	})
+	atkStopMsg := <-c.reliable
+	if atkStopMsg.Action != protocol.ActionAttackStopped || atkStopMsg.Type != protocol.MsgEvent {
+		t.Fatalf("expected reliable attack.stopped event, got %+v", atkStopMsg)
+	}
+	atkStopPayload, err := protocol.DecodePayload[protocol.AttackStoppedPayload](atkStopMsg)
+	if err != nil ||
+		atkStopPayload.StageID != stageID.String() ||
+		atkStopPayload.AttackerID != killerID.String() ||
+		atkStopPayload.TargetID != target.String() {
+		t.Fatalf("unexpected attack.stopped payload: %+v err=%v", atkStopPayload, err)
 	}
 }
 

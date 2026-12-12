@@ -37,6 +37,7 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 
 	view := gameevents.EntityView{
 		ID:          uuid.UUID(id),
+		Name:        ident.Name,
 		Kind:        string(kind),
 		ArchetypeID: archetypeID,
 		Position: gameevents.Vec3{
@@ -96,6 +97,8 @@ func mapStageInteractionAction(action string) (gameevents.InteractionAction, boo
 		return gameevents.InteractionDoorClose, true
 	case stage.ActionNPCTalk:
 		return gameevents.InteractionNPCTalk, true
+	case stage.ActionTargetAttack:
+		return gameevents.InteractionTargetAttack, true
 	default:
 		return 0, false
 	}

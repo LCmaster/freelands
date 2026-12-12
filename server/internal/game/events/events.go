@@ -64,6 +64,7 @@ const (
 	InteractionDoorOpen InteractionAction = iota + 1
 	InteractionDoorClose
 	InteractionNPCTalk
+	InteractionTargetAttack
 )
 
 func (a InteractionAction) String() string {
@@ -74,6 +75,8 @@ func (a InteractionAction) String() string {
 		return "door.close"
 	case InteractionNPCTalk:
 		return "npc.talk"
+	case InteractionTargetAttack:
+		return "target.attack"
 	default:
 		return "unknown"
 	}
@@ -113,6 +116,12 @@ type DoorCloseRequested struct {
 }
 
 type NPCTalkRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+}
+
+type TargetAttackRequested struct {
 	SessionID     uuid.UUID
 	CorrelationID string
 	TargetID      uuid.UUID
@@ -195,4 +204,26 @@ type PlayerRespawned struct {
 	EntityID    uuid.UUID
 	Position    Vec3
 	Rotation    Quat
+}
+
+type AttackStarted struct {
+	Recipients []uuid.UUID
+	StageID    uuid.UUID
+	AttackerID uuid.UUID
+	TargetID   uuid.UUID
+}
+
+type AttackExecuted struct {
+	Recipients []uuid.UUID
+	StageID    uuid.UUID
+	AttackerID uuid.UUID
+	TargetID   uuid.UUID
+	Damage     int32
+}
+
+type AttackStopped struct {
+	Recipients []uuid.UUID
+	StageID    uuid.UUID
+	AttackerID uuid.UUID
+	TargetID   uuid.UUID
 }

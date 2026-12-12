@@ -199,6 +199,24 @@ type PlayerRespawnedPayload struct {
 	Rotation    QuatPayload `json:"rotation"`
 }
 
+type AttackStartedPayload struct {
+	StageID    string `json:"stage_id"`
+	AttackerID string `json:"attacker_id"`
+	TargetID   string `json:"target_id"`
+}
+
+type AttackExecutedPayload struct {
+	StageID    string `json:"stage_id"`
+	AttackerID string `json:"attacker_id"`
+	TargetID   string `json:"target_id"`
+	Damage     int32  `json:"damage"`
+}
+type AttackStoppedPayload struct {
+	StageID    string `json:"stage_id"`
+	AttackerID string `json:"attacker_id"`
+	TargetID   string `json:"target_id"`
+}
+
 type ChatEventPayload struct {
 	StageID     string `json:"stage_id"`
 	CharacterID string `json:"character_id"`
