@@ -212,6 +212,60 @@ func TestInnCellarCatalogAndRatSpawns(t *testing.T) {
 	}
 }
 
+func TestPopulateAttachesSpawnOriginAndRespectsBounds(t *testing.T) {
+	catalog, err := stage.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("LoadCatalog failed: %v", err)
+	}
+
+	for _, slug := range []string{"inn_cellar", "town_skirt_forest"} {
+		s, err := catalog.ResolveStage(slug)
+		if err != nil {
+			t.Fatalf("ResolveStage(%q) failed: %v", slug, err)
+		}
+
+		checked := 0
+		for id := range s.ECS.Entities() {
+			ident, ok := stage.Get[stage.IdentityComponent](s.ECS, id)
+			if !ok || ident.Kind != stage.EntityCreature {
+				continue
+			}
+			checked++
+
+			source, ok := s.SpawnSources[ident.ArchetypeID]
+			if !ok {
+				t.Fatalf("%s: missing SpawnSource for creature %s (%s)", slug, id, ident.ArchetypeID)
+			}
+			origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, id)
+			if !ok {
+				t.Fatalf("%s: expected SpawnOriginComponent on creature %s", slug, id)
+			}
+			if origin.Radius != source.Radius {
+				t.Fatalf("%s: expected SpawnOrigin.Radius=%d, got %d", slug, source.Radius, origin.Radius)
+			}
+			if !slices.Contains(source.Locations, origin.Position) {
+				t.Fatalf("%s: SpawnOrigin.Position %v not in source.Locations %v", slug, origin.Position, source.Locations)
+			}
+
+			tr, ok := stage.Get[stage.Transform](s.ECS, id)
+			if !ok {
+				t.Fatalf("%s: missing Transform on creature %s", slug, id)
+			}
+			if !s.IsInBounds(tr.Position) {
+				t.Fatalf("%s: expected creature %s position %v within stage bounds", slug, id, tr.Position)
+			}
+			dx := tr.Position.X - origin.Position.X
+			dz := tr.Position.Z - origin.Position.Z
+			if dist := math.Hypot(dx, dz); dist > float64(origin.Radius)+1e-9 {
+				t.Fatalf("%s: expected creature %s within radius %d of %v (got %.4f)", slug, id, origin.Radius, origin.Position, dist)
+			}
+		}
+		if checked == 0 {
+			t.Fatalf("%s: expected at least 1 spawned creature", slug)
+		}
+	}
+}
+
 func TestAddAndRemovePlayerEntityLifecycle(t *testing.T) {
 	s := &stage.Stage{
 		ID:      stage.StageID(uuid.New()),

@@ -159,3 +159,10 @@ type TargetComponent struct {
 }
 
 func (TargetComponent) ComponentName() string { return "target" }
+
+type SpawnOriginComponent struct {
+	Position Vec3  `json:"position"`
+	Radius   int32 `json:"radius"`
+}
+
+func (SpawnOriginComponent) ComponentName() string { return "spawn_origin" }

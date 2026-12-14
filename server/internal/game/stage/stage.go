@@ -155,6 +155,16 @@ func (s *Stage) ClampPosition(pos Vec3) Vec3 {
 	return pos
 }
 
+func (s *Stage) IsInBounds(pos Vec3) bool {
+	if s.Width > 0 && (pos.X < 0 || pos.X > float64(s.Width)) {
+		return false
+	}
+	if s.Height > 0 && (pos.Z < 0 || pos.Z > float64(s.Height)) {
+		return false
+	}
+	return true
+}
+
 func (s *Stage) SetSpawnPoint(id SpawnPointID, tr Transform) {
 	tr.Rotation = tr.Rotation.Normalize()
 	if tr.Scale == (Vec3{}) {
@@ -473,6 +483,23 @@ func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.Chara
 	return attr, nil
 }
 
+const maxRadiusSampleAttempts = 8
+
+func (s *Stage) RandomPointInRadius(center Vec3, radius int32) Vec3 {
+	if radius <= 0 {
+		return s.ClampPosition(center)
+	}
+	var pt Vec3
+	for range maxRadiusSampleAttempts {
+		pt = RandomPointInRadius(center, radius).Position
+		pt.Y = center.Y
+		if s.IsInBounds(pt) {
+			return pt
+		}
+	}
+	return s.ClampPosition(pt)
+}
+
 func (s *Stage) Populate() error {
 	for arch, source := range s.SpawnSources {
 		if archDef, ok := s.Archetypes[arch]; ok {
@@ -482,7 +509,12 @@ func (s *Stage) Populate() error {
 					break
 				}
 
-				entityID := s.SpawnEntity(uuid.New(), source.Name, archDef.Kind, arch, RandomPointInRadius(tr.Position, source.Radius))
+				spawnTr := NewTransform(s.RandomPointInRadius(tr.Position, source.Radius))
+				entityID := s.SpawnEntity(uuid.New(), source.Name, archDef.Kind, arch, spawnTr)
+				Set(s.ECS, entityID, SpawnOriginComponent{
+					Position: tr.Position,
+					Radius:   source.Radius,
+				})
 
 				if err := applyComponents(s.ECS, entityID, archDef.Components, s.Appliers); err != nil {
 					return fmt.Errorf(

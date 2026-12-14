@@ -42,7 +42,12 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 			}
 		case stage.AIStateIdle:
 			if time.Now().After(aiStateCmp.StateSince.Add(aiStateCmp.StateDuration)) {
-				dest := randomDestination(s)
+				var dest stage.Vec3
+				if origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, id); ok && origin.Radius > 0 {
+					dest = s.RandomPointInRadius(origin.Position, origin.Radius)
+				} else {
+					dest = randomDestination(s)
+				}
 				moveCmp.Path = []stage.Vec3{dest}
 				moveCmp.NextWaypoint = 0
 				aiStateCmp.State = stage.AIStateWander
