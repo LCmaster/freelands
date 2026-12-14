@@ -94,11 +94,17 @@
 			Boolean(entity.health && entity.interactable?.action === 'target.attack')
 	);
 	let isAttackable = $derived(entity.interactable?.action === 'target.attack');
-	let nameplateY = $derived(entity.kind === 'creature' ? 1.85 : 2.9);
-	let promptY = $derived(entity.kind === 'creature' ? 1.05 : showNameplate ? 1.7 : 2.7);
-	let hitY = $derived(entity.kind === 'creature' ? 1.4 : 2.2);
+	let isRat = $derived(entity.archetype_id === '/creatures/wildlife/rat');
+	let nameplateY = $derived(isRat ? 1.45 : entity.kind === 'creature' ? 1.85 : 2.9);
+	let promptY = $derived(
+		isRat ? 0.85 : entity.kind === 'creature' ? 1.05 : showNameplate ? 1.7 : 2.7
+	);
+	let hitY = $derived(isRat ? 1.15 : entity.kind === 'creature' ? 1.4 : 2.2);
 	let creatureColor = $derived(isEntityDead ? '#6b645c' : '#d6c7b2');
 	let creatureAccentColor = $derived(isEntityDead ? '#524c46' : '#a8957e');
+	let ratBodyColor = $derived(isEntityDead ? '#4b4642' : '#57534e');
+	let ratAccentColor = $derived(isEntityDead ? '#3f3a36' : '#78716c');
+	let ratTailColor = $derived(isEntityDead ? '#6b5e5a' : '#d6a3a3');
 </script>
 
 {#snippet meshes()}
@@ -119,29 +125,59 @@
 			</T.Mesh>
 		</T.Group>
 	{:else if entity.kind === 'creature'}
-		<T.Group position.y={isEntityDead ? 0.22 : 0} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
-			<!-- Creature body + head + ears + tail (+Z forward) -->
-			<T.Mesh position={[0, 0.26, -0.05]} castShadow receiveShadow>
-				<T.BoxGeometry args={[0.58, 0.44, 0.78]} />
-				<T.MeshStandardMaterial color={creatureColor} roughness={0.7} />
-			</T.Mesh>
-			<T.Mesh position={[0, 0.5, 0.32]} castShadow receiveShadow>
-				<T.BoxGeometry args={[0.4, 0.36, 0.4]} />
-				<T.MeshStandardMaterial color={creatureColor} roughness={0.65} />
-			</T.Mesh>
-			<T.Mesh position={[-0.1, 0.78, 0.28]} castShadow>
-				<T.BoxGeometry args={[0.1, 0.28, 0.1]} />
-				<T.MeshStandardMaterial color={creatureAccentColor} roughness={0.7} />
-			</T.Mesh>
-			<T.Mesh position={[0.1, 0.78, 0.28]} castShadow>
-				<T.BoxGeometry args={[0.1, 0.28, 0.1]} />
-				<T.MeshStandardMaterial color={creatureAccentColor} roughness={0.7} />
-			</T.Mesh>
-			<T.Mesh position={[0, 0.24, -0.5]}>
-				<T.BoxGeometry args={[0.2, 0.2, 0.2]} />
-				<T.MeshStandardMaterial color="#f5f5f4" roughness={0.75} />
-			</T.Mesh>
-		</T.Group>
+		{#if isRat}
+			<T.Group position.y={isEntityDead ? 0.14 : 0} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
+				<!-- Rat body + snout + nose + round ears + long tail (+Z forward) -->
+				<T.Mesh position={[0, 0.14, -0.02]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.36, 0.24, 0.56]} />
+					<T.MeshStandardMaterial color={ratBodyColor} roughness={0.75} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.18, 0.34]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.24, 0.18, 0.28]} />
+					<T.MeshStandardMaterial color={ratBodyColor} roughness={0.7} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.16, 0.5]}>
+					<T.BoxGeometry args={[0.08, 0.07, 0.08]} />
+					<T.MeshStandardMaterial color={ratTailColor} roughness={0.6} />
+				</T.Mesh>
+				<T.Mesh position={[-0.1, 0.29, 0.24]} castShadow>
+					<T.BoxGeometry args={[0.09, 0.1, 0.06]} />
+					<T.MeshStandardMaterial color={ratAccentColor} roughness={0.75} />
+				</T.Mesh>
+				<T.Mesh position={[0.1, 0.29, 0.24]} castShadow>
+					<T.BoxGeometry args={[0.09, 0.1, 0.06]} />
+					<T.MeshStandardMaterial color={ratAccentColor} roughness={0.75} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.1, -0.54]}>
+					<T.BoxGeometry args={[0.05, 0.05, 0.55]} />
+					<T.MeshStandardMaterial color={ratTailColor} roughness={0.65} />
+				</T.Mesh>
+			</T.Group>
+		{:else}
+			<T.Group position.y={isEntityDead ? 0.22 : 0} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
+				<!-- Creature body + head + ears + tail (+Z forward) -->
+				<T.Mesh position={[0, 0.26, -0.05]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.58, 0.44, 0.78]} />
+					<T.MeshStandardMaterial color={creatureColor} roughness={0.7} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.5, 0.32]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.4, 0.36, 0.4]} />
+					<T.MeshStandardMaterial color={creatureColor} roughness={0.65} />
+				</T.Mesh>
+				<T.Mesh position={[-0.1, 0.78, 0.28]} castShadow>
+					<T.BoxGeometry args={[0.1, 0.28, 0.1]} />
+					<T.MeshStandardMaterial color={creatureAccentColor} roughness={0.7} />
+				</T.Mesh>
+				<T.Mesh position={[0.1, 0.78, 0.28]} castShadow>
+					<T.BoxGeometry args={[0.1, 0.28, 0.1]} />
+					<T.MeshStandardMaterial color={creatureAccentColor} roughness={0.7} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.24, -0.5]}>
+					<T.BoxGeometry args={[0.2, 0.2, 0.2]} />
+					<T.MeshStandardMaterial color="#f5f5f4" roughness={0.75} />
+				</T.Mesh>
+			</T.Group>
+		{/if}
 	{:else if entity.kind === 'location'}
 		<T.Mesh position.y={1.8} castShadow receiveShadow>
 			<T.BoxGeometry args={[6, 3.6, 6]} />
@@ -167,6 +203,125 @@
 				<T.MeshStandardMaterial color="#713f12" roughness={0.75} />
 			</T.Mesh>
 		</T.Group>
+	{:else if entity.archetype_id === '/props/inn/wooden_crate'}
+		<!-- Wooden crate: recessed plank core + outer timber frame + lid slats + diagonal braces -->
+		<T.Mesh position={[0, 0.52, 0]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.92, 0.9, 0.92]} />
+			<T.MeshStandardMaterial color="#a16207" roughness={0.85} />
+		</T.Mesh>
+		<!-- Bottom frame rails -->
+		<T.Mesh position={[0, 0.06, -0.47]} castShadow receiveShadow>
+			<T.BoxGeometry args={[1.06, 0.12, 0.12]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.06, 0.47]} castShadow receiveShadow>
+			<T.BoxGeometry args={[1.06, 0.12, 0.12]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[-0.47, 0.06, 0]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.12, 0.12, 0.82]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[0.47, 0.06, 0]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.12, 0.12, 0.82]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<!-- Top frame rails -->
+		<T.Mesh position={[0, 0.98, -0.47]} castShadow receiveShadow>
+			<T.BoxGeometry args={[1.06, 0.12, 0.12]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.98, 0.47]} castShadow receiveShadow>
+			<T.BoxGeometry args={[1.06, 0.12, 0.12]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[-0.47, 0.98, 0]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.12, 0.12, 0.82]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[0.47, 0.98, 0]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.12, 0.12, 0.82]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<!-- Corner posts -->
+		<T.Mesh position={[-0.47, 0.52, -0.47]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.12, 0.8, 0.12]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[0.47, 0.52, -0.47]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.12, 0.8, 0.12]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[-0.47, 0.52, 0.47]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.12, 0.8, 0.12]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[0.47, 0.52, 0.47]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.12, 0.8, 0.12]} />
+			<T.MeshStandardMaterial color="#713f12" roughness={0.8} />
+		</T.Mesh>
+		<!-- Top lid slats -->
+		<T.Mesh position={[0, 0.99, -0.27]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.82, 0.04, 0.23]} />
+			<T.MeshStandardMaterial color="#b47619" roughness={0.82} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.99, 0]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.82, 0.04, 0.23]} />
+			<T.MeshStandardMaterial color="#b47619" roughness={0.82} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.99, 0.27]} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.82, 0.04, 0.23]} />
+			<T.MeshStandardMaterial color="#b47619" roughness={0.82} />
+		</T.Mesh>
+		<!-- Diagonal cross-braces -->
+		<T.Mesh position={[0, 0.52, 0.48]} rotation.z={Math.PI / 4} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.95, 0.1, 0.04]} />
+			<T.MeshStandardMaterial color="#854d0e" roughness={0.82} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.52, -0.48]} rotation.z={Math.PI / 4} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.95, 0.1, 0.04]} />
+			<T.MeshStandardMaterial color="#854d0e" roughness={0.82} />
+		</T.Mesh>
+		<T.Mesh position={[0.48, 0.52, 0]} rotation.x={Math.PI / 4} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.04, 0.1, 0.95]} />
+			<T.MeshStandardMaterial color="#854d0e" roughness={0.82} />
+		</T.Mesh>
+		<T.Mesh position={[-0.48, 0.52, 0]} rotation.x={Math.PI / 4} castShadow receiveShadow>
+			<T.BoxGeometry args={[0.04, 0.1, 0.95]} />
+			<T.MeshStandardMaterial color="#854d0e" roughness={0.82} />
+		</T.Mesh>
+	{:else if entity.archetype_id === '/props/inn/provision_barrel'}
+		<!-- Provision barrel: tapered wood cylinder + top lid + iron hoops -->
+		<T.Mesh position={[0, 0.525, 0]} castShadow receiveShadow>
+			<T.CylinderGeometry args={[0.42, 0.38, 1.05, 14]} />
+			<T.MeshStandardMaterial color="#854d0e" roughness={0.8} />
+		</T.Mesh>
+		<T.Mesh position={[0, 1.04, 0]}>
+			<T.CylinderGeometry args={[0.35, 0.35, 0.04, 14]} />
+			<T.MeshStandardMaterial color="#5c2e0e" roughness={0.85} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.78, 0]}>
+			<T.CylinderGeometry args={[0.435, 0.43, 0.08, 14]} />
+			<T.MeshStandardMaterial color="#334155" metalness={0.5} roughness={0.45} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.26, 0]}>
+			<T.CylinderGeometry args={[0.415, 0.41, 0.08, 14]} />
+			<T.MeshStandardMaterial color="#334155" metalness={0.5} roughness={0.45} />
+		</T.Mesh>
+	{:else if entity.archetype_id === '/props/inn/grain_sack'}
+		<!-- Grain sack: plump burlap body + rope tie neck + flared gathered top -->
+		<T.Mesh position={[0, 0.36, 0]} scale={[1.05, 0.78, 0.95]} castShadow receiveShadow>
+			<T.SphereGeometry args={[0.48, 14, 10]} />
+			<T.MeshStandardMaterial color="#c2a278" roughness={0.95} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.72, 0]}>
+			<T.CylinderGeometry args={[0.14, 0.18, 0.08, 10]} />
+			<T.MeshStandardMaterial color="#78350f" roughness={0.9} />
+		</T.Mesh>
+		<T.Mesh position={[0, 0.83, 0]} castShadow>
+			<T.CylinderGeometry args={[0.24, 0.13, 0.16, 10]} />
+			<T.MeshStandardMaterial color="#d4b88c" roughness={0.95} />
+		</T.Mesh>
 	{:else}
 		<T.Mesh position.y={0.6} castShadow>
 			<T.BoxGeometry args={[1.2, 1.2, 1.2]} />
@@ -193,6 +348,7 @@
 			{isPrimaryTarget}
 			{interactive}
 			{isAttackable}
+			hidePrompt={isAttackTarget}
 			{promptY}
 			{onApproach}
 			{onInteract}

@@ -11,6 +11,7 @@
 		isPrimaryTarget: boolean;
 		interactive: boolean;
 		isAttackable?: boolean;
+		hidePrompt?: boolean;
 		promptY?: number;
 		onApproach: () => void;
 		onInteract: () => void;
@@ -25,6 +26,7 @@
 		isPrimaryTarget,
 		interactive,
 		isAttackable = false,
+		hidePrompt = false,
 		promptY = 2.7,
 		onApproach,
 		onInteract,
@@ -35,7 +37,7 @@
 	let hovered = $state(false);
 
 	let showRing = $derived(inRange || hovered || isPrimaryTarget);
-	let showPrompt = $derived(interactive && (hovered || isPrimaryTarget));
+	let showPrompt = $derived(interactive && !hidePrompt && (hovered || isPrimaryTarget));
 	let ringColor = $derived(
 		inRange
 			? isAttackable

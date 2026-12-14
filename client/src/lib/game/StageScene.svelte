@@ -84,6 +84,7 @@
 		let bestDist = Infinity;
 		for (const e of entities) {
 			if (!e.interactable) continue;
+			if (e.id === attackTargetId) continue;
 			if (e.health && e.health.current <= 0) continue;
 			const d = distanceXZ(localEntity, e);
 			if (d <= e.interactable.range && d < bestDist) {
