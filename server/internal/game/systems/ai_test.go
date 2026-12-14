@@ -316,3 +316,421 @@ func TestDefensiveAIReturnsToIdleWhenTargetEscapesOrDies(t *testing.T) {
 		t.Fatalf("expected rat to resume wandering within spawn origin radius, got path=%+v", mc.Path)
 	}
 }
+
+func TestFleeAIBoltsAwayFromAttackerAndCalmsDown(t *testing.T) {
+	s, _, ai, movement, _, _ := newCombatTestStage(t)
+
+	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	playerID := spawnCombatPlayer(s, stage.Vec3{X: 18, Y: 0, Z: 20}, 100)
+	rabbitID := spawnDefensiveCreature(s, origin.Position, stage.AIBehaviorFlee, 20)
+	stage.Set(s.ECS, rabbitID, origin)
+	stage.Set(s.ECS, rabbitID, stage.MovementComponent{Speed: 2.0})
+
+	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: rabbitID, Source: playerID, RawAmount: 5})
+	s.Events.Flush()
+
+	stateCmp, _ := stage.Get[stage.AIStateComponent](s.ECS, rabbitID)
+	if stateCmp.State != stage.AIStateFlee {
+		t.Fatalf("expected rabbit AIState=flee, got %q", stateCmp.State)
+	}
+	if stage.Has[stage.AttackComponent](s.ECS, rabbitID) || stage.Has[stage.TargetComponent](s.ECS, rabbitID) {
+		t.Fatal("expected fleeing rabbit not to enter Attack/Target combat")
+	}
+	mc, _ := stage.Get[stage.MovementComponent](s.ECS, rabbitID)
+	if mc.Speed != 2.0 {
+		t.Fatalf("expected rabbit speed unchanged at 2.0, got %v", mc.Speed)
+	}
+	if len(mc.Path) != 1 || math.Abs(mc.Path[0].X-30) > 1e-6 || math.Abs(mc.Path[0].Z-20) > 1e-6 {
+		t.Fatalf("expected rabbit to flee 10 units east to (30, 20), got %+v", mc.Path)
+	}
+
+	// Step movement until rabbit arrives at escape destination, then AI.Tick calms it to idle.
+	for range 120 {
+		movement.Tick(s, 0.05)
+		ai.Tick(s, 0.05)
+		if stateCmp.State == stage.AIStateIdle {
+			break
+		}
+	}
+	if stateCmp.State != stage.AIStateIdle {
+		t.Fatalf("expected rabbit to return to AIStateIdle after finishing flee burst, got %q", stateCmp.State)
+	}
+
+	// Subsequent wander picks a point back inside SpawnOriginComponent radius.
+	stateCmp.StateSince = time.Now().Add(-time.Hour)
+	stateCmp.StateDuration = 0
+	ai.Tick(s, 0.05)
+	if len(mc.Path) != 1 || distXZ(mc.Path[0], origin.Position) > float64(origin.Radius)+1e-9 {
+		t.Fatalf("expected calmed rabbit to wander within SpawnOrigin radius %d of %v, got %+v", origin.Radius, origin.Position, mc.Path)
+	}
+}
+
+func TestFleeAIRefreshesBurstWhenHitAgain(t *testing.T) {
+	s, _, _, _, _, _ := newCombatTestStage(t)
+
+	attackerWest := spawnCombatPlayer(s, stage.Vec3{X: 18, Y: 0, Z: 20}, 100)
+	attackerNorth := spawnCombatPlayer(s, stage.Vec3{X: 20, Y: 0, Z: 18}, 100)
+	rabbitID := spawnDefensiveCreature(s, stage.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorFlee, 30)
+	stage.Set(s.ECS, rabbitID, stage.MovementComponent{Speed: 2.0})
+
+	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: rabbitID, Source: attackerWest, RawAmount: 5})
+	s.Events.Flush()
+	mc, _ := stage.Get[stage.MovementComponent](s.ECS, rabbitID)
+	if len(mc.Path) != 1 || math.Abs(mc.Path[0].X-30) > 1e-6 || math.Abs(mc.Path[0].Z-20) > 1e-6 {
+		t.Fatalf("expected initial east flee path (30, 20), got %+v", mc.Path)
+	}
+
+	// Hit again from the north while still fleeing -> refreshes burst south to (20, 30).
+	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: rabbitID, Source: attackerNorth, RawAmount: 5})
+	s.Events.Flush()
+	if len(mc.Path) != 1 || math.Abs(mc.Path[0].X-20) > 1e-6 || math.Abs(mc.Path[0].Z-30) > 1e-6 {
+		t.Fatalf("expected refreshed south flee path (20, 30), got %+v", mc.Path)
+	}
+}
+
+func TestFleeAIDeflectsAlongWallsWhenCornered(t *testing.T) {
+	s, _, _, _, _, _ := newCombatTestStage(t)
+
+	// Rabbit cornered near (0.5, 0.5); attacker at (2.5, 2.5) pushes straight into the corner (0, 0).
+	playerID := spawnCombatPlayer(s, stage.Vec3{X: 2.5, Y: 0, Z: 2.5}, 100)
+	rabbitPos := stage.Vec3{X: 0.5, Y: 0, Z: 0.5}
+	rabbitID := spawnDefensiveCreature(s, rabbitPos, stage.AIBehaviorFlee, 20)
+	stage.Set(s.ECS, rabbitID, stage.MovementComponent{Speed: 2.0})
+
+	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: rabbitID, Source: playerID, RawAmount: 5})
+	s.Events.Flush()
+
+	mc, _ := stage.Get[stage.MovementComponent](s.ECS, rabbitID)
+	if len(mc.Path) != 1 {
+		t.Fatalf("expected flee path when cornered, got %+v", mc.Path)
+	}
+	dest := mc.Path[0]
+	if !s.IsInBounds(dest) {
+		t.Fatalf("expected deflected flee destination %v inside stage bounds", dest)
+	}
+	if travel := distXZ(dest, rabbitPos); travel < defaultFleeDistance*0.5-1e-6 {
+		t.Fatalf("expected corner deflection to travel >= %.1f units away from corner %v, got %.2f (%v)", defaultFleeDistance*0.5, rabbitPos, travel, dest)
+	}
+}
+
+func TestFleeAILethalHitDoesNotFlee(t *testing.T) {
+	s, _, _, _, _, _ := newCombatTestStage(t)
+
+	playerID := spawnCombatPlayer(s, stage.Vec3{X: 18, Y: 0, Z: 20}, 100)
+	rabbitID := spawnDefensiveCreature(s, stage.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorFlee, 5)
+	stage.Set(s.ECS, rabbitID, stage.MovementComponent{Speed: 2.0})
+
+	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: rabbitID, Source: playerID, RawAmount: 5})
+	s.Events.Flush()
+
+	if !stage.Has[stage.DeathComponent](s.ECS, rabbitID) {
+		t.Fatal("expected rabbit dead after lethal hit")
+	}
+	stateCmp, _ := stage.Get[stage.AIStateComponent](s.ECS, rabbitID)
+	if stateCmp.State == stage.AIStateFlee {
+		t.Fatal("expected dead rabbit not to enter AIStateFlee")
+	}
+	mc, _ := stage.Get[stage.MovementComponent](s.ECS, rabbitID)
+	if len(mc.Path) != 0 {
+		t.Fatalf("expected dead rabbit path cleared, got %+v", mc.Path)
+	}
+}
+
+func spawnAggressiveCreature(
+	s *stage.Stage,
+	pos stage.Vec3,
+	archID string,
+	origin *stage.SpawnOriginComponent,
+	detectionRange, leashRange float64,
+) stage.EntityID {
+	id := s.SpawnEntity(uuid.New(), "AggressiveCreature", stage.EntityCreature, archID, stage.NewTransform(pos))
+	stage.Set(s.ECS, id, stage.MovementComponent{Speed: 3.5})
+	stage.Set(s.ECS, id, stage.HealthComponent{Current: 40, Maximum: 40})
+	stage.Set(s.ECS, id, stage.AttackableComponent{})
+	stage.Set(s.ECS, id, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
+	stage.Set(s.ECS, id, stage.AttackStatsComponent{
+		Damage:   8,
+		Range:    2.2,
+		Cooldown: stage.Duration(1200 * time.Millisecond),
+	})
+	stage.Set(s.ECS, id, stage.AIBehaviorComponent{
+		Behavior:       stage.AIBehaviorAggressive,
+		DetectionRange: detectionRange,
+		LeashRange:     leashRange,
+	})
+	stage.Set(s.ECS, id, stage.AIStateComponent{State: stage.AIStateIdle})
+	if origin != nil {
+		stage.Set(s.ECS, id, *origin)
+	}
+	return id
+}
+
+func TestAggressiveAIDoesNotAcquireOutsideDetectionRange(t *testing.T) {
+	s, _, ai, _, _, started := newCombatTestStage(t)
+
+	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
+	spawnCombatPlayer(s, stage.Vec3{X: 28.5, Y: 0, Z: 20}, 100) // 8.5 > detection range 8
+
+	ai.Tick(s, 0.05)
+	s.Events.Flush()
+
+	if stage.Has[stage.AttackComponent](s.ECS, wolfID) || stage.Has[stage.TargetComponent](s.ECS, wolfID) {
+		t.Fatal("expected creature not to acquire target outside detection range")
+	}
+	if len(*started) != 0 {
+		t.Fatalf("expected no AttackStartedEvent, got %+v", *started)
+	}
+	stateCmp, _ := stage.Get[stage.AIStateComponent](s.ECS, wolfID)
+	if stateCmp.State == stage.AIStateCombat {
+		t.Fatal("expected creature not to enter combat state")
+	}
+}
+
+func TestAggressiveAIAcquiresPursuesAndAttacksWithConfiguredStats(t *testing.T) {
+	s, attack, ai, movement, _, started := newCombatTestStage(t)
+
+	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
+	playerID := spawnCombatPlayer(s, stage.Vec3{X: 25, Y: 0, Z: 20}, 100) // dist 5 <= detection 8, > attack range 2.2
+
+	// Start in AIStateWander with an active wander path to verify wandering stops on aggro.
+	mc, _ := stage.Get[stage.MovementComponent](s.ECS, wolfID)
+	mc.Path = []stage.Vec3{{X: 16, Y: 0, Z: 20}}
+	mc.NextWaypoint = 0
+	stateCmp, _ := stage.Get[stage.AIStateComponent](s.ECS, wolfID)
+	stateCmp.State = stage.AIStateWander
+
+	ai.Tick(s, 0.05)
+	s.Events.Flush()
+
+	if stateCmp.State != stage.AIStateCombat {
+		t.Fatalf("expected wandering aggressive creature to enter combat, got %q", stateCmp.State)
+	}
+	targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, wolfID)
+	if !ok || targetCmp.TargetID != playerID {
+		t.Fatalf("expected target %s, got %+v", playerID, targetCmp)
+	}
+	if len(*started) != 1 || (*started)[0].SourceID != wolfID || (*started)[0].TargetID != playerID {
+		t.Fatalf("expected 1 AttackStartedEvent, got %+v", *started)
+	}
+
+	// Step movement and attack until creature closes from 5.0 into 2.2 range.
+	for range 25 {
+		ai.Tick(s, 0.05)
+		movement.Tick(s, 0.05)
+		attack.Tick(s, 0.05)
+	}
+	s.Events.Flush()
+
+	// Configured cooldown is 1.2s: at 1.05s (< 1.2s), it must NOT hit yet.
+	attackCmp, _ := stage.Get[stage.AttackComponent](s.ECS, wolfID)
+	attackCmp.LastAttackedAt = time.Now().Add(-1050 * time.Millisecond)
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+
+	playerHealth, _ := stage.Get[stage.HealthComponent](s.ECS, playerID)
+	if playerHealth.Current != 100 {
+		t.Fatalf("expected no hit before 1.2s configured cooldown, got player HP %d", playerHealth.Current)
+	}
+
+	// After 1.2s cooldown elapses, creature hits for configured damage 8.
+	attackCmp.LastAttackedAt = time.Now().Add(-1250 * time.Millisecond)
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+
+	if playerHealth.Current != 92 {
+		t.Fatalf("expected wolf hit to deal 8 damage (HP 100 -> 92), got %d", playerHealth.Current)
+	}
+}
+
+func TestAggressiveAIIgnoresInvalidAndDeadTargets(t *testing.T) {
+	s, _, ai, _, _, started := newCombatTestStage(t)
+
+	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
+
+	// Dead player inside detection range.
+	deadPlayer := spawnCombatPlayer(s, stage.Vec3{X: 21, Y: 0, Z: 20}, 0)
+	stage.Set(s.ECS, deadPlayer, stage.DeathComponent{})
+
+	// Non-attackable player inside detection range.
+	unattackablePlayer := s.SpawnEntity(uuid.New(), "InvulnPlayer", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 22, Y: 0, Z: 20}))
+	stage.Set(s.ECS, unattackablePlayer, stage.HealthComponent{Current: 100, Maximum: 100})
+
+	// NPC inside detection range.
+	npcID := s.SpawnEntity(uuid.New(), "Guard", stage.EntityNPC, "/characters/humanoids/guards/town_guard", stage.NewTransform(stage.Vec3{X: 19, Y: 0, Z: 20}))
+	stage.Set(s.ECS, npcID, stage.AttackableComponent{})
+
+	// Another attackable creature inside detection range.
+	spawnDefensiveCreature(s, stage.Vec3{X: 20, Y: 0, Z: 22}, stage.AIBehaviorPassive, 20)
+
+	ai.Tick(s, 0.05)
+	s.Events.Flush()
+
+	if stage.Has[stage.AttackComponent](s.ECS, wolfID) || stage.Has[stage.TargetComponent](s.ECS, wolfID) {
+		t.Fatal("expected aggressive creature to ignore dead/non-attackable/non-player targets")
+	}
+	if len(*started) != 0 {
+		t.Fatalf("expected 0 AttackStartedEvents, got %+v", *started)
+	}
+}
+
+func TestAggressiveAIDoesNotJuggleTargets(t *testing.T) {
+	s, _, ai, _, _, _ := newCombatTestStage(t)
+
+	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
+	playerA := spawnCombatPlayer(s, stage.Vec3{X: 25, Y: 0, Z: 20}, 100)
+
+	ai.Tick(s, 0.05)
+	s.Events.Flush()
+
+	targetCmp, _ := stage.Get[stage.TargetComponent](s.ECS, wolfID)
+	if targetCmp.TargetID != playerA {
+		t.Fatalf("expected initial target playerA %s, got %s", playerA, targetCmp.TargetID)
+	}
+
+	// Closer player B enters detection range and even damages the wolf; wolf keeps player A.
+	playerB := spawnCombatPlayer(s, stage.Vec3{X: 21, Y: 0, Z: 20}, 100)
+	ai.Tick(s, 0.05)
+	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: wolfID, Source: playerB, RawAmount: 5})
+	s.Events.Flush()
+
+	targetCmp, _ = stage.Get[stage.TargetComponent](s.ECS, wolfID)
+	if targetCmp.TargetID != playerA {
+		t.Fatalf("expected creature to keep target playerA %s without juggling to %s, got %s", playerA, playerB, targetCmp.TargetID)
+	}
+}
+
+func TestAggressiveAIDisengagesOnLeashReturnsHomeAndResumesWandering(t *testing.T) {
+	s, attack, ai, movement, _, _ := newCombatTestStage(t)
+
+	var stopped []stage.AttackStoppedEvent
+	s2 := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
+	s2.Events = stage.NewEventBus()
+	damage := NewDamage()
+	stage.On(s2.Events, func(evt stage.DamageEvent) {
+		damage.Apply(s2, evt)
+	})
+	stage.On(s2.Events, func(evt stage.EntityDamagedEvent) {
+		ai.OnDamaged(s2, evt)
+	})
+	stage.On(s2.Events, func(evt stage.AttackStoppedEvent) {
+		stopped = append(stopped, evt)
+	})
+	s2.Events.Seal()
+	_ = s
+
+	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	wolfID := spawnAggressiveCreature(s2, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 12)
+	playerID := spawnCombatPlayer(s2, stage.Vec3{X: 26, Y: 0, Z: 20}, 100)
+
+	ai.Tick(s2, 0.05)
+	s2.Events.Flush()
+
+	// Chase player partway toward X=26.
+	for range 20 {
+		ai.Tick(s2, 0.05)
+		movement.Tick(s2, 0.05)
+		attack.Tick(s2, 0.05)
+	}
+	s2.Events.Flush()
+
+	wolfTr, _ := stage.Get[stage.Transform](s2.ECS, wolfID)
+	if wolfTr.Position.X <= origin.Position.X+1 {
+		t.Fatalf("expected wolf to have chased east away from origin, got pos=%v", wolfTr.Position)
+	}
+
+	// Player moves beyond leash distance (12) from origin (20, 20) -> X=33.
+	playerTr, _ := stage.Get[stage.Transform](s2.ECS, playerID)
+	playerTr.Position = stage.Vec3{X: 33, Y: 0, Z: 20}
+
+	ai.Tick(s2, 0.05)
+	s2.Events.Flush()
+
+	if stage.Has[stage.AttackComponent](s2.ECS, wolfID) || stage.Has[stage.TargetComponent](s2.ECS, wolfID) {
+		t.Fatal("expected AttackComponent and TargetComponent removed on leash break")
+	}
+	if len(stopped) != 1 || stopped[0].SourceID != wolfID || stopped[0].TargetID != playerID {
+		t.Fatalf("expected 1 AttackStoppedEvent on leash break, got %+v", stopped)
+	}
+	stateCmp, _ := stage.Get[stage.AIStateComponent](s2.ECS, wolfID)
+	if stateCmp.State != stage.AIStateReturn {
+		t.Fatalf("expected AIStateReturn after leash break, got %q", stateCmp.State)
+	}
+	mc, _ := stage.Get[stage.MovementComponent](s2.ECS, wolfID)
+	if len(mc.Path) != 1 || distXZ(mc.Path[0], origin.Position) > 1e-6 {
+		t.Fatalf("expected return path to spawn origin %v, got %+v", origin.Position, mc.Path)
+	}
+
+	// Moving player back near returning wolf must not re-engage mid-return.
+	playerTr.Position = stage.Vec3{X: wolfTr.Position.X + 1, Y: 0, Z: 20}
+	ai.Tick(s2, 0.05)
+	s2.Events.Flush()
+	if stateCmp.State != stage.AIStateReturn || stage.Has[stage.AttackComponent](s2.ECS, wolfID) {
+		t.Fatalf("expected returning creature not to re-engage mid-return, state=%q", stateCmp.State)
+	}
+
+	// Move player out of detection range and step wolf back home.
+	playerTr.Position = stage.Vec3{X: 39, Y: 0, Z: 39}
+	for range 80 {
+		movement.Tick(s2, 0.05)
+		ai.Tick(s2, 0.05)
+		if stateCmp.State == stage.AIStateIdle {
+			break
+		}
+	}
+	if stateCmp.State != stage.AIStateIdle {
+		t.Fatalf("expected creature to reach AIStateIdle after returning home, got %q", stateCmp.State)
+	}
+	if d := distXZ(wolfTr.Position, origin.Position); d > 0.1 {
+		t.Fatalf("expected creature returned to spawn origin %v, got %v (dist=%.4f)", origin.Position, wolfTr.Position, d)
+	}
+
+	// Once idle timer expires, creature resumes wandering within SpawnOrigin radius.
+	stateCmp.StateSince = time.Now().Add(-time.Hour)
+	stateCmp.StateDuration = 0
+	ai.Tick(s2, 0.05)
+	if stateCmp.State != stage.AIStateWander {
+		t.Fatalf("expected creature to resume AIStateWander, got %q", stateCmp.State)
+	}
+	if len(mc.Path) != 1 || distXZ(mc.Path[0], origin.Position) > float64(origin.Radius)+1e-9 {
+		t.Fatalf("expected resumed wander inside radius %d of %v, got %+v", origin.Radius, origin.Position, mc.Path)
+	}
+}
+
+func TestAggressiveAIIsArchetypeAgnostic(t *testing.T) {
+	s, _, ai, _, _, _ := newCombatTestStage(t)
+
+	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	boarID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/boar", &origin, 7, 14)
+	playerID := spawnCombatPlayer(s, stage.Vec3{X: 24, Y: 0, Z: 20}, 100)
+
+	ai.Tick(s, 0.05)
+	s.Events.Flush()
+
+	targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, boarID)
+	if !ok || targetCmp.TargetID != playerID {
+		t.Fatalf("expected non-wolf aggressive archetype to acquire player %s, got %+v", playerID, targetCmp)
+	}
+}
+
+func TestPassiveCreatureDoesNotAggroWithinDetectionRange(t *testing.T) {
+	s, _, ai, _, _, started := newCombatTestStage(t)
+
+	passiveID := spawnDefensiveCreature(s, stage.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorPassive, 20)
+	stage.Set(s.ECS, passiveID, stage.AIBehaviorComponent{
+		Behavior:       stage.AIBehaviorPassive,
+		DetectionRange: 8,
+		LeashRange:     16,
+	})
+	spawnCombatPlayer(s, stage.Vec3{X: 22, Y: 0, Z: 20}, 100)
+
+	ai.Tick(s, 0.05)
+	s.Events.Flush()
+
+	if stage.Has[stage.AttackComponent](s.ECS, passiveID) || len(*started) != 0 {
+		t.Fatal("expected passive creature not to aggro on nearby player")
+	}
+}

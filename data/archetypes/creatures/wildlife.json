@@ -42,6 +42,40 @@
                     "state": "idle"
                 }
             }
+        },
+        {
+            "id": "wolf",
+            "name": "Wolf",
+            "kind": "creature",
+            "category": "wildlife",
+            "components": {
+                "attackable": {},
+                "interactable": {
+                    "action": "target.attack",
+                    "label": "Attack",
+                    "range": 3.5
+                },
+                "movement": {
+                    "speed": 3.5
+                },
+                "health": {
+                    "current": 40,
+                    "maximum": 40
+                },
+                "attack_stats": {
+                    "damage": 8,
+                    "range": 2.2,
+                    "cooldown": "1.2s"
+                },
+                "ai_behavior": {
+                    "behavior": "aggressive",
+                    "detection_range": 8.0,
+                    "leash_range": 16.0
+                },
+                "ai_state": {
+                    "state": "idle"
+                }
+            }
         }
     ]
 }

@@ -251,3 +251,66 @@ func TestSpawnSourceMinCapacitySpawnsRegardlessOfTimer(t *testing.T) {
 		t.Fatalf("expected 0 remaining RespawnComponent entities, got %d", got)
 	}
 }
+
+func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
+	catalog, err := stage.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("LoadCatalog failed: %v", err)
+	}
+	forest, err := catalog.ResolveStage("forest")
+	if err != nil {
+		t.Fatalf("ResolveStage(forest) failed: %v", err)
+	}
+
+	damage := NewDamage()
+	respawn := NewRespawn(logger.Nop())
+
+	wolves := livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")
+	if len(wolves) != 1 {
+		t.Fatalf("expected 1 living wolf initially, got %d", len(wolves))
+	}
+	wolfID := wolves[0]
+
+	killCreatureWithLethalHit(damage, forest, wolfID)
+	if got := len(livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")); got != 0 {
+		t.Fatalf("expected 0 living wolves right after lethal hit, got %d", got)
+	}
+
+	// MinCapacity=1 replenishes a replacement wolf immediately on next Respawn.Tick.
+	respawn.Tick(forest, 0.05)
+
+	newWolves := livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")
+	if len(newWolves) != 1 {
+		t.Fatalf("expected MinCapacity=1 to replenish 1 wolf, got %d", len(newWolves))
+	}
+	if newWolves[0] == wolfID {
+		t.Fatal("expected replenished wolf to have a new EntityID")
+	}
+	hc, _ := stage.Get[stage.HealthComponent](forest.ECS, newWolves[0])
+	if hc.Current != 40 || hc.Maximum != 40 {
+		t.Fatalf("expected replenished wolf at 40/40 HP, got %+v", hc)
+	}
+	beh, _ := stage.Get[stage.AIBehaviorComponent](forest.ECS, newWolves[0])
+	if beh.Behavior != stage.AIBehaviorAggressive {
+		t.Fatalf("expected replenished wolf aggressive behavior, got %+v", beh)
+	}
+	origin, ok := stage.Get[stage.SpawnOriginComponent](forest.ECS, newWolves[0])
+	if !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 {
+		t.Fatalf("expected valid SpawnOriginComponent on replenished wolf, got %+v", origin)
+	}
+
+	// Expire original corpse and tick again; corpse despawns, population remains 1 with 0 pending timers.
+	death, _ := stage.Get[stage.DeathComponent](forest.ECS, wolfID)
+	death.RespawnAt = time.Now().Add(-time.Second)
+	respawn.Tick(forest, 0.05)
+
+	if forest.ECS.HasEntity(wolfID) {
+		t.Fatal("expected expired wolf corpse to despawn")
+	}
+	if got := len(livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")); got != 1 {
+		t.Fatalf("expected living wolf count to stay 1, got %d", got)
+	}
+	if got := forest.CountPendingRespawnsForSource(0); got != 0 {
+		t.Fatalf("expected 0 pending respawn timers, got %d", got)
+	}
+}

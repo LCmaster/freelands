@@ -2,6 +2,7 @@ package systems
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
@@ -150,6 +151,24 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 	}
 }
 
+func resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown time.Duration, attackRange, damage float64) {
+	cooldown = defaultAttackCooldown
+	attackRange = defaultAttackRange
+	damage = defaultAttackDamage
+	if stats, ok := stage.Get[stage.AttackStatsComponent](s.ECS, attackerID); ok {
+		if stats.Cooldown > 0 {
+			cooldown = time.Duration(stats.Cooldown)
+		}
+		if stats.Range > 0 {
+			attackRange = stats.Range
+		}
+		if stats.Damage > 0 {
+			damage = stats.Damage
+		}
+	}
+	return cooldown, attackRange, damage
+}
+
 func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) error {
 	if _, ok := stage.Get[stage.DeathComponent](s.ECS, attackerID); ok {
 		return fmt.Errorf("attacker %s is dead", attackerID)
@@ -185,6 +204,8 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		return fmt.Errorf("target entity %s is out of interaction range", targetID)
 	}
 
+	cooldown, attackRange, damage := resolveAttackStats(s, attackerID)
+
 	if attackCmp, ok := stage.Get[stage.AttackComponent](s.ECS, attackerID); ok {
 		if targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, attackerID); ok && targetCmp.TargetID != targetID {
 			oldTargetID := targetCmp.TargetID
@@ -198,7 +219,7 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 			stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
 			attackCmp.LastAttackPosition = attackerTransform.Position
 			if attackCmp.Cooldown <= 0 {
-				attackCmp.Cooldown = defaultAttackCooldown
+				attackCmp.Cooldown = cooldown
 			}
 			if s.Events != nil {
 				s.Events.Emit(stage.AttackStartedEvent{
@@ -214,11 +235,11 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 
 	stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
 	stage.Set(s.ECS, attackerID, stage.AttackComponent{
-		Cooldown:           defaultAttackCooldown,
+		Cooldown:           cooldown,
 		ChaseRadius:        defaultChaseRadius,
 		LastAttackPosition: attackerTransform.Position,
-		Range:              defaultAttackRange,
-		Damage:             defaultAttackDamage,
+		Range:              attackRange,
+		Damage:             damage,
 	})
 
 	if s.Events != nil {
@@ -264,14 +285,21 @@ func (a *Attack) Engage(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		mc.NextWaypoint = 0
 	}
 
+	cooldown, attackRange, damage := resolveAttackStats(s, attackerID)
+	chaseRadius := defaultChaseRadius
+	if behavior, ok := stage.Get[stage.AIBehaviorComponent](s.ECS, attackerID); ok && behavior.LeashRange > 0 {
+		// Use 2*LeashRange so rolling LastAttackPosition does not break chase before AI leash checks SpawnOrigin.
+		chaseRadius = int32(math.Ceil(behavior.LeashRange * 2))
+	}
+
 	stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
 	stage.Set(s.ECS, attackerID, stage.AttackComponent{
 		LastAttackedAt:     time.Now(),
-		Cooldown:           defaultAttackCooldown,
-		ChaseRadius:        defaultChaseRadius,
+		Cooldown:           cooldown,
+		ChaseRadius:        chaseRadius,
 		LastAttackPosition: attackerTransform.Position,
-		Range:              defaultAttackRange,
-		Damage:             defaultAttackDamage,
+		Range:              attackRange,
+		Damage:             damage,
 	})
 
 	if s.Events != nil {

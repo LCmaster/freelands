@@ -87,8 +87,8 @@
 
 		if (entity.kind === 'creature' && isEntityDead) {
 			deadElapsed += delta;
-			const baseDeadY = isRat ? 0.14 : 0.22;
-			const sinkDepth = isRat ? 0.55 : 0.75;
+			const baseDeadY = isRat ? 0.14 : isWolf ? 0.28 : 0.22;
+			const sinkDepth = isRat ? 0.55 : isWolf ? 0.95 : 0.75;
 			const sinkProgress =
 				deadElapsed > CORPSE_REST_SECONDS
 					? Math.min(1, (deadElapsed - CORPSE_REST_SECONDS) / CORPSE_SINK_SECONDS)
@@ -126,16 +126,22 @@
 	);
 	let isAttackable = $derived(entity.interactable?.action === 'target.attack');
 	let isRat = $derived(entity.archetype_id === '/creatures/wildlife/rat');
-	let nameplateY = $derived(isRat ? 1.45 : entity.kind === 'creature' ? 1.85 : 2.9);
+	let isWolf = $derived(entity.archetype_id === '/creatures/wildlife/wolf');
+	let nameplateY = $derived(isRat ? 1.45 : isWolf ? 2.1 : entity.kind === 'creature' ? 1.85 : 2.9);
 	let promptY = $derived(
-		isRat ? 0.85 : entity.kind === 'creature' ? 1.05 : showNameplate ? 1.7 : 2.7
+		isRat ? 0.85 : isWolf ? 1.35 : entity.kind === 'creature' ? 1.05 : showNameplate ? 1.7 : 2.7
 	);
-	let hitY = $derived(isRat ? 1.15 : entity.kind === 'creature' ? 1.4 : 2.2);
+	let hitY = $derived(isRat ? 1.15 : isWolf ? 1.65 : entity.kind === 'creature' ? 1.4 : 2.2);
 	let creatureColor = $derived(isEntityDead ? '#6b645c' : '#d6c7b2');
 	let creatureAccentColor = $derived(isEntityDead ? '#524c46' : '#a8957e');
 	let ratBodyColor = $derived(isEntityDead ? '#4b4642' : '#57534e');
 	let ratAccentColor = $derived(isEntityDead ? '#3f3a36' : '#78716c');
 	let ratTailColor = $derived(isEntityDead ? '#6b5e5a' : '#d6a3a3');
+	let wolfBodyColor = $derived(isEntityDead ? '#474a4f' : '#525b66');
+	let wolfRuffColor = $derived(isEntityDead ? '#595d63' : '#707a87');
+	let wolfDarkColor = $derived(isEntityDead ? '#3a3d42' : '#3f4752');
+	let wolfBellyColor = $derived(isEntityDead ? '#64686e' : '#94a3b8');
+	let wolfEyeColor = $derived(isEntityDead ? '#475569' : '#f59e0b');
 </script>
 
 {#snippet meshes()}
@@ -182,6 +188,74 @@
 				<T.Mesh position={[0, 0.1, -0.54]}>
 					<T.BoxGeometry args={[0.05, 0.05, 0.55]} />
 					<T.MeshStandardMaterial color={ratTailColor} roughness={0.65} />
+				</T.Mesh>
+			</T.Group>
+		{:else if isWolf}
+			<T.Group bind:ref={creatureGroup} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
+				<!-- Wolf: 4 legs, lean torso, chest ruff, underbelly, head, snout, nose, eyes, ears, angled tail (+Z forward) -->
+				<T.Mesh position={[-0.18, 0.22, 0.34]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.13, 0.44, 0.14]} />
+					<T.MeshStandardMaterial color={wolfDarkColor} roughness={0.8} />
+				</T.Mesh>
+				<T.Mesh position={[0.18, 0.22, 0.34]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.13, 0.44, 0.14]} />
+					<T.MeshStandardMaterial color={wolfDarkColor} roughness={0.8} />
+				</T.Mesh>
+				<T.Mesh position={[-0.18, 0.22, -0.34]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.13, 0.44, 0.14]} />
+					<T.MeshStandardMaterial color={wolfDarkColor} roughness={0.8} />
+				</T.Mesh>
+				<T.Mesh position={[0.18, 0.22, -0.34]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.13, 0.44, 0.14]} />
+					<T.MeshStandardMaterial color={wolfDarkColor} roughness={0.8} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.56, -0.04]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.5, 0.42, 0.96]} />
+					<T.MeshStandardMaterial color={wolfBodyColor} roughness={0.75} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.6, 0.34]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.56, 0.46, 0.34]} />
+					<T.MeshStandardMaterial color={wolfRuffColor} roughness={0.8} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.37, -0.02]} receiveShadow>
+					<T.BoxGeometry args={[0.38, 0.08, 0.82]} />
+					<T.MeshStandardMaterial color={wolfBellyColor} roughness={0.85} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.8, 0.62]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.4, 0.36, 0.42]} />
+					<T.MeshStandardMaterial color={wolfBodyColor} roughness={0.7} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.74, 0.94]} castShadow receiveShadow>
+					<T.BoxGeometry args={[0.22, 0.18, 0.3]} />
+					<T.MeshStandardMaterial color={wolfRuffColor} roughness={0.7} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.78, 1.1]}>
+					<T.BoxGeometry args={[0.1, 0.08, 0.08]} />
+					<T.MeshStandardMaterial color="#1e293b" roughness={0.45} />
+				</T.Mesh>
+				<T.Mesh position={[-0.13, 0.85, 0.83]}>
+					<T.BoxGeometry args={[0.06, 0.06, 0.04]} />
+					<T.MeshStandardMaterial color={wolfEyeColor} roughness={0.3} />
+				</T.Mesh>
+				<T.Mesh position={[0.13, 0.85, 0.83]}>
+					<T.BoxGeometry args={[0.06, 0.06, 0.04]} />
+					<T.MeshStandardMaterial color={wolfEyeColor} roughness={0.3} />
+				</T.Mesh>
+				<T.Mesh position={[-0.13, 1.04, 0.56]} castShadow>
+					<T.BoxGeometry args={[0.1, 0.18, 0.09]} />
+					<T.MeshStandardMaterial color={wolfDarkColor} roughness={0.75} />
+				</T.Mesh>
+				<T.Mesh position={[0.13, 1.04, 0.56]} castShadow>
+					<T.BoxGeometry args={[0.1, 0.18, 0.09]} />
+					<T.MeshStandardMaterial color={wolfDarkColor} roughness={0.75} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.6, -0.68]} rotation.x={-0.45} castShadow>
+					<T.BoxGeometry args={[0.16, 0.16, 0.52]} />
+					<T.MeshStandardMaterial color={wolfDarkColor} roughness={0.8} />
+				</T.Mesh>
+				<T.Mesh position={[0, 0.5, -0.92]} rotation.x={-0.45} castShadow>
+					<T.BoxGeometry args={[0.13, 0.13, 0.18]} />
+					<T.MeshStandardMaterial color={wolfBellyColor} roughness={0.85} />
 				</T.Mesh>
 			</T.Group>
 		{:else}

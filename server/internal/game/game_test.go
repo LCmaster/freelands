@@ -932,3 +932,236 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 		t.Fatalf("expected AttackExecuted event from rat %s to player %s, got %+v", ratID, playerID, executed)
 	}
 }
+
+func TestFleeingRabbitBoltsInGameLoop(t *testing.T) {
+	g, bus, rec := newStartedTestGame(t)
+	ch := makeTestCharacter(t, "RabbitChaser", 15)
+	sid := connectAndEnterStage(t, g, bus, rec, ch)
+
+	forest := g.findStageBySlug("town_skirt_forest")
+	if forest == nil {
+		t.Fatal("expected town_skirt_forest stage loaded")
+	}
+
+	// Move player in town_square to the north gate leading to town_skirt_forest.
+	forestGateID := uuid.MustParse("11111111-0000-4000-8000-000000000005")
+	bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "mv-forest", X: 20, Z: 2})
+	for i := 0; i < 80; i++ {
+		g.step(0.05)
+	}
+	bus.Publish(gameevents.DoorOpenRequested{SessionID: sid, CorrelationID: "open-forest", TargetID: forestGateID})
+	g.step(0.05)
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load-forest", StageID: uuid.UUID(forest.ID)})
+	g.step(0.05)
+
+	sess, _ := g.sessions.getBySession(sid)
+	playerID := sess.player.EntityID
+	playerTr, _ := stage.Get[stage.Transform](forest.ECS, playerID)
+	playerTr.Position = stage.Vec3{X: 20, Y: 0, Z: 20}
+
+	var rabbitID stage.EntityID
+	for id := range forest.ECS.Entities() {
+		if ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rabbit" {
+			rabbitID = id
+			break
+		}
+	}
+	if rabbitID == uuid.Nil {
+		t.Fatal("expected spawned rabbit in town_skirt_forest")
+	}
+	rabbitTr, _ := stage.Get[stage.Transform](forest.ECS, rabbitID)
+	rabbitTr.Position = stage.Vec3{X: 22, Y: 0, Z: 20}
+	if rabbitMove, ok := stage.Get[stage.MovementComponent](forest.ECS, rabbitID); ok {
+		rabbitMove.Path = nil
+		rabbitMove.NextWaypoint = 0
+	}
+
+	bus.Publish(gameevents.TargetAttackRequested{
+		SessionID:     sid,
+		CorrelationID: "atk-rabbit",
+		TargetID:      uuid.UUID(rabbitID),
+	})
+	rabbitHealth, _ := stage.Get[stage.HealthComponent](forest.ECS, rabbitID)
+	for i := 0; i < 10 && rabbitHealth.Current == 20; i++ {
+		g.step(0.05)
+	}
+	if rabbitHealth.Current != 15 {
+		t.Fatalf("expected rabbit HP reduced from 20 to 15, got %d", rabbitHealth.Current)
+	}
+
+	rabbitState, _ := stage.Get[stage.AIStateComponent](forest.ECS, rabbitID)
+	if rabbitState.State != stage.AIStateFlee {
+		t.Fatalf("expected rabbit AIState=flee after taking damage, got %q", rabbitState.State)
+	}
+	if stage.Has[stage.AttackComponent](forest.ECS, rabbitID) {
+		t.Fatal("expected fleeing rabbit not to gain AttackComponent")
+	}
+	rabbitMove, _ := stage.Get[stage.MovementComponent](forest.ECS, rabbitID)
+	if len(rabbitMove.Path) != 1 || rabbitMove.Path[0].X <= rabbitTr.Position.X {
+		t.Fatalf("expected rabbit to bolt east away from player, got path=%+v from %v", rabbitMove.Path, rabbitTr.Position)
+	}
+}
+
+func TestAggressiveWolfInForestGameLoop(t *testing.T) {
+	g, bus, rec := newStartedTestGame(t)
+	var started []gameevents.AttackStarted
+	var executed []gameevents.AttackExecuted
+	var stopped []gameevents.AttackStopped
+	unsubStart := events.On(bus, func(e gameevents.AttackStarted) {
+		started = append(started, e)
+	})
+	defer unsubStart()
+	unsubExec := events.On(bus, func(e gameevents.AttackExecuted) {
+		executed = append(executed, e)
+	})
+	defer unsubExec()
+	unsubStop := events.On(bus, func(e gameevents.AttackStopped) {
+		stopped = append(stopped, e)
+	})
+	defer unsubStop()
+
+	ch := makeTestCharacter(t, "WolfChallenger", 15) // 125 max HP
+	sid := connectAndEnterStage(t, g, bus, rec, ch)
+
+	skirt := g.findStageBySlug("town_skirt_forest")
+	forest := g.findStageBySlug("forest")
+	if skirt == nil || forest == nil {
+		t.Fatalf("expected town_skirt_forest and forest stages loaded (skirt=%v forest=%v)", skirt != nil, forest != nil)
+	}
+
+	// Transition town_square -> town_skirt_forest.
+	northGateID := uuid.MustParse("11111111-0000-4000-8000-000000000005")
+	bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "mv-skirt", X: 20, Z: 2})
+	for i := 0; i < 80; i++ {
+		g.step(0.05)
+	}
+	bus.Publish(gameevents.DoorOpenRequested{SessionID: sid, CorrelationID: "open-skirt", TargetID: northGateID})
+	g.step(0.05)
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load-skirt", StageID: uuid.UUID(skirt.ID)})
+	g.step(0.05)
+
+	// Transition town_skirt_forest -> forest.
+	forestDoorID := uuid.MustParse("a83e9f21-0000-4000-8000-000000000001")
+	bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "mv-forest", X: 20, Z: 2})
+	for i := 0; i < 160; i++ {
+		g.step(0.05)
+	}
+	bus.Publish(gameevents.DoorOpenRequested{SessionID: sid, CorrelationID: "open-forest", TargetID: forestDoorID})
+	g.step(0.05)
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load-forest", StageID: uuid.UUID(forest.ID)})
+	g.step(0.05)
+
+	sess, _ := g.sessions.getBySession(sid)
+	if sess.stageID != forest.ID {
+		t.Fatalf("expected player in forest stage, got %s", sess.stageID)
+	}
+	playerID := sess.player.EntityID
+
+	// Find the single wolf in forest.
+	var wolfID stage.EntityID
+	for id := range forest.ECS.Entities() {
+		if ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
+			wolfID = id
+			break
+		}
+	}
+	if wolfID == uuid.Nil {
+		t.Fatal("expected spawned wolf in forest")
+	}
+
+	// Player enters at (20, 38), safely outside wolf detection range -> wolf does not aggro on entry.
+	for range 10 {
+		g.step(0.05)
+	}
+	if stage.Has[stage.AttackComponent](forest.ECS, wolfID) {
+		t.Fatal("expected wolf not to aggro on player entering at forest spawn point")
+	}
+
+	// Move player near wolf (inside detection range 8 of wolf spawn area).
+	wolfTr, _ := stage.Get[stage.Transform](forest.ECS, wolfID)
+	wolfOrigin, _ := stage.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
+	bus.Publish(gameevents.MoveRequested{
+		SessionID:     sid,
+		CorrelationID: "mv-aggro",
+		X:             wolfTr.Position.X,
+		Z:             wolfTr.Position.Z + 5,
+	})
+	for i := 0; i < 80 && !stage.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
+		g.step(0.05)
+	}
+	if !stage.Has[stage.AttackComponent](forest.ECS, wolfID) {
+		t.Fatal("expected wolf to aggro once player moved inside detection range")
+	}
+	wolfState, _ := stage.Get[stage.AIStateComponent](forest.ECS, wolfID)
+	if wolfState.State != stage.AIStateCombat {
+		t.Fatalf("expected wolf AIStateCombat, got %q", wolfState.State)
+	}
+	foundStart := false
+	for _, ev := range started {
+		if ev.AttackerID == uuid.UUID(wolfID) && ev.TargetID == uuid.UUID(playerID) {
+			foundStart = true
+			break
+		}
+	}
+	if !foundStart {
+		t.Fatalf("expected AttackStarted from wolf %s to player %s, got %+v", wolfID, playerID, started)
+	}
+
+	// Step so wolf pursues into attack range (2.2), then advance past 1.2s cooldown to land an 8-damage hit.
+	for range 30 {
+		g.step(0.05)
+	}
+	wolfAtk, _ := stage.Get[stage.AttackComponent](forest.ECS, wolfID)
+	wolfAtk.LastAttackedAt = time.Now().Add(-1500 * time.Millisecond)
+	g.step(0.05)
+
+	playerHealth, _ := stage.Get[stage.HealthComponent](forest.ECS, playerID)
+	if playerHealth.Current != 117 {
+		t.Fatalf("expected wolf attack to reduce player HP from 125 to 117, got %d", playerHealth.Current)
+	}
+	foundHit := false
+	for _, ev := range executed {
+		if ev.AttackerID == uuid.UUID(wolfID) && ev.TargetID == uuid.UUID(playerID) && ev.Damage == 8 {
+			foundHit = true
+			break
+		}
+	}
+	if !foundHit {
+		t.Fatalf("expected AttackExecuted with damage 8 from wolf, got %+v", executed)
+	}
+
+	// Move player back past wolf leash range (16) -> wolf disengages, returns to spawn origin, and becomes idle.
+	bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "mv-escape", X: 20, Z: 38})
+	for i := 0; i < 120 && stage.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
+		g.step(0.05)
+	}
+	if stage.Has[stage.AttackComponent](forest.ECS, wolfID) {
+		t.Fatal("expected wolf to disengage once player exceeded leash range")
+	}
+	foundStop := false
+	for _, ev := range stopped {
+		if ev.AttackerID == uuid.UUID(wolfID) && ev.TargetID == uuid.UUID(playerID) {
+			foundStop = true
+			break
+		}
+	}
+	if !foundStop {
+		t.Fatalf("expected AttackStopped from wolf on leash break, got %+v", stopped)
+	}
+	if wolfState.State != stage.AIStateReturn && wolfState.State != stage.AIStateIdle {
+		t.Fatalf("expected wolf to enter return/idle after disengage, got %q", wolfState.State)
+	}
+
+	// Step until wolf finishes returning home to its SpawnOrigin.
+	for i := 0; i < 120 && wolfState.State == stage.AIStateReturn; i++ {
+		g.step(0.05)
+	}
+	if wolfState.State != stage.AIStateIdle {
+		t.Fatalf("expected wolf to reach AIStateIdle at spawn origin, got %q", wolfState.State)
+	}
+	dx := wolfTr.Position.X - wolfOrigin.Position.X
+	dz := wolfTr.Position.Z - wolfOrigin.Position.Z
+	if dx*dx+dz*dz > 0.05 {
+		t.Fatalf("expected wolf back at spawn origin %v, got %v", wolfOrigin.Position, wolfTr.Position)
+	}
+}

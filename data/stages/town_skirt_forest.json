@@ -12,6 +12,13 @@
                 "y": 0,
                 "z": 38
             }
+        },
+        "forest_entrance": {
+            "position": {
+                "x": 20,
+                "y": 0,
+                "z": 2
+            }
         }
     },
     "spawn_sources": [
@@ -88,6 +95,29 @@
                 "portal": {
                     "target_stage_id": "11111111-1111-4111-8111-111111111111",
                     "target_spawn": "north_gate"
+                }
+            }
+        },
+        {
+            "id": "a83e9f21-0000-4000-8000-000000000001",
+            "name": "Forest Entrance",
+            "archetype_id": "/structures/doors/wooden/inn_door",
+            "transform": {
+                "position": {
+                    "x": 20,
+                    "y": 0,
+                    "z": 0
+                }
+            },
+            "components": {
+                "interactable": {
+                    "action": "door.open",
+                    "label": "Enter The Forest",
+                    "range": 3.5
+                },
+                "portal": {
+                    "target_stage_id": "44444444-4444-4444-8444-444444444444",
+                    "target_spawn": "default"
                 }
             }
         }

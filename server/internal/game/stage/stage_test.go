@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
@@ -212,20 +213,119 @@ func TestInnCellarCatalogAndRatSpawns(t *testing.T) {
 	}
 }
 
+func TestForestStageAndWolfSpawn(t *testing.T) {
+	catalog, err := stage.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("LoadCatalog failed: %v", err)
+	}
+
+	forest, err := catalog.ResolveStage("forest")
+	if err != nil {
+		t.Fatalf("ResolveStage(forest) failed: %v", err)
+	}
+	skirt, err := catalog.ResolveStage("town_skirt_forest")
+	if err != nil {
+		t.Fatalf("ResolveStage(town_skirt_forest) failed: %v", err)
+	}
+
+	// Verify bidirectional portal linkage between town_skirt_forest and forest.
+	entranceID := uuid.MustParse("a83e9f21-0000-4000-8000-000000000001")
+	entrancePortal, ok := stage.Get[stage.PortalComponent](skirt.ECS, entranceID)
+	if !ok || entrancePortal.TargetStageID != forest.ID {
+		t.Fatalf("expected town_skirt_forest portal to target forest (%s), got %+v", forest.ID, entrancePortal)
+	}
+	if _, ok := forest.SpawnPoints[entrancePortal.TargetSpawn]; !ok {
+		t.Fatalf("expected forest to have target spawn %q", entrancePortal.TargetSpawn)
+	}
+
+	exitID := uuid.MustParse("44444444-0000-4000-8000-000000000001")
+	exitPortal, ok := stage.Get[stage.PortalComponent](forest.ECS, exitID)
+	if !ok || exitPortal.TargetStageID != skirt.ID {
+		t.Fatalf("expected forest exit portal to target town_skirt_forest (%s), got %+v", skirt.ID, exitPortal)
+	}
+	if _, ok := skirt.SpawnPoints[exitPortal.TargetSpawn]; !ok {
+		t.Fatalf("expected town_skirt_forest to have target spawn %q", exitPortal.TargetSpawn)
+	}
+
+	if len(forest.NPCs) != 0 {
+		t.Fatalf("expected 0 NPCs in forest, got %d", len(forest.NPCs))
+	}
+	if len(forest.SpawnSources) != 1 {
+		t.Fatalf("expected exactly 1 spawn source in forest, got %d", len(forest.SpawnSources))
+	}
+	src := forest.SpawnSources[0]
+	if src.Archetype != "/creatures/wildlife/wolf" || src.Capacity != 1 || src.MinCapacity != 1 || src.Radius != 5 {
+		t.Fatalf("unexpected forest spawn source config: %+v", src)
+	}
+
+	var wolfIDs []stage.EntityID
+	for id := range forest.ECS.Entities() {
+		ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id)
+		if !ok {
+			continue
+		}
+		if ident.Kind == stage.EntityNPC {
+			t.Fatalf("unexpected NPC entity in forest: %s (%s)", id, ident.Name)
+		}
+		if ident.Kind == stage.EntityCreature {
+			wolfIDs = append(wolfIDs, id)
+		}
+	}
+	if len(wolfIDs) != 1 {
+		t.Fatalf("expected exactly 1 creature in forest, got %d", len(wolfIDs))
+	}
+
+	wolfID := wolfIDs[0]
+	ident, _ := stage.Get[stage.IdentityComponent](forest.ECS, wolfID)
+	if ident.ArchetypeID != "/creatures/wildlife/wolf" {
+		t.Fatalf("expected wolf archetype /creatures/wildlife/wolf, got %q", ident.ArchetypeID)
+	}
+	if !stage.Has[stage.AttackableComponent](forest.ECS, wolfID) {
+		t.Fatal("expected wolf to have AttackableComponent")
+	}
+	ic, ok := stage.Get[stage.InteractableComponent](forest.ECS, wolfID)
+	if !ok || ic.Action != stage.ActionTargetAttack {
+		t.Fatalf("expected wolf to have target.attack InteractableComponent, got %+v", ic)
+	}
+	hc, ok := stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+	if !ok || hc.Current != 40 || hc.Maximum != 40 {
+		t.Fatalf("expected wolf 40/40 health, got %+v", hc)
+	}
+	mc, ok := stage.Get[stage.MovementComponent](forest.ECS, wolfID)
+	if !ok || mc.Speed != 3.5 {
+		t.Fatalf("expected wolf movement speed 3.5, got %+v", mc)
+	}
+	stats, ok := stage.Get[stage.AttackStatsComponent](forest.ECS, wolfID)
+	if !ok || stats.Damage != 8 || stats.Range != 2.2 || time.Duration(stats.Cooldown) != 1200*time.Millisecond {
+		t.Fatalf("expected wolf AttackStatsComponent (damage=8, range=2.2, cooldown=1.2s), got %+v", stats)
+	}
+	beh, ok := stage.Get[stage.AIBehaviorComponent](forest.ECS, wolfID)
+	if !ok || beh.Behavior != stage.AIBehaviorAggressive || beh.DetectionRange != 8 || beh.LeashRange != 16 {
+		t.Fatalf("expected wolf AIBehaviorComponent (aggressive, detection=8, leash=16), got %+v", beh)
+	}
+	st, ok := stage.Get[stage.AIStateComponent](forest.ECS, wolfID)
+	if !ok || st.State != stage.AIStateIdle {
+		t.Fatalf("expected wolf AIStateIdle, got %+v", st)
+	}
+	if origin, ok := stage.Get[stage.SpawnOriginComponent](forest.ECS, wolfID); !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 {
+		t.Fatalf("expected wolf valid SpawnOriginComponent, got %+v", origin)
+	}
+}
+
 func TestPopulateAttachesSpawnOriginAndRespectsBounds(t *testing.T) {
 	catalog, err := stage.LoadCatalog("../../../../data")
 	if err != nil {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
 
-	for _, slug := range []string{"inn_cellar", "town_skirt_forest"} {
+	for _, slug := range []string{"inn_cellar", "town_skirt_forest", "forest"} {
 		s, err := catalog.ResolveStage(slug)
 		if err != nil {
 			t.Fatalf("ResolveStage(%q) failed: %v", slug, err)
 		}
 
-		if len(s.SpawnSources) == 0 || s.SpawnSources[0].MinCapacity != 2 {
-			t.Fatalf("%s: expected SpawnSources[0].MinCapacity=2, got %+v", slug, s.SpawnSources)
+		if len(s.SpawnSources) == 0 || s.SpawnSources[0].MinCapacity < 0 || s.SpawnSources[0].MinCapacity > s.SpawnSources[0].Capacity {
+			t.Fatalf("%s: expected valid SpawnSources[0].MinCapacity in [0, %d], got %+v", slug, s.SpawnSources[0].Capacity, s.SpawnSources)
 		}
 
 		checked := 0

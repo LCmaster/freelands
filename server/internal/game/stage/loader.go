@@ -133,6 +133,7 @@ func newComponentRegistry() map[string]componentApplier {
 	registerDataComponent[AIStateComponent](reg)
 	registerDataComponent[TargetComponent](reg)
 	registerDataComponent[AttackableComponent](reg)
+	registerDataComponent[AttackStatsComponent](reg)
 	registerDataComponent[SpawnOriginComponent](reg)
 	return reg
 }

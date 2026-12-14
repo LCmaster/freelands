@@ -127,10 +127,13 @@ const (
 	AIStateFlee     = "flee"
 	AIStateApproach = "approach"
 	AIStateCombat   = "combat"
+	AIStateReturn   = "return"
 )
 
 type AIBehaviorComponent struct {
-	Behavior string `json:"behavior"`
+	Behavior       string  `json:"behavior"`
+	DetectionRange float64 `json:"detection_range,omitempty"`
+	LeashRange     float64 `json:"leash_range,omitempty"`
 }
 
 func (AIBehaviorComponent) ComponentName() string { return "ai_behavior" }
@@ -157,6 +160,14 @@ type AttackComponent struct {
 }
 
 func (AttackComponent) ComponentName() string { return "attack" }
+
+type AttackStatsComponent struct {
+	Damage   float64  `json:"damage,omitempty"`
+	Range    float64  `json:"range,omitempty"`
+	Cooldown Duration `json:"cooldown,omitempty"`
+}
+
+func (AttackStatsComponent) ComponentName() string { return "attack_stats" }
 
 type TargetComponent struct {
 	TargetID EntityID

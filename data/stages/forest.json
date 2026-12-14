@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "id": "44444444-4444-4444-8444-444444444444",
+  "slug": "forest",
+  "name": "Forest",
+  "width": 40,
+  "height": 40,
+  "spawn_points": {
+    "default": {
+      "position": {
+        "x": 20,
+        "y": 0,
+        "z": 38
+      },
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      }
+    }
+  },
+  "spawn_sources": [
+    {
+      "archetype_id": "/creatures/wildlife/wolf",
+      "name": "Wolf",
+      "capacity": 1,
+      "min_capacity": 0,
+      "radius": 5,
+      "respawn_interval": "30s",
+      "locations": [
+        {
+          "x": 20,
+          "y": 0,
+          "z": 18
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "id": "44444444-0000-4000-8000-000000000001",
+      "name": "Town Skirt Forest Entrance",
+      "archetype_id": "/structures/doors/wooden/inn_door",
+      "transform": {
+        "position": {
+          "x": 20,
+          "y": 0,
+          "z": 40
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "door.open",
+          "label": "Return to Town Skirt Forest",
+          "range": 3.5
+        },
+        "portal": {
+          "target_stage_id": "a83e9f21-6d42-4b87-9c31-2f5e8a71d604",
+          "target_spawn": "forest_entrance"
+        }
+      }
+    }
+  ]
+}
