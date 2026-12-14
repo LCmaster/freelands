@@ -86,11 +86,9 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 			continue
 		}
 
-		attackRange := defaultAttackRange
-		if interactableCmp, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID); ok && interactableCmp.Range > 0 {
-			attackRange = interactableCmp.Range
-		} else if attackCmp.Range > 0 {
-			attackRange = attackCmp.Range
+		attackRange := attackCmp.Range
+		if attackRange <= 0 {
+			attackRange = defaultAttackRange
 		}
 
 		dx := targetTransform.Position.X - attackerTransform.Position.X

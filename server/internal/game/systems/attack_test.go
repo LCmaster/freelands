@@ -390,3 +390,41 @@ func TestPlayerAttackRejectsNonInteractableAttackableTarget(t *testing.T) {
 		t.Fatalf("expected Engage + Tick to hit non-interactable target using AttackComponent.Range, got %+v", rec.executed)
 	}
 }
+
+func TestAttackTickUsesAttackRangeOverInteractableRange(t *testing.T) {
+	s, rec := newAttackTestStage(t)
+	attack := NewAttack()
+	movement := NewMovement()
+
+	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	// Distance 3.0: within InteractableComponent.Range (3.5) to initiate, outside defaultAttackRange (2.5) to hit.
+	targetID := spawnTestTarget(s, stage.Vec3{X: 13.0, Y: 0, Z: 10}, 3.5)
+
+	if err := attack.Attack(s, attackerID, targetID); err != nil {
+		t.Fatalf("expected Attack initiation within InteractableComponent.Range to succeed, got %v", err)
+	}
+
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+	if len(rec.executed) != 0 {
+		t.Fatalf("expected no hit at distance 3.0 (> 2.5 attack range), got %+v", rec.executed)
+	}
+	mc, _ := stage.Get[stage.MovementComponent](s.ECS, attackerID)
+	if len(mc.Path) == 0 {
+		t.Fatal("expected attacker to chase from 3.0 into 2.5 attack range")
+	}
+
+	// Step movement + attack until attacker closes inside 2.5 and executes the hit.
+	for range 10 {
+		movement.Tick(s, 0.05)
+		attack.Tick(s, 0.05)
+	}
+	s.Events.Flush()
+
+	if len(rec.executed) != 1 || rec.executed[0].TargetID != targetID {
+		t.Fatalf("expected 1 AttackExecutedEvent after closing into attack range, got %+v", rec.executed)
+	}
+	if len(mc.Path) != 0 {
+		t.Fatalf("expected chase path cleared once inside attack range, got %+v", mc.Path)
+	}
+}

@@ -892,9 +892,11 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 		CorrelationID: "atk-rat",
 		TargetID:      uuid.UUID(ratID),
 	})
-	g.step(0.05)
-
 	ratHealth, _ := stage.Get[stage.HealthComponent](cellar.ECS, ratID)
+	// Player starts 3.0 units away (within 3.5 interact range, outside 2.5 attack range) and closes in to land the hit.
+	for i := 0; i < 15 && ratHealth.Current == 15; i++ {
+		g.step(0.05)
+	}
 	if ratHealth.Current != 10 {
 		t.Fatalf("expected rat HP reduced from 15 to 10, got %d", ratHealth.Current)
 	}
