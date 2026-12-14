@@ -76,8 +76,8 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 	if cmp.ChaseRadius != defaultChaseRadius {
 		t.Fatalf("expected ChaseRadius=%d, got %d", defaultChaseRadius, cmp.ChaseRadius)
 	}
-	if cmp.LastAttackExecutedAt != attackerPos {
-		t.Fatalf("expected initial LastAttackExecutedAt=%v, got %v", attackerPos, cmp.LastAttackExecutedAt)
+	if cmp.LastAttackPosition != attackerPos {
+		t.Fatalf("expected initial LastAttackExecutedAt=%v, got %v", attackerPos, cmp.LastAttackPosition)
 	}
 	if len(rec.started) != 1 || rec.started[0].TargetID != targetID {
 		t.Fatalf("expected 1 AttackStartedEvent, got %+v", rec.started)
@@ -94,8 +94,8 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 	if len(rec.executed) != 1 || len(rec.damage) != 1 {
 		t.Fatalf("expected 1 AttackExecutedEvent and 1 DamageEvent, got executed=%d damage=%d", len(rec.executed), len(rec.damage))
 	}
-	if cmp.LastAttackExecutedAt != firstHitPos {
-		t.Fatalf("expected LastAttackExecutedAt updated to %v, got %v", firstHitPos, cmp.LastAttackExecutedAt)
+	if cmp.LastAttackPosition != firstHitPos {
+		t.Fatalf("expected LastAttackExecutedAt updated to %v, got %v", firstHitPos, cmp.LastAttackPosition)
 	}
 	if cmp.ChaseRadius != defaultChaseRadius || cmp.Cooldown != defaultAttackCooldown {
 		t.Fatalf("expected ChaseRadius and Cooldown preserved after hit, got radius=%d cooldown=%v", cmp.ChaseRadius, cmp.Cooldown)
@@ -115,8 +115,8 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 	if len(rec.executed) != 2 {
 		t.Fatalf("expected second AttackExecutedEvent, got %d", len(rec.executed))
 	}
-	if cmp.LastAttackExecutedAt != secondHitPos {
-		t.Fatalf("expected rolling anchor updated to %v, got %v", secondHitPos, cmp.LastAttackExecutedAt)
+	if cmp.LastAttackPosition != secondHitPos {
+		t.Fatalf("expected rolling anchor updated to %v, got %v", secondHitPos, cmp.LastAttackPosition)
 	}
 
 	// Target moves to X=25: 14 units from firstHitPos (11), only 5 units from secondHitPos (20).
@@ -319,8 +319,8 @@ func TestAttackSwitchTargetResetsAnchorAndEmitsStopped(t *testing.T) {
 		t.Fatalf("expected TargetID=%s, got %s", target2, targetCmp.TargetID)
 	}
 	attackCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
-	if attackCmp.LastAttackExecutedAt != newPos {
-		t.Fatalf("expected LastAttackExecutedAt reset to %v, got %v", newPos, attackCmp.LastAttackExecutedAt)
+	if attackCmp.LastAttackPosition != newPos {
+		t.Fatalf("expected LastAttackExecutedAt reset to %v, got %v", newPos, attackCmp.LastAttackPosition)
 	}
 }
 

@@ -99,8 +99,8 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 				continue
 			}
 
-			cdx := targetTransform.Position.X - attackCmp.LastAttackExecutedAt.X
-			cdz := targetTransform.Position.Z - attackCmp.LastAttackExecutedAt.Z
+			cdx := targetTransform.Position.X - attackCmp.LastAttackPosition.X
+			cdz := targetTransform.Position.Z - attackCmp.LastAttackPosition.Z
 			chaseR := float64(attackCmp.ChaseRadius)
 			if cdx*cdx+cdz*cdz > chaseR*chaseR {
 				stopAttack(s, attackerID, targetID, true)
@@ -139,7 +139,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 				s.Events.Emit(stage.AttackExecutedEvent{StageID: s.ID, SourceID: attackerID, TargetID: targetID, Damage: 5})
 			}
 			attackCmp.LastAttackedAt = now
-			attackCmp.LastAttackExecutedAt = attackerTransform.Position
+			attackCmp.LastAttackPosition = attackerTransform.Position
 		}
 	}
 }
@@ -190,7 +190,7 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 				})
 			}
 			stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
-			attackCmp.LastAttackExecutedAt = attackerTransform.Position
+			attackCmp.LastAttackPosition = attackerTransform.Position
 			if attackCmp.Cooldown <= 0 {
 				attackCmp.Cooldown = defaultAttackCooldown
 			}
@@ -208,9 +208,9 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 
 	stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
 	stage.Set(s.ECS, attackerID, stage.AttackComponent{
-		Cooldown:             defaultAttackCooldown,
-		ChaseRadius:          defaultChaseRadius,
-		LastAttackExecutedAt: attackerTransform.Position,
+		Cooldown:           defaultAttackCooldown,
+		ChaseRadius:        defaultChaseRadius,
+		LastAttackPosition: attackerTransform.Position,
 	})
 
 	if s.Events != nil {
