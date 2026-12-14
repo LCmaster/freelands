@@ -276,41 +276,96 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 		t.Fatalf("expected 0 living wolves right after lethal hit, got %d", got)
 	}
 
-	// MinCapacity=1 replenishes a replacement wolf immediately on next Respawn.Tick.
+	// MinCapacity=0: killing the wolf does NOT immediately spawn another wolf; corpse rests for ~7s.
 	respawn.Tick(forest, 0.05)
 
-	newWolves := livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")
-	if len(newWolves) != 1 {
-		t.Fatalf("expected MinCapacity=1 to replenish 1 wolf, got %d", len(newWolves))
+	if !forest.ECS.HasEntity(wolfID) {
+		t.Fatal("expected wolf corpse to remain before corpse despawn duration")
 	}
-	if newWolves[0] == wolfID {
-		t.Fatal("expected replenished wolf to have a new EntityID")
+	if got := len(livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")); got != 0 {
+		t.Fatalf("expected 0 living wolves while MinCapacity=0 and corpse remains, got %d", got)
 	}
-	hc, _ := stage.Get[stage.HealthComponent](forest.ECS, newWolves[0])
-	if hc.Current != 40 || hc.Maximum != 40 {
-		t.Fatalf("expected replenished wolf at 40/40 HP, got %+v", hc)
-	}
-	beh, _ := stage.Get[stage.AIBehaviorComponent](forest.ECS, newWolves[0])
-	if beh.Behavior != stage.AIBehaviorAggressive {
-		t.Fatalf("expected replenished wolf aggressive behavior, got %+v", beh)
-	}
-	origin, ok := stage.Get[stage.SpawnOriginComponent](forest.ECS, newWolves[0])
-	if !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 {
-		t.Fatalf("expected valid SpawnOriginComponent on replenished wolf, got %+v", origin)
+	death, _ := stage.Get[stage.DeathComponent](forest.ECS, wolfID)
+	if time.Until(death.RespawnAt) <= 6*time.Second {
+		t.Fatalf("expected wolf corpse RespawnAt around 7s, got %v", time.Until(death.RespawnAt))
 	}
 
-	// Expire original corpse and tick again; corpse despawns, population remains 1 with 0 pending timers.
-	death, _ := stage.Get[stage.DeathComponent](forest.ECS, wolfID)
+	// Expire corpse duration -> corpse despawns and 30s RespawnComponent timer is queued for source 0.
 	death.RespawnAt = time.Now().Add(-time.Second)
 	respawn.Tick(forest, 0.05)
 
 	if forest.ECS.HasEntity(wolfID) {
 		t.Fatal("expected expired wolf corpse to despawn")
 	}
-	if got := len(livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")); got != 1 {
-		t.Fatalf("expected living wolf count to stay 1, got %d", got)
+	if got := len(livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")); got != 0 {
+		t.Fatalf("expected 0 living wolves while 30s respawn timer is pending, got %d", got)
+	}
+	var timerIDs []stage.EntityID
+	for id := range respawnQuery.Iter(forest.ECS) {
+		timerIDs = append(timerIDs, id)
+	}
+	if len(timerIDs) != 1 {
+		t.Fatalf("expected 1 RespawnComponent timer entity queued, got %d", len(timerIDs))
+	}
+	rc, _ := stage.Get[stage.RespawnComponent](forest.ECS, timerIDs[0])
+	if rc.ArchetypeID != "/creatures/wildlife/wolf" || rc.SourceIndex != 0 {
+		t.Fatalf("unexpected RespawnComponent metadata: %+v", rc)
+	}
+	if time.Until(rc.RespawnAt) <= 25*time.Second {
+		t.Fatalf("expected RespawnComponent.RespawnAt around 30s interval, got %v", time.Until(rc.RespawnAt))
+	}
+
+	// Expire respawn interval -> fresh wolf spawns with full stats and normal aggressive AI behavior.
+	rc.RespawnAt = time.Now().Add(-time.Second)
+	respawn.Tick(forest, 0.05)
+
+	if forest.ECS.HasEntity(timerIDs[0]) {
+		t.Fatal("expected RespawnComponent timer entity removed after wolf respawn")
+	}
+	newWolves := livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")
+	if len(newWolves) != 1 {
+		t.Fatalf("expected 1 respawned wolf, got %d", len(newWolves))
+	}
+	newWolfID := newWolves[0]
+	if newWolfID == wolfID {
+		t.Fatal("expected respawned wolf to have a new EntityID")
+	}
+	hc, _ := stage.Get[stage.HealthComponent](forest.ECS, newWolfID)
+	if hc.Current != 40 || hc.Maximum != 40 {
+		t.Fatalf("expected respawned wolf at 40/40 HP, got %+v", hc)
+	}
+	stats, ok := stage.Get[stage.AttackStatsComponent](forest.ECS, newWolfID)
+	if !ok || stats.Damage != 8 || stats.Range != 2.2 || time.Duration(stats.Cooldown) != 1200*time.Millisecond {
+		t.Fatalf("expected respawned wolf AttackStatsComponent (8, 2.2, 1.2s), got %+v", stats)
+	}
+	beh, ok := stage.Get[stage.AIBehaviorComponent](forest.ECS, newWolfID)
+	if !ok || beh.Behavior != stage.AIBehaviorAggressive || beh.DetectionRange != 8 || beh.LeashRange != 16 {
+		t.Fatalf("expected respawned wolf aggressive AIBehaviorComponent, got %+v", beh)
+	}
+	origin, ok := stage.Get[stage.SpawnOriginComponent](forest.ECS, newWolfID)
+	if !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 || origin.Radius != 5 || origin.Position != forest.SpawnSources[0].Locations[0] {
+		t.Fatalf("expected valid SpawnOriginComponent on respawned wolf, got %+v", origin)
 	}
 	if got := forest.CountPendingRespawnsForSource(0); got != 0 {
 		t.Fatalf("expected 0 pending respawn timers, got %d", got)
+	}
+
+	// Verify respawned wolf behaves normally: acquires a player within detection range.
+	wolfTr, _ := stage.Get[stage.Transform](forest.ECS, newWolfID)
+	playerID := forest.SpawnEntity(uuid.New(), "Scout", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{
+		X: wolfTr.Position.X + 4,
+		Y: 0,
+		Z: wolfTr.Position.Z,
+	}))
+	stage.Set(forest.ECS, playerID, stage.AttackableComponent{})
+	stage.Set(forest.ECS, playerID, stage.HealthComponent{Current: 100, Maximum: 100})
+
+	ai := NewAI(NewAttack())
+	ai.Tick(forest, 0.05)
+
+	st, _ := stage.Get[stage.AIStateComponent](forest.ECS, newWolfID)
+	target, hasTarget := stage.Get[stage.TargetComponent](forest.ECS, newWolfID)
+	if st.State != stage.AIStateCombat || !hasTarget || target.TargetID != playerID {
+		t.Fatalf("expected respawned wolf to acquire nearby player %s (state=%q, target=%+v)", playerID, st.State, target)
 	}
 }

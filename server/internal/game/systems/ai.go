@@ -344,6 +344,28 @@ func (ai *AI) beginReturnOrIdle(s *stage.Stage, id stage.EntityID, moveCmp *stag
 	setIdleState(stateCmp)
 }
 
+func (ai *AI) OnCombatEnded(s *stage.Stage, id stage.EntityID) {
+	if s == nil || s.ECS == nil || id == uuid.Nil {
+		return
+	}
+	if stage.Has[stage.DeathComponent](s.ECS, id) {
+		return
+	}
+	behaviorCmp, hasBehavior := stage.Get[stage.AIBehaviorComponent](s.ECS, id)
+	stateCmp, hasState := stage.Get[stage.AIStateComponent](s.ECS, id)
+	moveCmp, hasMove := stage.Get[stage.MovementComponent](s.ECS, id)
+	if !hasBehavior || !hasState || !hasMove || stateCmp.State != stage.AIStateCombat {
+		return
+	}
+	if behaviorCmp.Behavior == stage.AIBehaviorAggressive {
+		ai.beginReturnOrIdle(s, id, moveCmp, stateCmp)
+		return
+	}
+	moveCmp.Path = nil
+	moveCmp.NextWaypoint = 0
+	setIdleState(stateCmp)
+}
+
 func randomDestination(s *stage.Stage) stage.Vec3 {
 	return stage.Vec3{
 		X: rand.Float64() * float64(s.Width),

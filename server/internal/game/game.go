@@ -68,6 +68,8 @@ type Game struct {
 	events         *stage.EventBus
 	router         *router
 	tickSystems    []tickSystem
+	attackSys      *systems.Attack
+	aiSys          *systems.AI
 	damageSys      *systems.Damage
 	inbox          *gameInbox
 
@@ -132,6 +134,8 @@ func New(opts Options, bus *events.Bus) *Game {
 		tickSystems: []tickSystem{
 			aiSys, movementSys, attackSys, respawnSys,
 		},
+		attackSys:     attackSys,
+		aiSys:         aiSys,
 		damageSys:     damageSys,
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		stopCh:        make(chan struct{}),
@@ -141,15 +145,16 @@ func New(opts Options, bus *events.Bus) *Game {
 		faultedWakeCh: make(chan struct{}, 1),
 	}
 	g.router = &router{
-		bus:      bus,
-		sessions: sessions,
-		stages:   stages,
-		tick:     &g.tick,
-		attack:   attackSys,
-		movement: movementSys,
-		door:     doorSys,
-		dialogue: dialogueSys,
-		logger:   log,
+		bus:             bus,
+		sessions:        sessions,
+		stages:          stages,
+		tick:            &g.tick,
+		attack:          attackSys,
+		movement:        movementSys,
+		door:            doorSys,
+		dialogue:        dialogueSys,
+		onPlayerRemoved: g.cleanupCombatForDepartedPlayer,
+		logger:          log,
 	}
 
 	stage.On(gameEvents, g.handleEntityDied)
@@ -973,6 +978,7 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 	recipients := g.router.stageRecipients(s, sess.player.ID)
 
 	s.RemovePlayer(sess.player.ID)
+	g.cleanupCombatForDepartedPlayer(s, entityID, recipients)
 	sess.stageID = stage.StageID{}
 
 	if len(recipients) > 0 {
@@ -1151,6 +1157,7 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 	entityID := sess.player.EntityID
 	recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID)
 	evt.FromStage.RemovePlayer(sess.player.ID)
+	g.cleanupCombatForDepartedPlayer(evt.FromStage, entityID, recipients)
 	if len(recipients) > 0 {
 		g.bus.Publish(gameevents.PlayerLeftStage{
 			Recipients:  recipients,
@@ -1178,6 +1185,26 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 		logger.String("from_stage", evt.FromStage.Name),
 		logger.String("to_stage", destStage.Name),
 	)
+}
+
+func (g *Game) cleanupCombatForDepartedPlayer(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID) {
+	if s == nil || departedID == uuid.Nil || g.attackSys == nil {
+		return
+	}
+	stopped := g.attackSys.ClearTarget(s, departedID)
+	for _, attackerID := range stopped {
+		if g.aiSys != nil {
+			g.aiSys.OnCombatEnded(s, attackerID)
+		}
+		if len(recipients) > 0 && g.bus != nil {
+			g.bus.Publish(gameevents.AttackStopped{
+				Recipients: recipients,
+				StageID:    uuid.UUID(s.ID),
+				AttackerID: uuid.UUID(attackerID),
+				TargetID:   uuid.UUID(departedID),
+			})
+		}
+	}
 }
 
 func (g *Game) broadcastSnapshots() {

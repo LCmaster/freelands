@@ -254,7 +254,7 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 		t.Fatalf("expected exactly 1 spawn source in forest, got %d", len(forest.SpawnSources))
 	}
 	src := forest.SpawnSources[0]
-	if src.Archetype != "/creatures/wildlife/wolf" || src.Capacity != 1 || src.MinCapacity != 1 || src.Radius != 5 {
+	if src.Archetype != "/creatures/wildlife/wolf" || src.Capacity != 1 || src.MinCapacity != 0 || src.Radius != 5 || src.RespawnInterval != 30*time.Second {
 		t.Fatalf("unexpected forest spawn source config: %+v", src)
 	}
 

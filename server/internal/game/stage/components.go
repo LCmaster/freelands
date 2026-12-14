@@ -151,7 +151,6 @@ type AttackableComponent struct{}
 func (AttackableComponent) ComponentName() string { return "attackable" }
 
 type AttackComponent struct {
-	LastAttackedAt     time.Time
 	Cooldown           time.Duration
 	ChaseRadius        int32
 	LastAttackPosition Vec3
@@ -160,6 +159,12 @@ type AttackComponent struct {
 }
 
 func (AttackComponent) ComponentName() string { return "attack" }
+
+type AttackCooldownComponent struct {
+	LastAttackedAt time.Time
+}
+
+func (AttackCooldownComponent) ComponentName() string { return "attack_cooldown" }
 
 type AttackStatsComponent struct {
 	Damage   float64  `json:"damage,omitempty"`

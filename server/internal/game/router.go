@@ -13,15 +13,16 @@ import (
 )
 
 type router struct {
-	bus      *events.Bus
-	sessions *sessionRegistry
-	stages   map[stage.StageID]*stage.Stage
-	tick     *uint64
-	attack   *systems.Attack
-	movement *systems.Movement
-	door     *systems.Door
-	dialogue *systems.Dialogue
-	logger   *logger.Logger
+	bus             *events.Bus
+	sessions        *sessionRegistry
+	stages          map[stage.StageID]*stage.Stage
+	tick            *uint64
+	attack          *systems.Attack
+	movement        *systems.Movement
+	door            *systems.Door
+	dialogue        *systems.Dialogue
+	onPlayerRemoved func(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID)
+	logger          *logger.Logger
 }
 
 func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
@@ -52,8 +53,13 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 	// Ensure the character cannot remain registered in any other stage.
 	for _, other := range r.stages {
 		if other.ID != s.ID {
-			if _, exists := other.Players[sess.player.ID]; exists {
+			if prevPlayer, exists := other.Players[sess.player.ID]; exists {
+				prevEntityID := prevPlayer.EntityID
+				recipients := r.stageRecipients(other, sess.player.ID)
 				other.RemovePlayer(sess.player.ID)
+				if r.onPlayerRemoved != nil {
+					r.onPlayerRemoved(other, prevEntityID, recipients)
+				}
 			}
 		}
 	}

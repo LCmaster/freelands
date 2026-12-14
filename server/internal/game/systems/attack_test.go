@@ -107,7 +107,7 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 	attackerTr.Position = secondHitPos
 	targetTr, _ := stage.Get[stage.Transform](s.ECS, targetID)
 	targetTr.Position = stage.Vec3{X: 22, Y: 0, Z: 10}
-	cmp.LastAttackedAt = time.Now().Add(-2 * time.Second)
+	stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
 
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
@@ -180,8 +180,7 @@ func TestAttackActiveChaseAndStopInRange(t *testing.T) {
 	}
 
 	// Once cooldown elapses, attacker executes another hit from the new position.
-	cmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
-	cmp.LastAttackedAt = time.Now().Add(-2 * time.Second)
+	stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
 
@@ -381,8 +380,7 @@ func TestPlayerAttackRejectsNonInteractableAttackableTarget(t *testing.T) {
 	if err := attack.Engage(s, attackerID, otherPlayerID); err != nil {
 		t.Fatalf("expected Engage to succeed, got %v", err)
 	}
-	attackCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
-	attackCmp.LastAttackedAt = time.Now().Add(-2 * time.Second)
+	stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
 
@@ -426,5 +424,216 @@ func TestAttackTickUsesAttackRangeOverInteractableRange(t *testing.T) {
 	}
 	if len(mc.Path) != 0 {
 		t.Fatalf("expected chase path cleared once inside attack range, got %+v", mc.Path)
+	}
+}
+
+func TestAttackSwitchTargetPreservesCooldown(t *testing.T) {
+	s, rec := newAttackTestStage(t)
+	attack := NewAttack()
+
+	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	target1 := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+	target2 := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+
+	if err := attack.Attack(s, attackerID, target1); err != nil {
+		t.Fatalf("Attack target1 failed: %v", err)
+	}
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+	if len(rec.executed) != 1 || rec.executed[0].TargetID != target1 {
+		t.Fatalf("expected initial hit on target1, got %+v", rec.executed)
+	}
+
+	// Switch target immediately; cooldown from target1 hit must still apply.
+	if err := attack.Attack(s, attackerID, target2); err != nil {
+		t.Fatalf("Attack target2 failed: %v", err)
+	}
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+	if len(rec.executed) != 1 {
+		t.Fatalf("expected target switch not to reset cooldown, got %+v", rec.executed)
+	}
+
+	// Once cooldown elapses, the next hit lands on target2.
+	stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+	if len(rec.executed) != 2 || rec.executed[1].TargetID != target2 {
+		t.Fatalf("expected 2nd hit on target2 after cooldown, got %+v", rec.executed)
+	}
+}
+
+func TestAttackCancelAndImmediateReattackPreservesCooldown(t *testing.T) {
+	s, rec := newAttackTestStage(t)
+	attack := NewAttack()
+
+	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	targetID := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+
+	if err := attack.Attack(s, attackerID, targetID); err != nil {
+		t.Fatalf("initial Attack failed: %v", err)
+	}
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+	if len(rec.executed) != 1 {
+		t.Fatalf("expected 1 hit before cancel, got %d", len(rec.executed))
+	}
+
+	// Stopping attack removes AttackComponent & TargetComponent, but keeps AttackCooldownComponent.
+	attack.Stop(s, attackerID)
+	s.Events.Flush()
+	if stage.Has[stage.AttackComponent](s.ECS, attackerID) || stage.Has[stage.TargetComponent](s.ECS, attackerID) {
+		t.Fatal("expected AttackComponent and TargetComponent removed on Stop")
+	}
+	if !stage.Has[stage.AttackCooldownComponent](s.ECS, attackerID) {
+		t.Fatal("expected AttackCooldownComponent preserved after Stop")
+	}
+
+	// Immediate re-attack must respect the remaining cooldown.
+	if err := attack.Attack(s, attackerID, targetID); err != nil {
+		t.Fatalf("immediate re-attack failed: %v", err)
+	}
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+	if len(rec.executed) != 1 {
+		t.Fatalf("expected immediate re-attack not to bypass cooldown, got %d hits", len(rec.executed))
+	}
+
+	// Waiting for cooldown allows the next hit to land.
+	stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+	if len(rec.executed) != 2 {
+		t.Fatalf("expected 2nd hit after waiting for cooldown, got %d", len(rec.executed))
+	}
+}
+
+func TestAttackClearTargetStopsOnlyMatchingAttackers(t *testing.T) {
+	s, rec := newAttackTestStage(t)
+	attack := NewAttack()
+
+	attackerA := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	attackerB := spawnTestAttacker(s, stage.Vec3{X: 15, Y: 0, Z: 10}, 5)
+	target1 := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+	target2 := spawnTestTarget(s, stage.Vec3{X: 16, Y: 0, Z: 10}, 3.5)
+
+	if err := attack.Attack(s, attackerA, target1); err != nil {
+		t.Fatalf("Attack A failed: %v", err)
+	}
+	if err := attack.Attack(s, attackerB, target2); err != nil {
+		t.Fatalf("Attack B failed: %v", err)
+	}
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+
+	if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerA); ok {
+		mc.Path = []stage.Vec3{{X: 20, Y: 0, Z: 20}}
+		mc.NextWaypoint = 0
+	}
+
+	stopped := attack.ClearTarget(s, target1)
+	s.Events.Flush()
+
+	if len(stopped) != 1 || stopped[0] != attackerA {
+		t.Fatalf("expected ClearTarget to return [%s], got %+v", attackerA, stopped)
+	}
+	if stage.Has[stage.AttackComponent](s.ECS, attackerA) || stage.Has[stage.TargetComponent](s.ECS, attackerA) {
+		t.Fatal("expected attackerA AttackComponent and TargetComponent removed")
+	}
+	if !stage.Has[stage.AttackCooldownComponent](s.ECS, attackerA) {
+		t.Fatal("expected attackerA AttackCooldownComponent preserved")
+	}
+	if mc, _ := stage.Get[stage.MovementComponent](s.ECS, attackerA); len(mc.Path) != 0 {
+		t.Fatalf("expected attackerA path cleared, got %+v", mc.Path)
+	}
+	if !stage.Has[stage.AttackComponent](s.ECS, attackerB) || !stage.Has[stage.TargetComponent](s.ECS, attackerB) {
+		t.Fatal("expected unrelated attackerB to remain in combat")
+	}
+	if len(rec.stopped) != 0 {
+		t.Fatalf("expected ClearTarget not to queue deferred AttackStoppedEvent, got %+v", rec.stopped)
+	}
+}
+
+func TestAttackValidationRejectsInvalidRequests(t *testing.T) {
+	s, rec := newAttackTestStage(t)
+	attack := NewAttack()
+
+	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	stage.Set(s.ECS, attackerID, stage.AttackableComponent{})
+	stage.Set(s.ECS, attackerID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
+
+	validTarget := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+
+	deadAttacker := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	stage.Set(s.ECS, deadAttacker, stage.DeathComponent{})
+
+	nonAttackable := s.SpawnEntity(uuid.New(), "Barrel", stage.EntityObject, "", stage.NewTransform(stage.Vec3{X: 11, Y: 0, Z: 10}))
+	stage.Set(s.ECS, nonAttackable, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
+
+	deadTarget := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+	stage.Set(s.ECS, deadTarget, stage.DeathComponent{})
+
+	nonInteractable := s.SpawnEntity(uuid.New(), "Ghost", stage.EntityCreature, "", stage.NewTransform(stage.Vec3{X: 11, Y: 0, Z: 10}))
+	stage.Set(s.ECS, nonInteractable, stage.AttackableComponent{})
+
+	npcTarget := s.SpawnEntity(uuid.New(), "Guard", stage.EntityNPC, "", stage.NewTransform(stage.Vec3{X: 11, Y: 0, Z: 10}))
+	stage.Set(s.ECS, npcTarget, stage.AttackableComponent{})
+	stage.Set(s.ECS, npcTarget, stage.InteractableComponent{Action: stage.ActionNPCTalk, Label: "Talk", Range: 3.5})
+
+	noTransformAttacker := s.ECS.CreateEntity(uuid.Nil)
+	noTransformTarget := s.ECS.CreateEntity(uuid.Nil)
+	stage.Set(s.ECS, noTransformTarget, stage.AttackableComponent{})
+	stage.Set(s.ECS, noTransformTarget, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
+
+	farTarget := spawnTestTarget(s, stage.Vec3{X: 25, Y: 0, Z: 10}, 3.5)
+
+	emptyStage := &stage.Stage{}
+
+	cases := []struct {
+		name     string
+		stage    *stage.Stage
+		attacker stage.EntityID
+		target   stage.EntityID
+	}{
+		{name: "nil_stage", stage: nil, attacker: attackerID, target: validTarget},
+		{name: "nil_ecs", stage: emptyStage, attacker: attackerID, target: validTarget},
+		{name: "nil_attacker", stage: s, attacker: uuid.Nil, target: validTarget},
+		{name: "nil_target", stage: s, attacker: attackerID, target: uuid.Nil},
+		{name: "self_target", stage: s, attacker: attackerID, target: attackerID},
+		{name: "missing_attacker", stage: s, attacker: uuid.New(), target: validTarget},
+		{name: "missing_target", stage: s, attacker: attackerID, target: uuid.New()},
+		{name: "dead_attacker", stage: s, attacker: deadAttacker, target: validTarget},
+		{name: "non_attackable", stage: s, attacker: attackerID, target: nonAttackable},
+		{name: "dead_target", stage: s, attacker: attackerID, target: deadTarget},
+		{name: "non_interactable", stage: s, attacker: attackerID, target: nonInteractable},
+		{name: "wrong_interactable_action", stage: s, attacker: attackerID, target: npcTarget},
+		{name: "attacker_no_transform", stage: s, attacker: noTransformAttacker, target: validTarget},
+		{name: "target_no_transform", stage: s, attacker: attackerID, target: noTransformTarget},
+		{name: "out_of_range", stage: s, attacker: attackerID, target: farTarget},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := attack.Attack(tc.stage, tc.attacker, tc.target); err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
+			}
+			if tc.stage != nil && tc.stage.ECS != nil && tc.attacker != uuid.Nil {
+				if stage.Has[stage.AttackComponent](tc.stage.ECS, tc.attacker) || stage.Has[stage.TargetComponent](tc.stage.ECS, tc.attacker) {
+					t.Fatalf("%s: expected no Attack/Target components mutated on rejection", tc.name)
+				}
+			}
+		})
+	}
+	s.Events.Flush()
+	if len(rec.started) != 0 {
+		t.Fatalf("expected no AttackStartedEvent emitted for rejected attacks, got %+v", rec.started)
+	}
+
+	if err := attack.Attack(s, attackerID, validTarget); err != nil {
+		t.Fatalf("expected valid Attack request to succeed, got %v", err)
+	}
+	s.Events.Flush()
+	if len(rec.started) != 1 || rec.started[0].TargetID != validTarget {
+		t.Fatalf("expected 1 AttackStartedEvent for valid target, got %+v", rec.started)
 	}
 }

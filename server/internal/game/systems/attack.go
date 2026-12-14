@@ -23,6 +23,10 @@ var attackQuery = stage.NewQuery(
 	stage.Comp[stage.DeathComponent](),
 )
 
+var targetQuery = stage.NewQuery(
+	stage.Comp[stage.TargetComponent](),
+)
+
 type Attack struct{}
 
 func NewAttack() *Attack { return &Attack{} }
@@ -55,6 +59,34 @@ func (a *Attack) Stop(s *stage.Stage, attackerID stage.EntityID) {
 		targetID = targetCmp.TargetID
 	}
 	stopAttack(s, attackerID, targetID, false)
+}
+
+func (a *Attack) ClearTarget(s *stage.Stage, targetID stage.EntityID) []stage.EntityID {
+	if s == nil || s.ECS == nil || targetID == uuid.Nil {
+		return nil
+	}
+
+	var matching []stage.EntityID
+	for attackerID := range targetQuery.Iter(s.ECS) {
+		if targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, attackerID); ok && targetCmp.TargetID == targetID {
+			matching = append(matching, attackerID)
+		}
+	}
+
+	var stopped []stage.EntityID
+	for _, attackerID := range matching {
+		wasAttacking := stage.Has[stage.AttackComponent](s.ECS, attackerID)
+		stage.Remove[stage.TargetComponent](s.ECS, attackerID)
+		stage.Remove[stage.AttackComponent](s.ECS, attackerID)
+		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok {
+			mc.Path = nil
+			mc.NextWaypoint = 0
+		}
+		if wasAttacking {
+			stopped = append(stopped, attackerID)
+		}
+	}
+	return stopped
 }
 
 func (a *Attack) Tick(s *stage.Stage, dt float64) {
@@ -135,7 +167,11 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 
 		// Check cooldown.
 		now := time.Now()
-		if now.After(attackCmp.LastAttackedAt.Add(attackCmp.Cooldown)) {
+		var lastAttackedAt time.Time
+		if cd, ok := stage.Get[stage.AttackCooldownComponent](s.ECS, attackerID); ok {
+			lastAttackedAt = cd.LastAttackedAt
+		}
+		if now.After(lastAttackedAt.Add(attackCmp.Cooldown)) {
 			dmg := attackCmp.Damage
 			if dmg <= 0 {
 				dmg = defaultAttackDamage
@@ -145,7 +181,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 				s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: targetID, Source: attackerID, RawAmount: dmg})
 				s.Events.Emit(stage.AttackExecutedEvent{StageID: s.ID, SourceID: attackerID, TargetID: targetID, Damage: int32(dmg)})
 			}
-			attackCmp.LastAttackedAt = now
+			stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: now})
 			attackCmp.LastAttackPosition = attackerTransform.Position
 		}
 	}
@@ -170,6 +206,18 @@ func resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown tim
 }
 
 func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) error {
+	if s == nil || s.ECS == nil {
+		return fmt.Errorf("stage is nil")
+	}
+	if attackerID == uuid.Nil || targetID == uuid.Nil || attackerID == targetID {
+		return fmt.Errorf("invalid attacker or target entity")
+	}
+	if !s.ECS.HasEntity(attackerID) {
+		return fmt.Errorf("attacker entity %s not found", attackerID)
+	}
+	if !s.ECS.HasEntity(targetID) {
+		return fmt.Errorf("target entity %s not found", targetID)
+	}
 	if _, ok := stage.Get[stage.DeathComponent](s.ECS, attackerID); ok {
 		return fmt.Errorf("attacker %s is dead", attackerID)
 	}
@@ -185,6 +233,9 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 	interactableCmp, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID)
 	if !ok {
 		return fmt.Errorf("entity %s is not interactable", targetID)
+	}
+	if interactableCmp.Action != stage.ActionTargetAttack {
+		return fmt.Errorf("entity %s does not support %s", targetID, stage.ActionTargetAttack)
 	}
 
 	attackerTransform, ok := stage.Get[stage.Transform](s.ECS, attackerID)
@@ -292,9 +343,13 @@ func (a *Attack) Engage(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		chaseRadius = int32(math.Ceil(behavior.LeashRange * 2))
 	}
 
+	now := time.Now()
+	if cd, ok := stage.Get[stage.AttackCooldownComponent](s.ECS, attackerID); !ok || now.After(cd.LastAttackedAt) {
+		stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: now})
+	}
+
 	stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
 	stage.Set(s.ECS, attackerID, stage.AttackComponent{
-		LastAttackedAt:     time.Now(),
 		Cooldown:           cooldown,
 		ChaseRadius:        chaseRadius,
 		LastAttackPosition: attackerTransform.Position,
