@@ -9,11 +9,11 @@
 		range: number;
 		inRange: boolean;
 		isPrimaryTarget: boolean;
+		isPendingTarget?: boolean;
 		interactive: boolean;
 		isAttackable?: boolean;
 		hidePrompt?: boolean;
 		promptY?: number;
-		onApproach: () => void;
 		onInteract: () => void;
 		onHoverChange?: (hovering: boolean) => void;
 		children: Snippet;
@@ -24,11 +24,11 @@
 		range,
 		inRange,
 		isPrimaryTarget,
+		isPendingTarget = false,
 		interactive,
 		isAttackable = false,
 		hidePrompt = false,
 		promptY = 2.7,
-		onApproach,
 		onInteract,
 		onHoverChange,
 		children
@@ -36,7 +36,7 @@
 
 	let hovered = $state(false);
 
-	let showRing = $derived(inRange || hovered || isPrimaryTarget);
+	let showRing = $derived(inRange || hovered || isPrimaryTarget || isPendingTarget);
 	let showPrompt = $derived(interactive && !hidePrompt && (hovered || isPrimaryTarget));
 	let ringColor = $derived(
 		inRange
@@ -62,12 +62,7 @@
 		if (!interactive) return;
 		if (event.nativeEvent.button !== 0) return;
 		event.stopPropagation();
-
-		if (inRange) {
-			onInteract();
-		} else {
-			onApproach();
-		}
+		onInteract();
 	}
 
 	onDestroy(() => {
@@ -97,7 +92,7 @@
 			<T.MeshBasicMaterial
 				color={ringColor}
 				transparent
-				opacity={hovered || isPrimaryTarget ? 0.9 : 0.45}
+				opacity={hovered || isPrimaryTarget || isPendingTarget ? 0.9 : 0.45}
 				side={THREE.DoubleSide}
 			/>
 		</T.Mesh>
@@ -134,7 +129,7 @@
 					</span>
 					<span>{label}</span>
 				{:else}
-					<span>{label} · Click to approach</span>
+					<span>{label}</span>
 				{/if}
 			</div>
 		</HTML>

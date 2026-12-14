@@ -11,10 +11,10 @@
 		isLocalPlayer: boolean;
 		inRange?: boolean;
 		isPrimaryTarget?: boolean;
+		isPendingTarget?: boolean;
 		isAttackTarget?: boolean;
 		lastHit?: { damage: number; seq: number };
 		interactive?: boolean;
-		onApproach?: () => void;
 		onInteract?: () => void;
 		onHoverChange?: (hovering: boolean) => void;
 	}
@@ -24,18 +24,24 @@
 		isLocalPlayer,
 		inRange = false,
 		isPrimaryTarget = false,
+		isPendingTarget = false,
 		isAttackTarget = false,
 		lastHit,
 		interactive = false,
-		onApproach = () => {},
 		onInteract = () => {},
 		onHoverChange
 	}: Props = $props();
 
 	let group: THREE.Group | undefined = $state();
 	let doorPivot: THREE.Group | undefined = $state();
+	let creatureGroup: THREE.Group | undefined = $state();
 	let initialized = false;
 	let doorInitialized = false;
+	let deadElapsed = 0;
+	let isSinking = $state(false);
+
+	const CORPSE_REST_SECONDS = 5;
+	const CORPSE_SINK_SECONDS = 2;
 
 	const targetPos = new THREE.Vector3();
 	const targetQuat = new THREE.Quaternion();
@@ -78,6 +84,30 @@
 				doorPivot.rotation.y += (targetDoorAngle - doorPivot.rotation.y) * doorAlpha;
 			}
 		}
+
+		if (entity.kind === 'creature' && isEntityDead) {
+			deadElapsed += delta;
+			const baseDeadY = isRat ? 0.14 : 0.22;
+			const sinkDepth = isRat ? 0.55 : 0.75;
+			const sinkProgress =
+				deadElapsed > CORPSE_REST_SECONDS
+					? Math.min(1, (deadElapsed - CORPSE_REST_SECONDS) / CORPSE_SINK_SECONDS)
+					: 0;
+			if (creatureGroup) {
+				creatureGroup.position.y = baseDeadY - sinkProgress * sinkDepth;
+			}
+			if (sinkProgress > 0 && !isSinking) {
+				isSinking = true;
+			}
+		} else {
+			deadElapsed = 0;
+			if (isSinking) {
+				isSinking = false;
+			}
+			if (creatureGroup) {
+				creatureGroup.position.y = 0;
+			}
+		}
 	});
 
 	let bodyColor = $derived(
@@ -88,10 +118,11 @@
 	);
 	let isEntityDead = $derived(Boolean(entity.health && entity.health.current <= 0));
 	let showNameplate = $derived(
-		entity.kind === 'player' ||
+		(entity.kind === 'player' ||
 			entity.kind === 'npc' ||
 			entity.kind === 'creature' ||
-			Boolean(entity.health && entity.interactable?.action === 'target.attack')
+			Boolean(entity.health && entity.interactable?.action === 'target.attack')) &&
+			!(entity.kind === 'creature' && isSinking)
 	);
 	let isAttackable = $derived(entity.interactable?.action === 'target.attack');
 	let isRat = $derived(entity.archetype_id === '/creatures/wildlife/rat');
@@ -126,7 +157,7 @@
 		</T.Group>
 	{:else if entity.kind === 'creature'}
 		{#if isRat}
-			<T.Group position.y={isEntityDead ? 0.14 : 0} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
+			<T.Group bind:ref={creatureGroup} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
 				<!-- Rat body + snout + nose + round ears + long tail (+Z forward) -->
 				<T.Mesh position={[0, 0.14, -0.02]} castShadow receiveShadow>
 					<T.BoxGeometry args={[0.36, 0.24, 0.56]} />
@@ -154,7 +185,7 @@
 				</T.Mesh>
 			</T.Group>
 		{:else}
-			<T.Group position.y={isEntityDead ? 0.22 : 0} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
+			<T.Group bind:ref={creatureGroup} rotation.z={isEntityDead ? Math.PI / 2 : 0}>
 				<!-- Creature body + head + ears + tail (+Z forward) -->
 				<T.Mesh position={[0, 0.26, -0.05]} castShadow receiveShadow>
 					<T.BoxGeometry args={[0.58, 0.44, 0.78]} />
@@ -346,11 +377,11 @@
 			range={entity.interactable.range}
 			{inRange}
 			{isPrimaryTarget}
+			{isPendingTarget}
 			{interactive}
 			{isAttackable}
 			hidePrompt={isAttackTarget}
 			{promptY}
-			{onApproach}
 			{onInteract}
 			{onHoverChange}
 		>

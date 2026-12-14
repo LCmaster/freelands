@@ -3,6 +3,7 @@
 	import { interactivity, OrbitControls, type IntersectionEvent } from '@threlte/extras';
 	import * as THREE from 'three';
 	import type { OrbitControls as ThreeOrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+	import { ApproachController, distanceXZ } from './approach';
 	import StageEntity from './StageEntity.svelte';
 	import type { EntitySnapshot } from './types';
 
@@ -59,19 +60,13 @@
 		}
 	});
 
-	function distanceXZ(a: EntitySnapshot, b: EntitySnapshot): number {
-		const dx = a.position.x - b.position.x;
-		const dz = a.position.z - b.position.z;
-		return Math.hypot(dx, dz);
-	}
-
 	let inRangeIds = $derived.by(() => {
 		const set: Record<string, boolean> = {};
 		if (!localEntity) return set;
 		for (const e of entities) {
 			if (!e.interactable) continue;
 			if (e.health && e.health.current <= 0) continue;
-			if (distanceXZ(localEntity, e) <= e.interactable.range) {
+			if (distanceXZ(localEntity.position, e.position) <= e.interactable.range) {
 				set[e.id] = true;
 			}
 		}
@@ -86,13 +81,35 @@
 			if (!e.interactable) continue;
 			if (e.id === attackTargetId) continue;
 			if (e.health && e.health.current <= 0) continue;
-			const d = distanceXZ(localEntity, e);
+			const d = distanceXZ(localEntity.position, e.position);
 			if (d <= e.interactable.range && d < bestDist) {
 				bestDist = d;
 				bestId = e.id;
 			}
 		}
 		return bestId;
+	});
+
+	const approach = new ApproachController();
+	let pendingTargetId = $state('');
+	let trackedLocalEntityId = '';
+
+	function syncPendingTarget() {
+		pendingTargetId = approach.targetId;
+	}
+
+	$effect(() => {
+		if (localEntityId !== trackedLocalEntityId) {
+			trackedLocalEntityId = localEntityId;
+			approach.cancel();
+		}
+		const cmd = approach.evaluate(localEntity, entities, interactive, stageSize);
+		syncPendingTarget();
+		if (cmd.type === 'interact') {
+			onInteract?.(cmd.action, cmd.targetId);
+		} else if (cmd.type === 'move') {
+			onMove?.(cmd.x, cmd.z);
+		}
 	});
 
 	let markerPos = $state<[number, number, number]>([0, 0.05, 0]);
@@ -133,6 +150,8 @@
 		if (!interactive || !onMove) return;
 		if (event.nativeEvent.button !== 0) return;
 		event.stopPropagation();
+		approach.cancel();
+		syncPendingTarget();
 		const pt = event.point;
 		const x = Number(pt.x.toFixed(2));
 		const z = Number(pt.z.toFixed(2));
@@ -140,27 +159,18 @@
 		onMove(x, z);
 	}
 
-	function handleApproach(target: EntitySnapshot) {
-		if (!interactive || !onMove || !target.interactable) return;
-		let destX = target.position.x;
-		let destZ = target.position.z;
+	function handleEntityInteract(target: EntitySnapshot) {
+		if (!interactive || !target.interactable) return;
+		if (target.id === attackTargetId && target.interactable.action === 'target.attack') return;
 
-		if (localEntity) {
-			const dx = target.position.x - localEntity.position.x;
-			const dz = target.position.z - localEntity.position.z;
-			const dist = Math.hypot(dx, dz);
-			const stopDist = target.interactable.range * 0.65;
-			if (dist > stopDist && dist > 0.001) {
-				const scale = (dist - stopDist) / dist;
-				destX = localEntity.position.x + dx * scale;
-				destZ = localEntity.position.z + dz * scale;
-			}
+		const cmd = approach.startOrInteract(localEntity, target, stageSize);
+		syncPendingTarget();
+		if (cmd.type === 'interact') {
+			onInteract?.(cmd.action, cmd.targetId);
+		} else if (cmd.type === 'move') {
+			showMoveMarker(cmd.x, cmd.z);
+			onMove?.(cmd.x, cmd.z);
 		}
-
-		destX = Number(Math.max(0, Math.min(stageSize, destX)).toFixed(2));
-		destZ = Number(Math.max(0, Math.min(stageSize, destZ)).toFixed(2));
-		showMoveMarker(destX, destZ);
-		onMove(destX, destZ);
 	}
 
 	function handleKeyDown(event: KeyboardEvent) {
@@ -177,6 +187,8 @@
 		const target = entities.find((e) => e.id === nearestInteractableId);
 		if (!target?.interactable) return;
 		event.preventDefault();
+		approach.cancel();
+		syncPendingTarget();
 		onInteract(target.interactable.action, target.id);
 	}
 </script>
@@ -250,15 +262,11 @@
 		isLocalPlayer={entity.id === localEntityId}
 		inRange={Boolean(inRangeIds[entity.id])}
 		isPrimaryTarget={entity.id === nearestInteractableId}
+		isPendingTarget={entity.id === pendingTargetId}
 		isAttackTarget={entity.id === attackTargetId}
 		lastHit={recentHits[entity.id]}
 		{interactive}
-		onApproach={() => handleApproach(entity)}
-		onInteract={() => {
-			if (entity.interactable) {
-				onInteract?.(entity.interactable.action, entity.id);
-			}
-		}}
+		onInteract={() => handleEntityInteract(entity)}
 		onHoverChange={onHoverInteractable}
 	/>
 {/each}
