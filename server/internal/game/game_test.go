@@ -721,3 +721,62 @@ func TestGameDisconnectGraceExpireAndReconnectScenarios(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveCancelsActiveAttack(t *testing.T) {
+	g, bus, rec := newStartedTestGame(t)
+	var stopped []gameevents.AttackStopped
+	unsub := events.On(bus, func(e gameevents.AttackStopped) {
+		stopped = append(stopped, e)
+	})
+	defer unsub()
+
+	ch := makeTestCharacter(t, "Fighter", 15)
+	sid := connectAndEnterStage(t, g, bus, rec, ch)
+
+	sess, ok := g.sessions.getBySession(sid)
+	if !ok {
+		t.Fatal("expected active session")
+	}
+	town := g.findStageBySlug("town_square")
+	playerTr, _ := stage.Get[stage.Transform](town.ECS, sess.player.EntityID)
+
+	targetPos := stage.Vec3{X: playerTr.Position.X + 1.5, Y: playerTr.Position.Y, Z: playerTr.Position.Z}
+	targetID := town.SpawnEntity(uuid.New(), "Dummy", stage.EntityCreature, "", stage.NewTransform(targetPos))
+	stage.Set(town.ECS, targetID, stage.AttackableComponent{})
+	stage.Set(town.ECS, targetID, stage.InteractableComponent{
+		Action: stage.ActionTargetAttack,
+		Label:  "Attack",
+		Range:  3.5,
+	})
+	stage.Set(town.ECS, targetID, stage.HealthComponent{Current: 50, Maximum: 50})
+
+	bus.Publish(gameevents.TargetAttackRequested{
+		SessionID:     sid,
+		CorrelationID: "atk-1",
+		TargetID:      uuid.UUID(targetID),
+	})
+	g.step(0.05)
+
+	if !stage.Has[stage.AttackComponent](town.ECS, sess.player.EntityID) {
+		t.Fatal("expected AttackComponent on player after TargetAttackRequested")
+	}
+
+	bus.Publish(gameevents.MoveRequested{
+		SessionID:     sid,
+		CorrelationID: "mv-cancel",
+		X:             30,
+		Z:             30,
+	})
+	g.step(0.05)
+
+	if stage.Has[stage.AttackComponent](town.ECS, sess.player.EntityID) || stage.Has[stage.TargetComponent](town.ECS, sess.player.EntityID) {
+		t.Fatal("expected AttackComponent and TargetComponent removed after MoveRequested")
+	}
+	mc, ok := stage.Get[stage.MovementComponent](town.ECS, sess.player.EntityID)
+	if !ok || len(mc.Path) != 1 || mc.Path[0].X != 30 || mc.Path[0].Z != 30 {
+		t.Fatalf("expected requested move path preserved, got %+v", mc)
+	}
+	if len(stopped) != 1 || stopped[0].AttackerID != uuid.UUID(sess.player.EntityID) || stopped[0].TargetID != uuid.UUID(targetID) {
+		t.Fatalf("expected 1 AttackStopped event for manual move disengage, got %+v", stopped)
+	}
+}

@@ -120,6 +120,9 @@ func (r *router) handleMove(evt gameevents.MoveRequested) {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "player.move", err)
 		return
 	}
+	if r.attack != nil {
+		r.attack.Stop(s, sess.player.EntityID)
+	}
 
 	r.bus.Publish(gameevents.MoveResolved{
 		SessionID:     sess.sessionID,
