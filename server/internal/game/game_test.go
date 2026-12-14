@@ -834,3 +834,99 @@ func TestLockedDoorReturnsSoftFailure(t *testing.T) {
 		t.Fatalf("expected locked door soft failure with message, got %+v", lastInteract)
 	}
 }
+
+func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
+	g, bus, rec := newStartedTestGame(t)
+	var executed []gameevents.AttackExecuted
+	unsub := events.On(bus, func(e gameevents.AttackExecuted) {
+		executed = append(executed, e)
+	})
+	defer unsub()
+
+	ch := makeTestCharacter(t, "RatHunter", 15) // 125 max HP
+	sid := connectAndEnterStage(t, g, bus, rec, ch)
+	inn := g.findStageBySlug("inn")
+	cellar := g.findStageBySlug("inn_cellar")
+
+	// Move player through town -> inn -> inn_cellar.
+	innDoorID := uuid.MustParse("11111111-0000-4000-8000-000000000003")
+	bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "mv-inn", X: 26, Z: 16})
+	for i := 0; i < 40; i++ {
+		g.step(0.05)
+	}
+	bus.Publish(gameevents.DoorOpenRequested{SessionID: sid, CorrelationID: "open-inn", TargetID: innDoorID})
+	g.step(0.05)
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load-inn", StageID: uuid.UUID(inn.ID)})
+	g.step(0.05)
+
+	cellarDoorID := uuid.MustParse("22222222-0000-4000-8000-000000000006")
+	bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "mv-cellar", X: 17, Z: 8})
+	for i := 0; i < 60; i++ {
+		g.step(0.05)
+	}
+	bus.Publish(gameevents.DoorOpenRequested{SessionID: sid, CorrelationID: "open-cellar", TargetID: cellarDoorID})
+	g.step(0.05)
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load-cellar", StageID: uuid.UUID(cellar.ID)})
+	g.step(0.05)
+
+	sess, _ := g.sessions.getBySession(sid)
+	playerID := sess.player.EntityID
+	playerTr, _ := stage.Get[stage.Transform](cellar.ECS, playerID)
+
+	// Find a spawned rat and place it 3.0 units from the player (within player range 3.5, outside rat range 2.5).
+	var ratID stage.EntityID
+	for id := range cellar.ECS.Entities() {
+		if ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
+			ratID = id
+			break
+		}
+	}
+	if ratID == uuid.Nil {
+		t.Fatal("expected spawned rat in inn_cellar")
+	}
+	ratTr, _ := stage.Get[stage.Transform](cellar.ECS, ratID)
+	ratTr.Position = stage.Vec3{X: playerTr.Position.X + 3.0, Y: playerTr.Position.Y, Z: playerTr.Position.Z}
+
+	bus.Publish(gameevents.TargetAttackRequested{
+		SessionID:     sid,
+		CorrelationID: "atk-rat",
+		TargetID:      uuid.UUID(ratID),
+	})
+	g.step(0.05)
+
+	ratHealth, _ := stage.Get[stage.HealthComponent](cellar.ECS, ratID)
+	if ratHealth.Current != 10 {
+		t.Fatalf("expected rat HP reduced from 15 to 10, got %d", ratHealth.Current)
+	}
+	ratState, _ := stage.Get[stage.AIStateComponent](cellar.ECS, ratID)
+	if ratState.State != stage.AIStateCombat {
+		t.Fatalf("expected rat to enter combat state after taking damage, got %q", ratState.State)
+	}
+	ratTarget, ok := stage.Get[stage.TargetComponent](cellar.ECS, ratID)
+	if !ok || ratTarget.TargetID != playerID {
+		t.Fatalf("expected rat to target player %s, got %+v", playerID, ratTarget)
+	}
+
+	// Step until rat closes into 2.5 range, then advance past its 1s windup so it counter-hits.
+	for i := 0; i < 10; i++ {
+		g.step(0.05)
+	}
+	ratAtk, _ := stage.Get[stage.AttackComponent](cellar.ECS, ratID)
+	ratAtk.LastAttackedAt = time.Now().Add(-2 * time.Second)
+	g.step(0.05)
+
+	playerHealth, _ := stage.Get[stage.HealthComponent](cellar.ECS, playerID)
+	if playerHealth.Current != 120 {
+		t.Fatalf("expected rat counter-hit to reduce player HP from 125 to 120, got %d", playerHealth.Current)
+	}
+	foundRatHit := false
+	for _, ev := range executed {
+		if ev.AttackerID == uuid.UUID(ratID) && ev.TargetID == uuid.UUID(playerID) && ev.Damage == 5 {
+			foundRatHit = true
+			break
+		}
+	}
+	if !foundRatHit {
+		t.Fatalf("expected AttackExecuted event from rat %s to player %s, got %+v", ratID, playerID, executed)
+	}
+}

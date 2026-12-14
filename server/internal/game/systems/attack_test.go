@@ -362,3 +362,31 @@ func TestAttackStopPreservesMovementPath(t *testing.T) {
 		t.Fatalf("expected no duplicate AttackStoppedEvent, got %d", len(rec.stopped))
 	}
 }
+
+func TestPlayerAttackRejectsNonInteractableAttackableTarget(t *testing.T) {
+	s, rec := newAttackTestStage(t)
+	attack := NewAttack()
+
+	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	// Simulate another player: has AttackableComponent & HealthComponent, but NO InteractableComponent.
+	otherPlayerID := s.SpawnEntity(uuid.New(), "OtherPlayer", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 11, Y: 0, Z: 10}))
+	stage.Set(s.ECS, otherPlayerID, stage.AttackableComponent{})
+	stage.Set(s.ECS, otherPlayerID, stage.HealthComponent{Current: 100, Maximum: 100})
+
+	if err := attack.Attack(s, attackerID, otherPlayerID); err == nil {
+		t.Fatal("expected player-initiated Attack.Attack() to reject target without InteractableComponent")
+	}
+
+	// AI Engage succeeds against the same non-interactable target and uses AttackComponent.Range.
+	if err := attack.Engage(s, attackerID, otherPlayerID); err != nil {
+		t.Fatalf("expected Engage to succeed, got %v", err)
+	}
+	attackCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
+	attackCmp.LastAttackedAt = time.Now().Add(-2 * time.Second)
+	attack.Tick(s, 0.05)
+	s.Events.Flush()
+
+	if len(rec.executed) != 1 || rec.executed[0].TargetID != otherPlayerID {
+		t.Fatalf("expected Engage + Tick to hit non-interactable target using AttackComponent.Range, got %+v", rec.executed)
+	}
+}

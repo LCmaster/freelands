@@ -36,7 +36,7 @@
                     "maximum": 15
                 },
                 "ai_behavior": {
-                    "behavior": "passive"
+                    "behavior": "defensive"
                 },
                 "ai_state": {
                     "state": "idle"

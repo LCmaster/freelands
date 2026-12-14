@@ -94,5 +94,12 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 				KillerEntityID: evt.Source,
 			})
 		}
+	} else if s.Events != nil {
+		s.Events.Emit(stage.EntityDamagedEvent{
+			StageID:  s.ID,
+			EntityID: evt.Target,
+			SourceID: evt.Source,
+			Damage:   int32(damage),
+		})
 	}
 }

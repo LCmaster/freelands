@@ -75,6 +75,13 @@ type EntityDiedEvent struct {
 	KillerEntityID EntityID
 }
 
+type EntityDamagedEvent struct {
+	StageID  StageID
+	EntityID EntityID
+	SourceID EntityID
+	Damage   int32
+}
+
 type StageTransitionEvent struct {
 	FromStage     *Stage
 	CharacterID   character.CharacterID

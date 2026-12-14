@@ -11,6 +11,8 @@ import (
 const (
 	defaultAttackCooldown = time.Second
 	defaultChaseRadius    = int32(10)
+	defaultAttackRange    = 2.5
+	defaultAttackDamage   = 5.0
 )
 
 var attackQuery = stage.NewQuery(
@@ -83,17 +85,19 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 			stopAttack(s, attackerID, targetID, true)
 			continue
 		}
-		interactableCmp, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID)
-		if !ok {
-			stopAttack(s, attackerID, targetID, true)
-			continue
+
+		attackRange := defaultAttackRange
+		if interactableCmp, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID); ok && interactableCmp.Range > 0 {
+			attackRange = interactableCmp.Range
+		} else if attackCmp.Range > 0 {
+			attackRange = attackCmp.Range
 		}
 
 		dx := targetTransform.Position.X - attackerTransform.Position.X
 		dz := targetTransform.Position.Z - attackerTransform.Position.Z
 
 		// Check attack range.
-		if dx*dx+dz*dz > interactableCmp.Range*interactableCmp.Range {
+		if dx*dx+dz*dz > attackRange*attackRange {
 			if attackCmp.ChaseRadius <= 0 {
 				stopAttack(s, attackerID, targetID, true)
 				continue
@@ -133,10 +137,14 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 		// Check cooldown.
 		now := time.Now()
 		if now.After(attackCmp.LastAttackedAt.Add(attackCmp.Cooldown)) {
+			dmg := attackCmp.Damage
+			if dmg <= 0 {
+				dmg = defaultAttackDamage
+			}
 			// Execute attacks.
 			if s.Events != nil {
-				s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: targetID, Source: attackerID, RawAmount: 5})
-				s.Events.Emit(stage.AttackExecutedEvent{StageID: s.ID, SourceID: attackerID, TargetID: targetID, Damage: 5})
+				s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: targetID, Source: attackerID, RawAmount: dmg})
+				s.Events.Emit(stage.AttackExecutedEvent{StageID: s.ID, SourceID: attackerID, TargetID: targetID, Damage: int32(dmg)})
 			}
 			attackCmp.LastAttackedAt = now
 			attackCmp.LastAttackPosition = attackerTransform.Position
@@ -211,6 +219,61 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		Cooldown:           defaultAttackCooldown,
 		ChaseRadius:        defaultChaseRadius,
 		LastAttackPosition: attackerTransform.Position,
+		Range:              defaultAttackRange,
+		Damage:             defaultAttackDamage,
+	})
+
+	if s.Events != nil {
+		s.Events.Emit(stage.AttackStartedEvent{
+			StageID:  s.ID,
+			SourceID: attackerID,
+			TargetID: targetID,
+		})
+	}
+	return nil
+}
+
+func (a *Attack) Engage(s *stage.Stage, attackerID, targetID stage.EntityID) error {
+	if s == nil || s.ECS == nil {
+		return fmt.Errorf("stage is nil")
+	}
+	if attackerID == uuid.Nil || targetID == uuid.Nil || attackerID == targetID {
+		return fmt.Errorf("invalid attacker or target entity")
+	}
+	if _, ok := stage.Get[stage.DeathComponent](s.ECS, attackerID); ok {
+		return fmt.Errorf("attacker %s is dead", attackerID)
+	}
+	attackerTransform, ok := stage.Get[stage.Transform](s.ECS, attackerID)
+	if !ok {
+		return fmt.Errorf("attacker entity %s has no transform", attackerID)
+	}
+	if _, ok := stage.Get[stage.AttackableComponent](s.ECS, targetID); !ok {
+		return fmt.Errorf("entity %s is not attackable", targetID)
+	}
+	if _, ok := stage.Get[stage.DeathComponent](s.ECS, targetID); ok {
+		return fmt.Errorf("entity %s is dead", targetID)
+	}
+	if _, ok := stage.Get[stage.Transform](s.ECS, targetID); !ok {
+		return fmt.Errorf("target entity %s has no transform", targetID)
+	}
+
+	if stage.Has[stage.AttackComponent](s.ECS, attackerID) {
+		return nil
+	}
+
+	if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok {
+		mc.Path = nil
+		mc.NextWaypoint = 0
+	}
+
+	stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
+	stage.Set(s.ECS, attackerID, stage.AttackComponent{
+		LastAttackedAt:     time.Now(),
+		Cooldown:           defaultAttackCooldown,
+		ChaseRadius:        defaultChaseRadius,
+		LastAttackPosition: attackerTransform.Position,
+		Range:              defaultAttackRange,
+		Damage:             defaultAttackDamage,
 	})
 
 	if s.Events != nil {

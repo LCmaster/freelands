@@ -364,6 +364,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	entityID = s.SpawnEntity(entityID, "", EntityPlayer, "", spawn)
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
 	Set(s.ECS, entityID, p.Health)
+	Set(s.ECS, entityID, AttackableComponent{})
 
 	p.EntityID = entityID
 	s.Players[p.ID] = p

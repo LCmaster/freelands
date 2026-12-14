@@ -117,6 +117,7 @@ func (DialogueComponent) ComponentName() string { return "dialogue" }
 const (
 	AIBehaviorFlee       = "flee"
 	AIBehaviorPassive    = "passive"
+	AIBehaviorDefensive  = "defensive"
 	AIBehaviorAggressive = "aggressive"
 )
 
@@ -125,6 +126,7 @@ const (
 	AIStateWander   = "wander"
 	AIStateFlee     = "flee"
 	AIStateApproach = "approach"
+	AIStateCombat   = "combat"
 )
 
 type AIBehaviorComponent struct {
@@ -150,6 +152,8 @@ type AttackComponent struct {
 	Cooldown           time.Duration
 	ChaseRadius        int32
 	LastAttackPosition Vec3
+	Range              float64
+	Damage             float64
 }
 
 func (AttackComponent) ComponentName() string { return "attack" }

@@ -117,7 +117,7 @@ func New(opts Options, bus *events.Bus) *Game {
 	dialogueSys := systems.NewDialogue()
 	damageSys := systems.NewDamage()
 	respawnSys := systems.NewRespawn(log)
-	aiSys := systems.NewAI()
+	aiSys := systems.NewAI(attackSys)
 
 	g := &Game{
 		dataDir:            opts.DataDir,
@@ -169,6 +169,13 @@ func New(opts Options, bus *events.Bus) *Game {
 		}
 
 		damageSys.Apply(s, evt)
+	})
+	stage.On(gameEvents, func(evt stage.EntityDamagedEvent) {
+		s, ok := g.stages[evt.StageID]
+		if !ok || s == nil {
+			return
+		}
+		aiSys.OnDamaged(s, evt)
 	})
 	stage.On(gameEvents, g.handlePlayerRespawn)
 	stage.On(gameEvents, func(evt stage.AttackStartedEvent) {
