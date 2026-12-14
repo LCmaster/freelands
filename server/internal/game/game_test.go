@@ -249,17 +249,33 @@ func TestGameLifecycleJoinMoveInteractAndPortalTransition(t *testing.T) {
 		t.Fatalf("expected living partial health 95/125 preserved across portal, got %+v", sess1.player.Health)
 	}
 
-	// Locked cellar door inside inn returns soft InteractionResolved{Success: false}.
+	// Unlocked cellar door inside inn transitions player to inn_cellar.
+	cellar := g.findStageBySlug("inn_cellar")
+	if cellar == nil {
+		t.Fatal("expected inn_cellar stage loaded")
+	}
 	cellarDoorID := uuid.MustParse("22222222-0000-4000-8000-000000000006")
 	bus.Publish(gameevents.MoveRequested{SessionID: sid1, CorrelationID: "mv-cellar", X: 17, Z: 8})
 	for i := 0; i < 60; i++ {
 		g.step(0.05)
 	}
+	beforeCellarLoads := len(rec.stageLoads)
 	bus.Publish(gameevents.DoorOpenRequested{SessionID: sid1, CorrelationID: "door-cellar", TargetID: cellarDoorID})
 	g.step(0.05)
 	lastInteract := rec.interactRes[len(rec.interactRes)-1]
-	if lastInteract.CorrelationID != "door-cellar" || lastInteract.Success {
-		t.Fatalf("expected locked cellar door soft failure, got %+v", lastInteract)
+	if lastInteract.CorrelationID != "door-cellar" || !lastInteract.Success {
+		t.Fatalf("expected unlocked cellar door success, got %+v", lastInteract)
+	}
+	if len(rec.stageLoads) != beforeCellarLoads+1 || rec.stageLoads[len(rec.stageLoads)-1].StageID != uuid.UUID(cellar.ID) {
+		t.Fatalf("expected StageLoadAssigned for inn_cellar, got %+v", rec.stageLoads)
+	}
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: sid1, CorrelationID: "loaded-cellar", StageID: uuid.UUID(cellar.ID)})
+	g.step(0.05)
+	if _, inCellar := cellar.Players[ch1.ID]; !inCellar {
+		t.Fatal("expected Aldric registered in inn_cellar")
+	}
+	if _, inInn := inn.Players[ch1.ID]; inInn {
+		t.Fatal("expected Aldric removed from inn after entering cellar")
 	}
 }
 
@@ -778,5 +794,43 @@ func TestMoveCancelsActiveAttack(t *testing.T) {
 	}
 	if len(stopped) != 1 || stopped[0].AttackerID != uuid.UUID(sess.player.EntityID) || stopped[0].TargetID != uuid.UUID(targetID) {
 		t.Fatalf("expected 1 AttackStopped event for manual move disengage, got %+v", stopped)
+	}
+}
+
+func TestLockedDoorReturnsSoftFailure(t *testing.T) {
+	g, bus, rec := newStartedTestGame(t)
+	ch := makeTestCharacter(t, "DoorTester", 15)
+	sid := connectAndEnterStage(t, g, bus, rec, ch)
+
+	sess, ok := g.sessions.getBySession(sid)
+	if !ok {
+		t.Fatal("expected active session")
+	}
+	town := g.findStageBySlug("town_square")
+	playerTr, _ := stage.Get[stage.Transform](town.ECS, sess.player.EntityID)
+
+	doorPos := stage.Vec3{X: playerTr.Position.X + 1.5, Y: playerTr.Position.Y, Z: playerTr.Position.Z}
+	doorID := town.SpawnEntity(uuid.New(), "Locked Gate", stage.EntityObject, "/structures/doors/wooden/inn_door", stage.NewTransform(doorPos))
+	stage.Set(town.ECS, doorID, stage.DoorComponent{})
+	stage.Set(town.ECS, doorID, stage.InteractableComponent{
+		Action: stage.ActionDoorOpen,
+		Label:  "Open Locked Gate",
+		Range:  3.5,
+	})
+	stage.Set(town.ECS, doorID, stage.LockComponent{
+		Locked:        true,
+		LockedMessage: "The gate is bolted shut.",
+	})
+
+	bus.Publish(gameevents.DoorOpenRequested{
+		SessionID:     sid,
+		CorrelationID: "door-locked",
+		TargetID:      uuid.UUID(doorID),
+	})
+	g.step(0.05)
+
+	lastInteract := rec.interactRes[len(rec.interactRes)-1]
+	if lastInteract.CorrelationID != "door-locked" || lastInteract.Success || lastInteract.Message != "The gate is bolted shut." {
+		t.Fatalf("expected locked door soft failure with message, got %+v", lastInteract)
 	}
 }

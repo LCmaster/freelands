@@ -150,6 +150,68 @@ func TestHierarchyWorldTransformAndLoadCatalog(t *testing.T) {
 	}
 }
 
+func TestInnCellarCatalogAndRatSpawns(t *testing.T) {
+	catalog, err := stage.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("LoadCatalog failed: %v", err)
+	}
+
+	inn, err := catalog.ResolveStage("inn")
+	if err != nil {
+		t.Fatalf("ResolveStage(inn) failed: %v", err)
+	}
+	cellar, err := catalog.ResolveStage("inn_cellar")
+	if err != nil {
+		t.Fatalf("ResolveStage(inn_cellar) failed: %v", err)
+	}
+
+	cellarDoorID := uuid.MustParse("22222222-0000-4000-8000-000000000006")
+	if stage.Has[stage.LockComponent](inn.ECS, cellarDoorID) {
+		t.Fatal("expected inn cellar door to be unlocked")
+	}
+	cellarPortal, ok := stage.Get[stage.PortalComponent](inn.ECS, cellarDoorID)
+	if !ok || cellarPortal.TargetStageID != cellar.ID || cellarPortal.TargetSpawn != "stairs" {
+		t.Fatalf("expected inn cellar door portal to target inn_cellar stairs (%s), got %+v", cellar.ID, cellarPortal)
+	}
+
+	exitDoorID := uuid.MustParse("33333333-0000-4000-8000-000000000001")
+	exitPortal, ok := stage.Get[stage.PortalComponent](cellar.ECS, exitDoorID)
+	if !ok || exitPortal.TargetStageID != inn.ID || exitPortal.TargetSpawn != "cellar_entrance" {
+		t.Fatalf("expected cellar exit door portal to target inn cellar_entrance (%s), got %+v", inn.ID, exitPortal)
+	}
+
+	ratCount := 0
+	for id := range cellar.ECS.Entities() {
+		ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id)
+		if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID != "/creatures/wildlife/rat" {
+			continue
+		}
+		ratCount++
+		if !stage.Has[stage.AttackableComponent](cellar.ECS, id) {
+			t.Fatalf("expected rat %s to have AttackableComponent", id)
+		}
+		ic, ok := stage.Get[stage.InteractableComponent](cellar.ECS, id)
+		if !ok || ic.Action != stage.ActionTargetAttack {
+			t.Fatalf("expected rat %s to have target.attack InteractableComponent, got %+v", id, ic)
+		}
+		hc, ok := stage.Get[stage.HealthComponent](cellar.ECS, id)
+		if !ok || hc.Current != 15 || hc.Maximum != 15 {
+			t.Fatalf("expected rat %s to have 15/15 health, got %+v", id, hc)
+		}
+		mc, ok := stage.Get[stage.MovementComponent](cellar.ECS, id)
+		if !ok || mc.Speed != 2.5 {
+			t.Fatalf("expected rat %s to have movement speed 2.5, got %+v", id, mc)
+		}
+		tr, ok := stage.Get[stage.Transform](cellar.ECS, id)
+		if !ok || tr.Position.X < 0 || tr.Position.X > float64(cellar.Width) || tr.Position.Z < 0 || tr.Position.Z > float64(cellar.Height) {
+			t.Fatalf("expected rat %s inside stage bounds, got %+v", id, tr)
+		}
+	}
+	if ratCount != 5 {
+		t.Fatalf("expected 5 cellar rats spawned, got %d", ratCount)
+	}
+}
+
 func TestAddAndRemovePlayerEntityLifecycle(t *testing.T) {
 	s := &stage.Stage{
 		ID:      stage.StageID(uuid.New()),

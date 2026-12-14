@@ -1,0 +1,23 @@
+{
+    "version": 1,
+    "archetypes": [
+        {
+            "id": "wooden_crate",
+            "name": "Wooden Crate",
+            "kind": "object",
+            "category": "props"
+        },
+        {
+            "id": "provision_barrel",
+            "name": "Provision Barrel",
+            "kind": "object",
+            "category": "props"
+        },
+        {
+            "id": "grain_sack",
+            "name": "Grain Sack",
+            "kind": "object",
+            "category": "props"
+        }
+    ]
+}

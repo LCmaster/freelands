@@ -21,6 +21,27 @@
                     "state": "idle"
                 }
             }
+        },
+        {
+            "id": "rat",
+            "name": "Rat",
+            "kind": "creature",
+            "category": "wildlife",
+            "components": {
+                "movement": {
+                    "speed": 2.5
+                },
+                "health": {
+                    "current": 15,
+                    "maximum": 15
+                },
+                "ai_behavior": {
+                    "behavior": "passive"
+                },
+                "ai_state": {
+                    "state": "idle"
+                }
+            }
         }
     ]
 }

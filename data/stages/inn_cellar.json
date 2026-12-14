@@ -1,0 +1,214 @@
+{
+  "version": 1,
+  "id": "33333333-3333-4333-8333-333333333333",
+  "slug": "inn_cellar",
+  "name": "Inn Cellar",
+  "width": 20,
+  "height": 20,
+  "spawn_points": {
+    "default": {
+      "position": {
+        "x": 2.5,
+        "y": 0,
+        "z": 10
+      },
+      "rotation": {
+        "x": 0,
+        "y": 90,
+        "z": 0
+      }
+    },
+    "stairs": {
+      "position": {
+        "x": 2.5,
+        "y": 0,
+        "z": 10
+      },
+      "rotation": {
+        "x": 0,
+        "y": 90,
+        "z": 0
+      }
+    }
+  },
+  "spawn_sources": [
+    {
+      "archetype_id": "/creatures/wildlife/rat",
+      "name": "Cellar Rat",
+      "capacity": 5,
+      "radius": 3,
+      "respawn_interval": "30s",
+      "components": {
+        "attackable": {},
+        "interactable": {
+          "action": "target.attack",
+          "label": "Attack",
+          "range": 3.5
+        }
+      },
+      "locations": [
+        {
+          "x": 7,
+          "y": 0,
+          "z": 6
+        },
+        {
+          "x": 14,
+          "y": 0,
+          "z": 6
+        },
+        {
+          "x": 14,
+          "y": 0,
+          "z": 14
+        },
+        {
+          "x": 7,
+          "y": 0,
+          "z": 14
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "id": "33333333-0000-4000-8000-000000000001",
+      "name": "Cellar Stairs",
+      "archetype_id": "/structures/doors/wooden/inn_door",
+      "transform": {
+        "position": {
+          "x": 1,
+          "y": 0,
+          "z": 10
+        },
+        "rotation": {
+          "x": 0,
+          "y": 90,
+          "z": 0
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "door.open",
+          "label": "Return to The Inn",
+          "range": 3.5
+        },
+        "portal": {
+          "target_stage_id": "22222222-2222-4222-8222-222222222222",
+          "target_spawn": "cellar_entrance"
+        }
+      }
+    },
+    {
+      "id": "33333333-0000-4000-8000-000000000002",
+      "name": "Wooden Crate",
+      "archetype_id": "/props/inn/wooden_crate",
+      "transform": {
+        "position": {
+          "x": 6,
+          "y": 0,
+          "z": 2
+        }
+      }
+    },
+    {
+      "id": "33333333-0000-4000-8000-000000000003",
+      "name": "Large Provision Crate",
+      "archetype_id": "/props/inn/wooden_crate",
+      "transform": {
+        "position": {
+          "x": 14,
+          "y": 0,
+          "z": 2
+        },
+        "scale": {
+          "x": 1.2,
+          "y": 1.0,
+          "z": 1.2
+        }
+      }
+    },
+    {
+      "id": "33333333-0000-4000-8000-000000000004",
+      "name": "Provision Barrel",
+      "archetype_id": "/props/inn/provision_barrel",
+      "transform": {
+        "position": {
+          "x": 17,
+          "y": 0,
+          "z": 5
+        }
+      }
+    },
+    {
+      "id": "33333333-0000-4000-8000-000000000005",
+      "name": "Ale Barrel",
+      "archetype_id": "/props/inn/provision_barrel",
+      "transform": {
+        "position": {
+          "x": 17,
+          "y": 0,
+          "z": 8
+        }
+      }
+    },
+    {
+      "id": "33333333-0000-4000-8000-000000000006",
+      "name": "Supply Crate",
+      "archetype_id": "/props/inn/wooden_crate",
+      "transform": {
+        "position": {
+          "x": 17,
+          "y": 0,
+          "z": 15
+        }
+      }
+    },
+    {
+      "id": "33333333-0000-4000-8000-000000000007",
+      "name": "Grain Sack",
+      "archetype_id": "/props/inn/grain_sack",
+      "transform": {
+        "position": {
+          "x": 6,
+          "y": 0,
+          "z": 18
+        },
+        "scale": {
+          "x": 1.1,
+          "y": 0.7,
+          "z": 1.1
+        }
+      }
+    },
+    {
+      "id": "33333333-0000-4000-8000-000000000008",
+      "name": "Salt Pork Barrel",
+      "archetype_id": "/props/inn/provision_barrel",
+      "transform": {
+        "position": {
+          "x": 11,
+          "y": 0,
+          "z": 18
+        }
+      }
+    },
+    {
+      "id": "33333333-0000-4000-8000-000000000009",
+      "name": "Flour Sack",
+      "archetype_id": "/props/inn/grain_sack",
+      "transform": {
+        "position": {
+          "x": 15,
+          "y": 0,
+          "z": 18
+        },
+        "scale": {
+          "x": 1.1,
+          "y": 0.7,
+          "z": 1.1
+        }
+      }
+    }
+  ]
+}

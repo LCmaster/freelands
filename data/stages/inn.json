@@ -29,6 +29,18 @@
         "y": 180,
         "z": 0
       }
+    },
+    "cellar_entrance": {
+      "position": {
+        "x": 16.5,
+        "y": 0,
+        "z": 8
+      },
+      "rotation": {
+        "x": 0,
+        "y": -90,
+        "z": 0
+      }
     }
   },
   "entities": [
@@ -73,7 +85,7 @@
       },
       "components": {
         "dialogue": {
-          "greeting": "Innkeeper: Welcome to the inn, adventurer! Rest your feet and enjoy a warm mug."
+          "greeting": "Innkeeper: Welcome to the inn, adventurer! If you have a moment, rats have gotten into our provisions down in the cellar."
         }
       }
     },
@@ -137,12 +149,12 @@
       "components": {
         "interactable": {
           "action": "door.open",
-          "label": "Open Cellar Door",
+          "label": "Enter Inn Cellar",
           "range": 3.5
         },
-        "lock": {
-          "locked": true,
-          "locked_message": "The cellar door is bolted shut."
+        "portal": {
+          "target_stage_id": "33333333-3333-4333-8333-333333333333",
+          "target_spawn": "stairs"
         }
       }
     }
