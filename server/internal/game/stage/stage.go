@@ -71,6 +71,7 @@ func MaxHealthForCharacter(attr *AttributesComponent) int32 {
 type SpawnSource struct {
 	Radius          int32
 	Capacity        int32
+	MinCapacity     int32
 	Archetype       string
 	Name            string
 	RespawnInterval time.Duration
@@ -108,7 +109,7 @@ type Stage struct {
 	NPCs         map[NPCID]*NPC
 	Players      map[character.CharacterID]*Player
 	SpawnPoints  map[SpawnPointID]Transform
-	SpawnSources map[string]SpawnSource
+	SpawnSources []*SpawnSource
 
 	ECS        *Store
 	Events     *EventBus
@@ -129,7 +130,7 @@ func New(id StageID, slug, name string, width, height float32, archetypes map[st
 		NPCs:         make(map[NPCID]*NPC),
 		Players:      make(map[character.CharacterID]*Player),
 		SpawnPoints:  make(map[SpawnPointID]Transform),
-		SpawnSources: make(map[string]SpawnSource),
+		SpawnSources: make([]*SpawnSource, 0),
 		ECS:          NewStore(),
 		Events:       NewEventBus(),
 		Archetypes:   archetypes,
@@ -186,33 +187,42 @@ func (s *Stage) ResolveSpawnPoint(id SpawnPointID) Transform {
 }
 
 func (s *Stage) SetSpawnSource(def SpawnSourceDefinition) {
-	s.SpawnSources[def.ArchetypeID] = SpawnSource{
+	s.SpawnSources = append(s.SpawnSources, &SpawnSource{
 		Radius:          def.Radius,
 		Capacity:        def.Capacity,
+		MinCapacity:     def.MinCapacity,
 		Name:            def.Name,
 		Archetype:       def.ArchetypeID,
 		RespawnInterval: time.Duration(def.RespawnInterval),
 		Locations:       append([]Vec3(nil), def.Locations...),
 		Components:      def.Components,
-	}
+	})
 }
 
 func (s *Stage) ResolveSpawnLocation(arch string, id int) (Transform, bool) {
-	sources, ok := s.SpawnSources[arch]
-	if !ok || id < 0 || id >= len(sources.Locations) {
+	if id < 0 {
 		return Transform{}, false
 	}
-
-	return NewTransform(sources.Locations[id]), true
+	for _, src := range s.SpawnSources {
+		if src != nil && src.Archetype == arch && id < len(src.Locations) {
+			return NewTransform(src.Locations[id]), true
+		}
+	}
+	return Transform{}, false
 }
 
 func (s *Stage) ResolveRandomSpawnLocation(arch string) (Transform, bool) {
-	sources, ok := s.SpawnSources[arch]
-	if !ok || len(sources.Locations) == 0 {
+	var matching []*SpawnSource
+	for _, src := range s.SpawnSources {
+		if src != nil && src.Archetype == arch && len(src.Locations) > 0 {
+			matching = append(matching, src)
+		}
+	}
+	if len(matching) == 0 {
 		return Transform{}, false
 	}
-
-	return NewTransform(sources.Locations[rand.IntN(len(sources.Locations))]), true
+	chosen := matching[rand.IntN(len(matching))]
+	return NewTransform(chosen.Locations[rand.IntN(len(chosen.Locations))]), true
 }
 
 func (s *Stage) SpawnEntity(id EntityID, name string, kind EntityKind, archetypeID string, tr Transform) EntityID {
@@ -501,38 +511,97 @@ func (s *Stage) RandomPointInRadius(center Vec3, radius int32) Vec3 {
 	return s.ClampPosition(pt)
 }
 
+var spawnOriginLivingQuery = NewQuery(
+	Comp[SpawnOriginComponent](),
+).Without(
+	Comp[DeathComponent](),
+)
+
+var respawnPendingQuery = NewQuery(
+	Comp[RespawnComponent](),
+)
+
+func (s *Stage) CountLivingForSource(sourceIdx int) int32 {
+	if s == nil || s.ECS == nil {
+		return 0
+	}
+	var count int32
+	for id := range spawnOriginLivingQuery.Iter(s.ECS) {
+		if origin, ok := Get[SpawnOriginComponent](s.ECS, id); ok && origin.FromSpawnSource && origin.SourceIndex == sourceIdx {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *Stage) CountPendingRespawnsForSource(sourceIdx int) int32 {
+	if s == nil || s.ECS == nil {
+		return 0
+	}
+	var count int32
+	for id := range respawnPendingQuery.Iter(s.ECS) {
+		if rc, ok := Get[RespawnComponent](s.ECS, id); ok && rc.SourceIndex == sourceIdx {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *Stage) SpawnFromSource(sourceIdx int) (EntityID, error) {
+	if sourceIdx < 0 || sourceIdx >= len(s.SpawnSources) {
+		return uuid.Nil, fmt.Errorf("stage %s: spawn source index %d out of range", s.Slug, sourceIdx)
+	}
+	source := s.SpawnSources[sourceIdx]
+	if source == nil || len(source.Locations) == 0 {
+		return uuid.Nil, fmt.Errorf("stage %s: spawn source %d has no locations", s.Slug, sourceIdx)
+	}
+	archDef, ok := s.Archetypes[source.Archetype]
+	if !ok {
+		return uuid.Nil, fmt.Errorf("stage %s: unknown archetype %q for spawn source %d", s.Slug, source.Archetype, sourceIdx)
+	}
+
+	loc := source.Locations[rand.IntN(len(source.Locations))]
+	spawnTr := NewTransform(s.RandomPointInRadius(loc, source.Radius))
+	entityID := s.SpawnEntity(uuid.New(), source.Name, archDef.Kind, source.Archetype, spawnTr)
+	Set(s.ECS, entityID, SpawnOriginComponent{
+		Position:        loc,
+		Radius:          source.Radius,
+		FromSpawnSource: true,
+		SourceIndex:     sourceIdx,
+	})
+
+	if err := applyComponents(s.ECS, entityID, archDef.Components, s.Appliers); err != nil {
+		s.RemoveEntity(entityID)
+		return uuid.Nil, fmt.Errorf(
+			"populating stage %s: applying components for archetype %s: %w",
+			s.Slug,
+			archDef.ID,
+			err,
+		)
+	}
+	if err := applyComponents(s.ECS, entityID, source.Components, s.Appliers); err != nil {
+		s.RemoveEntity(entityID)
+		return uuid.Nil, fmt.Errorf(
+			"populating stage %s: applying source components for entity %s: %w",
+			s.Slug,
+			archDef.ID,
+			err,
+		)
+	}
+	return entityID, nil
+}
+
 func (s *Stage) Populate() error {
-	for arch, source := range s.SpawnSources {
-		if archDef, ok := s.Archetypes[arch]; ok {
-			for range source.Capacity {
-				tr, ok := s.ResolveRandomSpawnLocation(arch)
-				if !ok {
-					break
-				}
-
-				spawnTr := NewTransform(s.RandomPointInRadius(tr.Position, source.Radius))
-				entityID := s.SpawnEntity(uuid.New(), source.Name, archDef.Kind, arch, spawnTr)
-				Set(s.ECS, entityID, SpawnOriginComponent{
-					Position: tr.Position,
-					Radius:   source.Radius,
-				})
-
-				if err := applyComponents(s.ECS, entityID, archDef.Components, s.Appliers); err != nil {
-					return fmt.Errorf(
-						"populating stage %s: applying components for archetype %s: %w",
-						s.Slug,
-						archDef.ID,
-						err,
-					)
-				}
-				if err := applyComponents(s.ECS, entityID, source.Components, s.Appliers); err != nil {
-					return fmt.Errorf(
-						"populating stage %s: applying source components for entity %s: %w",
-						s.Slug,
-						archDef.ID,
-						err,
-					)
-				}
+	for idx, source := range s.SpawnSources {
+		if source == nil || len(source.Locations) == 0 {
+			continue
+		}
+		if _, ok := s.Archetypes[source.Archetype]; !ok {
+			continue
+		}
+		for range source.Capacity {
+			if _, err := s.SpawnFromSource(idx); err != nil {
+				return err
 			}
 		}
 	}

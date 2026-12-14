@@ -165,8 +165,18 @@ type TargetComponent struct {
 func (TargetComponent) ComponentName() string { return "target" }
 
 type SpawnOriginComponent struct {
-	Position Vec3  `json:"position"`
-	Radius   int32 `json:"radius"`
+	Position        Vec3  `json:"position"`
+	Radius          int32 `json:"radius"`
+	FromSpawnSource bool  `json:"-"`
+	SourceIndex     int   `json:"-"`
 }
 
 func (SpawnOriginComponent) ComponentName() string { return "spawn_origin" }
+
+type RespawnComponent struct {
+	ArchetypeID string
+	SourceIndex int
+	RespawnAt   time.Time
+}
+
+func (RespawnComponent) ComponentName() string { return "respawn" }

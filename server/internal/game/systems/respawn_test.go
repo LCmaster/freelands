@@ -1,0 +1,253 @@
+package systems
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/logger"
+	"github.com/google/uuid"
+)
+
+func newRespawnTestStage(t *testing.T, sources ...stage.SpawnSourceDefinition) *stage.Stage {
+	t.Helper()
+	catalog, err := stage.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("LoadCatalog failed: %v", err)
+	}
+	base, err := catalog.ResolveStage("inn_cellar")
+	if err != nil {
+		t.Fatalf("ResolveStage failed: %v", err)
+	}
+	s := stage.New(stage.NewStageID(), "respawn_test", "Respawn Test", 20, 20, catalog.Archetypes, base.Appliers)
+	for _, src := range sources {
+		s.SetSpawnSource(src)
+	}
+	if err := s.Populate(); err != nil {
+		t.Fatalf("Populate failed: %v", err)
+	}
+	return s
+}
+
+func livingCreatureIDsByArch(s *stage.Stage, arch string) []stage.EntityID {
+	var ids []stage.EntityID
+	for id := range s.ECS.Entities() {
+		ident, ok := stage.Get[stage.IdentityComponent](s.ECS, id)
+		if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID != arch {
+			continue
+		}
+		if stage.Has[stage.DeathComponent](s.ECS, id) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func killCreatureWithLethalHit(damage *Damage, s *stage.Stage, targetID stage.EntityID) {
+	hc, _ := stage.Get[stage.HealthComponent](s.ECS, targetID)
+	damage.Apply(s, stage.DamageEvent{
+		StageID:   s.ID,
+		Target:    targetID,
+		Source:    uuid.New(),
+		RawAmount: float64(hc.Maximum + 10),
+	})
+}
+
+func TestCreatureCorpseDespawnsAfterDurationAndRespawnsAfterInterval(t *testing.T) {
+	s := newRespawnTestStage(t, stage.SpawnSourceDefinition{
+		ArchetypeID:     "/creatures/wildlife/rat",
+		Name:            "Cellar Rat",
+		Capacity:        1,
+		MinCapacity:     0,
+		Radius:          2,
+		RespawnInterval: stage.Duration(30 * time.Second),
+		Locations:       []stage.Vec3{{X: 10, Z: 10}},
+		Components: map[string]json.RawMessage{
+			"attackable": json.RawMessage(`{}`),
+		},
+	})
+
+	damage := NewDamage()
+	respawn := NewRespawn(logger.Nop())
+
+	rats := livingCreatureIDsByArch(s, "/creatures/wildlife/rat")
+	if len(rats) != 1 {
+		t.Fatalf("expected 1 rat, got %d", len(rats))
+	}
+	ratID := rats[0]
+
+	killCreatureWithLethalHit(damage, s, ratID)
+
+	death, _ := stage.Get[stage.DeathComponent](s.ECS, ratID)
+	if time.Until(death.RespawnAt) <= 6*time.Second {
+		t.Fatalf("expected non-player corpse RespawnAt around 7s (5s rest + 2s sink), got %v", time.Until(death.RespawnAt))
+	}
+
+	// Before 7s corpse duration expires: corpse still exists, nothing new spawned.
+	respawn.Tick(s, 0.05)
+	if !s.ECS.HasEntity(ratID) {
+		t.Fatal("expected corpse to remain while RespawnAt is in the future")
+	}
+	if got := len(livingCreatureIDsByArch(s, "/creatures/wildlife/rat")); got != 0 {
+		t.Fatalf("expected 0 living rats before interval, got %d", got)
+	}
+
+	// Expire corpse duration (7s): corpse despawns, RespawnComponent entity is created with 30s interval.
+	death.RespawnAt = time.Now().Add(-time.Second)
+	respawn.Tick(s, 0.05)
+
+	if s.ECS.HasEntity(ratID) {
+		t.Fatal("expected corpse despawned after RespawnAt elapsed")
+	}
+	var timerIDs []stage.EntityID
+	for id := range respawnQuery.Iter(s.ECS) {
+		timerIDs = append(timerIDs, id)
+	}
+	if len(timerIDs) != 1 {
+		t.Fatalf("expected 1 RespawnComponent timer entity queued, got %d", len(timerIDs))
+	}
+	rc, _ := stage.Get[stage.RespawnComponent](s.ECS, timerIDs[0])
+	if rc.ArchetypeID != "/creatures/wildlife/rat" || rc.SourceIndex != 0 {
+		t.Fatalf("unexpected RespawnComponent metadata: %+v", rc)
+	}
+	if time.Until(rc.RespawnAt) <= 25*time.Second {
+		t.Fatalf("expected RespawnComponent.RespawnAt around 30s interval, got %v", time.Until(rc.RespawnAt))
+	}
+	if got := len(livingCreatureIDsByArch(s, "/creatures/wildlife/rat")); got != 0 {
+		t.Fatalf("expected 0 living rats while RespawnInterval is pending, got %d", got)
+	}
+
+	// Advance RespawnComponent past RespawnInterval and tick: timer removed, fresh rat spawns with new EntityID.
+	rc.RespawnAt = time.Now().Add(-time.Second)
+	respawn.Tick(s, 0.05)
+
+	if s.ECS.HasEntity(timerIDs[0]) {
+		t.Fatal("expected RespawnComponent timer entity removed after spawning")
+	}
+
+	newRats := livingCreatureIDsByArch(s, "/creatures/wildlife/rat")
+	if len(newRats) != 1 {
+		t.Fatalf("expected 1 respawned rat, got %d", len(newRats))
+	}
+	if newRats[0] == ratID {
+		t.Fatal("expected respawned rat to have a new EntityID")
+	}
+	hc, _ := stage.Get[stage.HealthComponent](s.ECS, newRats[0])
+	if hc.Current != 15 || hc.Maximum != 15 {
+		t.Fatalf("expected respawned rat at full 15/15 HP, got %+v", hc)
+	}
+	origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, newRats[0])
+	if !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 {
+		t.Fatalf("expected valid SpawnOriginComponent on respawned rat, got %+v", origin)
+	}
+}
+
+func TestCreatureRespawnPicksCompatibleSpawnSourceAtRandom(t *testing.T) {
+	s := newRespawnTestStage(t,
+		stage.SpawnSourceDefinition{
+			ArchetypeID:     "/creatures/wildlife/rat",
+			Name:            "Rat A",
+			Capacity:        2,
+			Radius:          2,
+			RespawnInterval: 0,
+			Locations:       []stage.Vec3{{X: 6, Z: 6}},
+		},
+		stage.SpawnSourceDefinition{
+			ArchetypeID:     "/creatures/wildlife/rat",
+			Name:            "Rat B",
+			Capacity:        2,
+			Radius:          2,
+			RespawnInterval: 0,
+			Locations:       []stage.Vec3{{X: 14, Z: 14}},
+		},
+		stage.SpawnSourceDefinition{
+			ArchetypeID:     "/creatures/wildlife/rabbit",
+			Name:            "Rabbit",
+			Capacity:        1,
+			Radius:          2,
+			RespawnInterval: 0,
+			Locations:       []stage.Vec3{{X: 10, Z: 10}},
+		},
+	)
+
+	damage := NewDamage()
+	respawn := NewRespawn(logger.Nop())
+
+	// Kill all 4 rats and expire corpses; respawn should pick compatible rat sources (never rabbit).
+	for _, id := range livingCreatureIDsByArch(s, "/creatures/wildlife/rat") {
+		killCreatureWithLethalHit(damage, s, id)
+		death, _ := stage.Get[stage.DeathComponent](s.ECS, id)
+		death.RespawnAt = time.Now().Add(-time.Second)
+	}
+	respawn.Tick(s, 0.05)
+
+	rats := livingCreatureIDsByArch(s, "/creatures/wildlife/rat")
+	if len(rats) != 4 {
+		t.Fatalf("expected all 4 rats respawned across compatible sources, got %d", len(rats))
+	}
+	if got := len(livingCreatureIDsByArch(s, "/creatures/wildlife/rabbit")); got != 1 {
+		t.Fatalf("expected rabbit count untouched at 1, got %d", got)
+	}
+	for _, id := range rats {
+		origin, _ := stage.Get[stage.SpawnOriginComponent](s.ECS, id)
+		if origin.SourceIndex != 0 && origin.SourceIndex != 1 {
+			t.Fatalf("expected rat respawned from rat source 0 or 1, got source %d", origin.SourceIndex)
+		}
+	}
+}
+
+func TestSpawnSourceMinCapacitySpawnsRegardlessOfTimer(t *testing.T) {
+	s := newRespawnTestStage(t, stage.SpawnSourceDefinition{
+		ArchetypeID:     "/creatures/wildlife/rat",
+		Name:            "Cellar Rat",
+		Capacity:        4,
+		MinCapacity:     2,
+		Radius:          2,
+		RespawnInterval: stage.Duration(30 * time.Second),
+		Locations:       []stage.Vec3{{X: 10, Z: 10}},
+	})
+
+	damage := NewDamage()
+	respawn := NewRespawn(logger.Nop())
+
+	rats := livingCreatureIDsByArch(s, "/creatures/wildlife/rat")
+	if len(rats) != 4 {
+		t.Fatalf("expected 4 initial rats, got %d", len(rats))
+	}
+
+	// Kill 2 rats (leaving 2 living == MinCapacity). No immediate respawn while corpses and 30s timer remain.
+	killCreatureWithLethalHit(damage, s, rats[0])
+	killCreatureWithLethalHit(damage, s, rats[1])
+	respawn.Tick(s, 0.05)
+	if got := len(livingCreatureIDsByArch(s, "/creatures/wildlife/rat")); got != 2 {
+		t.Fatalf("expected 2 living rats at MinCapacity without early respawn, got %d", got)
+	}
+
+	// Kill 3rd rat (leaving 1 living < MinCapacity). MinCapacity triggers immediate spawn regardless of timer.
+	killCreatureWithLethalHit(damage, s, rats[2])
+	respawn.Tick(s, 0.05)
+	if got := len(livingCreatureIDsByArch(s, "/creatures/wildlife/rat")); got != 2 {
+		t.Fatalf("expected immediate MinCapacity replacement restoring living rats to 2, got %d", got)
+	}
+
+	// Expire the 3 corpses -> creates RespawnComponent timers; advance all timers past 30s -> refills to Capacity=4, never >4.
+	for _, id := range rats[:3] {
+		death, _ := stage.Get[stage.DeathComponent](s.ECS, id)
+		death.RespawnAt = time.Now().Add(-time.Second)
+	}
+	respawn.Tick(s, 0.05)
+	for id := range respawnQuery.Iter(s.ECS) {
+		rc, _ := stage.Get[stage.RespawnComponent](s.ECS, id)
+		rc.RespawnAt = time.Now().Add(-time.Second)
+	}
+	respawn.Tick(s, 0.05)
+
+	if got := len(livingCreatureIDsByArch(s, "/creatures/wildlife/rat")); got != 4 {
+		t.Fatalf("expected living rats capped at Capacity=4 after timers expire, got %d", got)
+	}
+	if got := s.CountPendingRespawnsForSource(0); got != 0 {
+		t.Fatalf("expected 0 remaining RespawnComponent entities, got %d", got)
+	}
+}

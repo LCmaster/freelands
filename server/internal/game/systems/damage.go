@@ -8,6 +8,11 @@ import (
 	"github.com/google/uuid"
 )
 
+const (
+	playerRespawnDelay = 5 * time.Second
+	corpseDespawnDelay = 7 * time.Second // 5s resting + 2s sinking
+)
+
 type Damage struct {
 	RespawnStageID stage.StageID
 }
@@ -46,10 +51,17 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	health.Current -= int32(damage)
 
 	stage.Set(s.ECS, evt.Target, *health)
+	isPlayer := false
 	for _, p := range s.Players {
 		if p != nil && p.EntityID == evt.Target {
 			p.Health = *health
+			isPlayer = true
 			break
+		}
+	}
+	if !isPlayer {
+		if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, evt.Target); ok && ident.Kind == stage.EntityPlayer {
+			isPlayer = true
 		}
 	}
 
@@ -79,8 +91,13 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 			respawnStage = s.ID
 		}
 
+		delay := corpseDespawnDelay
+		if isPlayer {
+			delay = playerRespawnDelay
+		}
+
 		death := stage.DeathComponent{
-			RespawnAt:    time.Now().Add(5 * time.Second),
+			RespawnAt:    time.Now().Add(delay),
 			KilledBy:     evt.Source,
 			SpawnPoint:   stage.DefaultSpawnPoint,
 			RespawnStage: respawnStage,

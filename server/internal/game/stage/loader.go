@@ -52,6 +52,7 @@ func (s SpawnPointData) toTransform() Transform {
 type SpawnSourceDefinition struct {
 	ArchetypeID     string                     `json:"archetype_id"`
 	Capacity        int32                      `json:"capacity"`
+	MinCapacity     int32                      `json:"min_capacity,omitempty"`
 	Radius          int32                      `json:"radius"`
 	Name            string                     `json:"name"`
 	RespawnInterval Duration                   `json:"respawn_interval"`
@@ -313,6 +314,9 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 		stage.SetSpawnPoint(spID, sp.toTransform())
 	}
 	for _, ssDef := range sf.SpawnSources {
+		if ssDef.Capacity < 0 || ssDef.MinCapacity < 0 || ssDef.MinCapacity > ssDef.Capacity {
+			return nil, fmt.Errorf("invalid spawn source %q capacities (capacity=%d, min_capacity=%d)", ssDef.ArchetypeID, ssDef.Capacity, ssDef.MinCapacity)
+		}
 		stage.SetSpawnSource(ssDef)
 	}
 

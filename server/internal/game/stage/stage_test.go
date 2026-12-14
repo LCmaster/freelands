@@ -224,6 +224,10 @@ func TestPopulateAttachesSpawnOriginAndRespectsBounds(t *testing.T) {
 			t.Fatalf("ResolveStage(%q) failed: %v", slug, err)
 		}
 
+		if len(s.SpawnSources) == 0 || s.SpawnSources[0].MinCapacity != 2 {
+			t.Fatalf("%s: expected SpawnSources[0].MinCapacity=2, got %+v", slug, s.SpawnSources)
+		}
+
 		checked := 0
 		for id := range s.ECS.Entities() {
 			ident, ok := stage.Get[stage.IdentityComponent](s.ECS, id)
@@ -232,13 +236,19 @@ func TestPopulateAttachesSpawnOriginAndRespectsBounds(t *testing.T) {
 			}
 			checked++
 
-			source, ok := s.SpawnSources[ident.ArchetypeID]
-			if !ok {
-				t.Fatalf("%s: missing SpawnSource for creature %s (%s)", slug, id, ident.ArchetypeID)
-			}
 			origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, id)
 			if !ok {
 				t.Fatalf("%s: expected SpawnOriginComponent on creature %s", slug, id)
+			}
+			if !origin.FromSpawnSource {
+				t.Fatalf("%s: expected FromSpawnSource=true on creature %s", slug, id)
+			}
+			if origin.SourceIndex < 0 || origin.SourceIndex >= len(s.SpawnSources) {
+				t.Fatalf("%s: invalid SourceIndex %d on creature %s", slug, origin.SourceIndex, id)
+			}
+			source := s.SpawnSources[origin.SourceIndex]
+			if source == nil || source.Archetype != ident.ArchetypeID {
+				t.Fatalf("%s: SpawnSource mismatch for creature %s (%s): %+v", slug, id, ident.ArchetypeID, source)
 			}
 			if origin.Radius != source.Radius {
 				t.Fatalf("%s: expected SpawnOrigin.Radius=%d, got %d", slug, source.Radius, origin.Radius)
