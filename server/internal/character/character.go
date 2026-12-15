@@ -74,6 +74,40 @@ type CharacterAttributes struct {
 	Resolve   int32 `json:"resolve"`
 }
 
+func (attr CharacterAttributes) GetMaxHealth() int32 {
+	raw := 100 + 5*(attr.Vigor-10)
+	if raw < 1 {
+		return 1
+	}
+	return raw
+}
+
+func (attr CharacterAttributes) GetMaxStamina() int32 {
+	raw := 100 + 2*(attr.Vigor-10)
+	if raw < 1 {
+		return 1
+	}
+	return raw
+}
+
+func (attr CharacterAttributes) GetStaminaRegenPerSec() float64 {
+	raw := 10 + 0.2*float64(attr.Vigor-10)
+	return raw
+}
+
+func (attr CharacterAttributes) GetMaxFocus() int32 {
+	raw := 100 + 4*(attr.Resolve-10)
+	if raw < 1 {
+		return 1
+	}
+	return raw
+}
+
+func (attr CharacterAttributes) GetFocusRegenPerSec() float64 {
+	raw := 2.5 + 0.1*float64(attr.Resolve-10)
+	return raw
+}
+
 // Character holds the persistent, account-owned data for a playable character
 // (identity, name, attributes, and respecialization history) independent of any
 // live ECS stage. At runtime, stage.Player binds a Character to its ephemeral

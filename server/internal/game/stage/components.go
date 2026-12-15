@@ -43,6 +43,22 @@ type HealthComponent struct {
 func (HealthComponent) ComponentName() string { return "health" }
 func (c HealthComponent) IsDead() bool        { return c.Current == 0 }
 
+type StaminaComponent struct {
+	Current int32   `json:"current"`
+	Maximum int32   `json:"maximum"`
+	Regen   float64 `json:"regen"`
+}
+
+func (StaminaComponent) ComponentName() string { return "stamina" }
+
+type FocusComponent struct {
+	Current int32   `json:"current"`
+	Maximum int32   `json:"maximum"`
+	Regen   float64 `json:"regen"`
+}
+
+func (FocusComponent) ComponentName() string { return "focus" }
+
 type AttributesComponent struct {
 	Vigor     int32 `json:"vigor"`
 	Might     int32 `json:"might"`

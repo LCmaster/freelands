@@ -57,14 +57,6 @@ func (id *StageID) UnmarshalText(text []byte) error {
 	return nil
 }
 
-func MaxHealthForCharacter(attr *AttributesComponent) int32 {
-	raw := 100 + 5*(attr.Vigor-10)
-	if raw < 1 {
-		return 1
-	}
-	return int32(raw)
-}
-
 type SpawnSource struct {
 	Radius          int32
 	Capacity        int32
@@ -82,6 +74,8 @@ type Player struct {
 	character.Character
 	EntityID EntityID
 	Health   HealthComponent
+	Stamina  StaminaComponent
+	Focus    FocusComponent
 }
 
 type NPCID uuid.UUID
@@ -355,22 +349,22 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 
 	entityID = s.SpawnEntity(entityID, "", EntityPlayer, "", spawn)
 
-	attr, err := s.RecalculateCharacterStats(entityID, p.Character.Attributes)
+	err := s.RecalculateCharacterStats(entityID, p.Character.Attributes)
 	if err != nil {
 		s.RemoveEntity(entityID)
 		return uuid.Nil
 	}
-	maxHP := MaxHealthForCharacter(attr)
-	if p.Health.Maximum == 0 || p.Health.IsDead() {
-		p.Health = HealthComponent{Current: maxHP, Maximum: maxHP}
-	} else {
-		p.Health.Maximum = maxHP
-		if p.Health.Current > maxHP {
-			p.Health.Current = maxHP
-		}
+	if health, ok := Get[HealthComponent](s.ECS, entityID); ok {
+		p.Health = *health
 	}
+	if stamina, ok := Get[StaminaComponent](s.ECS, entityID); ok {
+		p.Stamina = *stamina
+	}
+	if focus, ok := Get[FocusComponent](s.ECS, entityID); ok {
+		p.Focus = *focus
+	}
+
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
-	Set(s.ECS, entityID, p.Health)
 	Set(s.ECS, entityID, AttackableComponent{})
 
 	p.EntityID = entityID
@@ -413,14 +407,22 @@ func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {
 			speed = mc.Speed
 		}
 		Set(s.ECS, entityID, MovementComponent{Speed: speed})
-		attr, err := s.RecalculateCharacterStats(entityID, player.Character.Attributes)
+		err := s.RecalculateCharacterStats(entityID, player.Character.Attributes)
 		if err != nil {
 			return err
 		}
-		maxHP := MaxHealthForCharacter(attr)
-		restored := HealthComponent{Current: maxHP, Maximum: maxHP}
-		player.Health = restored
-		Set(s.ECS, entityID, restored)
+		if health, ok := Get[HealthComponent](s.ECS, entityID); ok {
+			health.Current = health.Maximum
+			player.Health = *health
+		}
+		if stamina, ok := Get[StaminaComponent](s.ECS, entityID); ok {
+			stamina.Current = stamina.Maximum
+			player.Stamina = *stamina
+		}
+		if focus, ok := Get[FocusComponent](s.ECS, entityID); ok {
+			focus.Current = focus.Maximum
+			player.Focus = *focus
+		}
 
 		Remove[DeathComponent](s.ECS, entityID)
 	}
@@ -437,6 +439,12 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 	if p.EntityID != uuid.Nil {
 		if health, ok := Get[HealthComponent](s.ECS, p.EntityID); ok {
 			p.Health = *health
+		}
+		if stamina, ok := Get[StaminaComponent](s.ECS, p.EntityID); ok {
+			p.Stamina = *stamina
+		}
+		if focus, ok := Get[FocusComponent](s.ECS, p.EntityID); ok {
+			p.Focus = *focus
 		}
 		s.RemoveEntity(p.EntityID)
 		p.EntityID = uuid.Nil
@@ -475,7 +483,56 @@ func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction s
 	return nil
 }
 
-func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.CharacterAttributes) (*AttributesComponent, error) {
+func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.CharacterAttributes) error {
+	maxHealth := baseAttrs.GetMaxHealth()
+
+	maxStamina := baseAttrs.GetMaxStamina()
+	staminaRegen := baseAttrs.GetStaminaRegenPerSec()
+
+	maxFocus := baseAttrs.GetMaxFocus()
+	focusRegen := baseAttrs.GetFocusRegenPerSec()
+
+	health, ok := Get[HealthComponent](s.ECS, id)
+	if !ok {
+		health = Set(s.ECS, id, HealthComponent{Current: maxHealth, Maximum: maxHealth})
+		if health == nil {
+			return fmt.Errorf("failed to set health component for entity %v", id)
+		}
+	} else {
+		health.Maximum = maxHealth
+		if health.Current > maxHealth {
+			health.Current = maxHealth
+		}
+	}
+
+	stamina, ok := Get[StaminaComponent](s.ECS, id)
+	if !ok {
+		stamina = Set(s.ECS, id, StaminaComponent{Current: maxStamina, Maximum: maxStamina, Regen: staminaRegen})
+		if stamina == nil {
+			return fmt.Errorf("failed to set stamina component for entity %v", id)
+		}
+	} else {
+		stamina.Maximum = maxStamina
+		stamina.Regen = staminaRegen
+		if stamina.Current > maxStamina {
+			stamina.Current = maxStamina
+		}
+	}
+
+	focus, ok := Get[FocusComponent](s.ECS, id)
+	if !ok {
+		focus = Set(s.ECS, id, FocusComponent{Current: maxFocus, Maximum: maxFocus, Regen: focusRegen})
+		if focus == nil {
+			return fmt.Errorf("failed to set focus component for entity %v", id)
+		}
+	} else {
+		focus.Maximum = maxFocus
+		focus.Regen = focusRegen
+		if focus.Current > maxFocus {
+			focus.Current = maxFocus
+		}
+	}
+
 	attrCmp := AttributesComponent{
 		Vigor:     baseAttrs.Vigor,
 		Might:     baseAttrs.Might,
@@ -483,12 +540,13 @@ func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.Chara
 		Acuity:    baseAttrs.Acuity,
 		Resolve:   baseAttrs.Resolve,
 	}
+
 	attr := Set(s.ECS, id, attrCmp)
 	if attr == nil {
-		return nil, fmt.Errorf("failed to set attributes component for entity %v", id)
+		return fmt.Errorf("failed to set attributes component for entity %v", id)
 	}
 
-	return attr, nil
+	return nil
 }
 
 const maxRadiusSampleAttempts = 8

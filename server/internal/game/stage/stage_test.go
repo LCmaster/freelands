@@ -432,17 +432,21 @@ func TestAddAndRemovePlayerEntityLifecycle(t *testing.T) {
 	}
 }
 
-func TestMaxHealthAndAddPlayerHealthLifecycle(t *testing.T) {
+func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	s.SetSpawnPoint(stage.DefaultSpawnPoint, stage.NewTransform(stage.Vec3{X: 10, Z: 10}))
 
 	for _, tc := range []struct {
-		attr character.CharacterAttributes
-		want int32
+		attr        character.CharacterAttributes
+		wantHealth  int32
+		wantStamina int32
+		wantStamReg float64
+		wantFocus   int32
+		wantFocReg  float64
 	}{
-		{attr: character.CharacterAttributes{Vigor: 10, Might: 20, Quickness: 15, Acuity: 15, Resolve: 15}, want: 100},
-		{attr: character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15}, want: 125},
-		{attr: character.CharacterAttributes{Vigor: 25, Might: 15, Quickness: 15, Acuity: 10, Resolve: 10}, want: 175},
+		{attr: character.CharacterAttributes{Vigor: 10, Might: 20, Quickness: 15, Acuity: 15, Resolve: 15}, wantHealth: 100, wantStamina: 100, wantStamReg: 10.0, wantFocus: 120, wantFocReg: 3.0},
+		{attr: character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15}, wantHealth: 125, wantStamina: 110, wantStamReg: 11.0, wantFocus: 120, wantFocReg: 3.0},
+		{attr: character.CharacterAttributes{Vigor: 25, Might: 15, Quickness: 15, Acuity: 10, Resolve: 10}, wantHealth: 175, wantStamina: 130, wantStamReg: 13.0, wantFocus: 100, wantFocReg: 2.5},
 	} {
 		ch, err := character.NewCharacter(
 			character.AccountID(uuid.New()),
@@ -452,15 +456,21 @@ func TestMaxHealthAndAddPlayerHealthLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewCharacter failed: %v", err)
 		}
-		attrCmp := &stage.AttributesComponent{
-			Vigor:     ch.Attributes.Vigor,
-			Might:     ch.Attributes.Might,
-			Quickness: ch.Attributes.Quickness,
-			Acuity:    ch.Attributes.Acuity,
-			Resolve:   ch.Attributes.Resolve,
+		a := ch.Attributes
+		if got := a.GetMaxHealth(); got != tc.wantHealth {
+			t.Fatalf("GetMaxHealth(vigor=%d) = %d, want %d", a.Vigor, got, tc.wantHealth)
 		}
-		if got := stage.MaxHealthForCharacter(attrCmp); got != tc.want {
-			t.Fatalf("MaxHealthForCharacter(vigor=%d) = %d, want %d", tc.attr.Vigor, got, tc.want)
+		if got := a.GetMaxStamina(); got != tc.wantStamina {
+			t.Fatalf("GetMaxStamina(vigor=%d) = %d, want %d", a.Vigor, got, tc.wantStamina)
+		}
+		if got := a.GetStaminaRegenPerSec(); math.Abs(got-tc.wantStamReg) > 1e-9 {
+			t.Fatalf("GetStaminaRegenPerSec(vigor=%d) = %v, want %v", a.Vigor, got, tc.wantStamReg)
+		}
+		if got := a.GetMaxFocus(); got != tc.wantFocus {
+			t.Fatalf("GetMaxFocus(resolve=%d) = %d, want %d", a.Resolve, got, tc.wantFocus)
+		}
+		if got := a.GetFocusRegenPerSec(); math.Abs(got-tc.wantFocReg) > 1e-9 {
+			t.Fatalf("GetFocusRegenPerSec(resolve=%d) = %v, want %v", a.Resolve, got, tc.wantFocReg)
 		}
 	}
 
@@ -494,6 +504,18 @@ func TestMaxHealthAndAddPlayerHealthLifecycle(t *testing.T) {
 	}
 	if deadPlayer.Health.Current != 125 || deadPlayer.Health.Maximum != 125 {
 		t.Fatalf("expected restored Player.Health 125/125, got %+v", deadPlayer.Health)
+	}
+	// Vigor 15 -> stamina 110 (+11/s); Resolve 13 -> focus 112 (+2.8/s).
+	sc, ok := stage.Get[stage.StaminaComponent](s.ECS, eid)
+	if !ok || sc.Current != 110 || sc.Maximum != 110 || math.Abs(sc.Regen-11.0) > 1e-9 {
+		t.Fatalf("expected ECS stamina 110/110 regen 11 on AddPlayer, got %+v ok=%v", sc, ok)
+	}
+	fc, ok := stage.Get[stage.FocusComponent](s.ECS, eid)
+	if !ok || fc.Current != 112 || fc.Maximum != 112 || math.Abs(fc.Regen-2.8) > 1e-9 {
+		t.Fatalf("expected ECS focus 112/112 regen 2.8 on AddPlayer, got %+v ok=%v", fc, ok)
+	}
+	if deadPlayer.Stamina != *sc || deadPlayer.Focus != *fc {
+		t.Fatalf("expected Player stamina/focus mirrored from ECS, got %+v / %+v", deadPlayer.Stamina, deadPlayer.Focus)
 	}
 
 	// Living player with partial health keeps damaged health across AddPlayer.
@@ -563,6 +585,8 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	p.Health = zeroHP
 	stage.Set(s.ECS, eid, zeroHP)
 	stage.Set(s.ECS, eid, stage.AttributesComponent{})
+	stage.Set(s.ECS, eid, stage.StaminaComponent{Current: 0, Maximum: 110})
+	stage.Set(s.ECS, eid, stage.FocusComponent{Current: 0, Maximum: 112})
 	stage.Set(s.ECS, eid, stage.DeathComponent{SpawnPoint: stage.DefaultSpawnPoint})
 
 	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err != nil {
@@ -590,6 +614,14 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	hc, _ = stage.Get[stage.HealthComponent](s.ECS, eid)
 	if hc.Current != 125 || hc.Maximum != 125 || p.Health.Current != 125 || p.Health.Maximum != 125 {
 		t.Fatalf("expected health restored to 125/125, got ecs=%+v player=%+v", hc, p.Health)
+	}
+	sc, _ := stage.Get[stage.StaminaComponent](s.ECS, eid)
+	if sc.Current != 110 || sc.Maximum != 110 || p.Stamina.Current != 110 {
+		t.Fatalf("expected stamina restored to 110/110 on dead RespawnPlayer, got ecs=%+v player=%+v", sc, p.Stamina)
+	}
+	fc, _ := stage.Get[stage.FocusComponent](s.ECS, eid)
+	if fc.Current != 112 || fc.Maximum != 112 || p.Focus.Current != 112 {
+		t.Fatalf("expected focus restored to 112/112 on dead RespawnPlayer, got ecs=%+v player=%+v", fc, p.Focus)
 	}
 	mc, _ = stage.Get[stage.MovementComponent](s.ECS, eid)
 	if mc.Speed != 6.5 || len(mc.Path) != 0 || mc.NextWaypoint != 0 {
