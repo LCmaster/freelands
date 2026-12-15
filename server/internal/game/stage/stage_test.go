@@ -288,8 +288,8 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 		t.Fatalf("expected wolf to have target.attack InteractableComponent, got %+v", ic)
 	}
 	hc, ok := stage.Get[stage.HealthComponent](forest.ECS, wolfID)
-	if !ok || hc.Current != 40 || hc.Maximum != 40 {
-		t.Fatalf("expected wolf 40/40 health, got %+v", hc)
+	if !ok || hc.Current != 50 || hc.Maximum != 50 {
+		t.Fatalf("expected wolf 50/50 health, got %+v", hc)
 	}
 	mc, ok := stage.Get[stage.MovementComponent](forest.ECS, wolfID)
 	if !ok || mc.Speed != 3.5 {

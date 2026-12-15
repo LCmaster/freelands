@@ -904,8 +904,8 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 	for i := 0; i < 15 && ratHealth.Current == 15; i++ {
 		g.step(0.05)
 	}
-	if ratHealth.Current != 4 {
-		t.Fatalf("expected rat HP reduced from 15 to 4, got %d", ratHealth.Current)
+	if ratHealth.Current != 7 {
+		t.Fatalf("expected rat HP reduced from 15 to 7, got %d", ratHealth.Current)
 	}
 	ratState, _ := stage.Get[stage.AIStateComponent](cellar.ECS, ratID)
 	if ratState.State != stage.AIStateCombat {
@@ -991,8 +991,8 @@ func TestFleeingRabbitBoltsInGameLoop(t *testing.T) {
 	for i := 0; i < 10 && rabbitHealth.Current == 20; i++ {
 		g.step(0.05)
 	}
-	if rabbitHealth.Current != 9 {
-		t.Fatalf("expected rabbit HP reduced from 20 to 9, got %d", rabbitHealth.Current)
+	if rabbitHealth.Current != 12 {
+		t.Fatalf("expected rabbit HP reduced from 20 to 12, got %d", rabbitHealth.Current)
 	}
 
 	rabbitState, _ := stage.Get[stage.AIStateComponent](forest.ECS, rabbitID)
@@ -1704,11 +1704,12 @@ func TestPlayerAttributesAffectCombatInGameLoop(t *testing.T) {
 	lowTr.Position = stage.Vec3{X: wolfOrigin.Position.X - 1.5, Y: 0, Z: wolfOrigin.Position.Z}
 
 	bus.Publish(gameevents.TargetAttackRequested{SessionID: sidLow, CorrelationID: "atk-low", TargetID: uuid.UUID(wolfID)})
-	for i := 0; i < 10 && wolfHealth.Current == 40; i++ {
+	for i := 0; i < 10 && wolfHealth.Current == 50; i++ {
 		g.step(0.05)
+		wolfHealth, _ = stage.Get[stage.HealthComponent](forest.ECS, wolfID)
 	}
-	if wolfHealth.Current != 30 {
-		t.Fatalf("expected Might 10 hit to reduce wolf HP from 40 to 30, got %d", wolfHealth.Current)
+	if wolfHealth.Current != 42 {
+		t.Fatalf("expected Might 10 hit to reduce wolf HP from 50 to 42, got %d", wolfHealth.Current)
 	}
 	atkLow, ok := stage.Get[stage.AttackComponent](forest.ECS, lowID)
 	if !ok || atkLow.Cooldown != 1500*time.Millisecond {
@@ -1733,8 +1734,8 @@ func TestPlayerAttributesAffectCombatInGameLoop(t *testing.T) {
 		g.step(0.05)
 		wolfHealth, _ = stage.Get[stage.HealthComponent](forest.ECS, wolfID)
 	}
-	if beforeHP-wolfHealth.Current != 12 {
-		t.Fatalf("expected Might 25 hit to deal 12 damage (%d -> %d), got delta %d", beforeHP, beforeHP-12, beforeHP-wolfHealth.Current)
+	if beforeHP-wolfHealth.Current != 9 {
+		t.Fatalf("expected Might 25 hit to deal 9 damage (%d -> %d), got delta %d", beforeHP, beforeHP-9, beforeHP-wolfHealth.Current)
 	}
 	atkHigh, ok := stage.Get[stage.AttackComponent](forest.ECS, highID)
 	wantHighCD := 1363636364 * time.Nanosecond
@@ -1744,15 +1745,15 @@ func TestPlayerAttributesAffectCombatInGameLoop(t *testing.T) {
 
 	var sawLow, sawHigh bool
 	for _, ev := range executed {
-		if ev.AttackerID == uuid.UUID(lowID) && ev.TargetID == uuid.UUID(wolfID) && ev.Damage == 10 {
+		if ev.AttackerID == uuid.UUID(lowID) && ev.TargetID == uuid.UUID(wolfID) && ev.Damage == 8 {
 			sawLow = true
 		}
-		if ev.AttackerID == uuid.UUID(highID) && ev.TargetID == uuid.UUID(wolfID) && ev.Damage == 12 {
+		if ev.AttackerID == uuid.UUID(highID) && ev.TargetID == uuid.UUID(wolfID) && ev.Damage == 9 {
 			sawHigh = true
 		}
 	}
 	if !sawLow || !sawHigh {
-		t.Fatalf("expected AttackExecuted damages 10 and 12 (sawLow=%v sawHigh=%v), events=%+v", sawLow, sawHigh, executed)
+		t.Fatalf("expected AttackExecuted damages 8 and 9 (sawLow=%v sawHigh=%v), events=%+v", sawLow, sawHigh, executed)
 	}
 }
 

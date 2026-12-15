@@ -684,9 +684,9 @@ func TestUnarmedMightScalingAndAuthoritativeDamageEvent(t *testing.T) {
 		wantRaw     float64
 		wantApplied int32
 	}{
-		{might: 10, wantRaw: 10.0, wantApplied: 10},
-		{might: 15, wantRaw: 10.5, wantApplied: 11},
-		{might: 25, wantRaw: 11.5, wantApplied: 12},
+		{might: 10, wantRaw: 7.5, wantApplied: 8},
+		{might: 15, wantRaw: 7.875, wantApplied: 8},
+		{might: 25, wantRaw: 8.625, wantApplied: 9},
 	}
 
 	for _, tc := range cases {
@@ -808,8 +808,8 @@ func TestUnarmedQuicknessScalingAndTargetSwitchRefresh(t *testing.T) {
 		}
 		attack.Tick(s, 0.05)
 		s.Events.Flush()
-		if len(rec.executed) != 1 || rec.executed[0].Damage != 10 {
-			t.Fatalf("expected 1st hit for 10 damage, got %+v", rec.executed)
+		if len(rec.executed) != 1 || rec.executed[0].Damage != 8 {
+			t.Fatalf("expected 1st hit for 8 damage, got %+v", rec.executed)
 		}
 		cdBefore, ok := stage.Get[stage.AttackCooldownComponent](s.ECS, attackerID)
 		if !ok {
@@ -825,8 +825,8 @@ func TestUnarmedQuicknessScalingAndTargetSwitchRefresh(t *testing.T) {
 
 		cmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
 		wantCooldown := 1304347826 * time.Nanosecond
-		if cmp.Damage != 11.5 || cmp.Cooldown != wantCooldown || cmp.Range != unarmedProfile.AttackRange {
-			t.Fatalf("expected refreshed stats (11.5, %v, 2.0), got (%v, %v, %v)", wantCooldown, cmp.Damage, cmp.Cooldown, cmp.Range)
+		if math.Abs(cmp.Damage-8.625) > 1e-9 || cmp.Cooldown != wantCooldown || cmp.Range != unarmedProfile.AttackRange {
+			t.Fatalf("expected refreshed stats (8.625, %v, 2.0), got (%v, %v, %v)", wantCooldown, cmp.Damage, cmp.Cooldown, cmp.Range)
 		}
 		cdAfter, _ := stage.Get[stage.AttackCooldownComponent](s.ECS, attackerID)
 		if !cdAfter.LastAttackedAt.Equal(lastAtBefore) {
@@ -840,12 +840,12 @@ func TestUnarmedQuicknessScalingAndTargetSwitchRefresh(t *testing.T) {
 			t.Fatalf("expected cooldown preserved on target switch, got %+v", rec.executed)
 		}
 
-		// Advancing past the refreshed 1304ms cooldown lands the 25-Might hit (12 damage).
+		// Advancing past the refreshed 1304ms cooldown lands the 25-Might hit (9 damage).
 		stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-1400 * time.Millisecond)})
 		attack.Tick(s, 0.05)
 		s.Events.Flush()
-		if len(rec.executed) != 2 || rec.executed[1].TargetID != target2 || rec.executed[1].Damage != 12 {
-			t.Fatalf("expected 2nd hit on target2 for 12 damage, got %+v", rec.executed)
+		if len(rec.executed) != 2 || rec.executed[1].TargetID != target2 || rec.executed[1].Damage != 9 {
+			t.Fatalf("expected 2nd hit on target2 for 9 damage, got %+v", rec.executed)
 		}
 	})
 }

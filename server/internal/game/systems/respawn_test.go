@@ -331,8 +331,8 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 		t.Fatal("expected respawned wolf to have a new EntityID")
 	}
 	hc, _ := stage.Get[stage.HealthComponent](forest.ECS, newWolfID)
-	if hc.Current != 40 || hc.Maximum != 40 {
-		t.Fatalf("expected respawned wolf at 40/40 HP, got %+v", hc)
+	if hc.Current != 50 || hc.Maximum != 50 {
+		t.Fatalf("expected respawned wolf at 50/50 HP, got %+v", hc)
 	}
 	stats, ok := stage.Get[stage.AttackStatsComponent](forest.ECS, newWolfID)
 	if !ok || stats.Damage != 8 || stats.Range != 2.2 || time.Duration(stats.Cooldown) != 1200*time.Millisecond {
