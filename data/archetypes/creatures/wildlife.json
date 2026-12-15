@@ -35,6 +35,11 @@
                     "current": 15,
                     "maximum": 15
                 },
+                "attack_stats": {
+                    "damage": 5,
+                    "range": 2.5,
+                    "cooldown": "1s"
+                },
                 "ai_behavior": {
                     "behavior": "defensive"
                 },
@@ -59,8 +64,8 @@
                     "speed": 3.5
                 },
                 "health": {
-                    "current": 40,
-                    "maximum": 40
+                    "current": 50,
+                    "maximum": 50
                 },
                 "attack_stats": {
                     "damage": 8,

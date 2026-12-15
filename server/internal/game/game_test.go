@@ -898,8 +898,8 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 	for i := 0; i < 15 && ratHealth.Current == 15; i++ {
 		g.step(0.05)
 	}
-	if ratHealth.Current != 10 {
-		t.Fatalf("expected rat HP reduced from 15 to 10, got %d", ratHealth.Current)
+	if ratHealth.Current != 4 {
+		t.Fatalf("expected rat HP reduced from 15 to 4, got %d", ratHealth.Current)
 	}
 	ratState, _ := stage.Get[stage.AIStateComponent](cellar.ECS, ratID)
 	if ratState.State != stage.AIStateCombat {
@@ -985,8 +985,8 @@ func TestFleeingRabbitBoltsInGameLoop(t *testing.T) {
 	for i := 0; i < 10 && rabbitHealth.Current == 20; i++ {
 		g.step(0.05)
 	}
-	if rabbitHealth.Current != 15 {
-		t.Fatalf("expected rabbit HP reduced from 20 to 15, got %d", rabbitHealth.Current)
+	if rabbitHealth.Current != 9 {
+		t.Fatalf("expected rabbit HP reduced from 20 to 9, got %d", rabbitHealth.Current)
 	}
 
 	rabbitState, _ := stage.Get[stage.AIStateComponent](forest.ECS, rabbitID)
@@ -1554,11 +1554,13 @@ func TestRatCombatCleanedUpWhenSolePlayerExitsEmptyCellar(t *testing.T) {
 		}
 	}
 
+	// Restore rat health in ECS before Player B's hit so an 11-damage unarmed strike leaves it alive to retaliate.
+	ratHealth = stage.Set(cellar.ECS, ratID, stage.HealthComponent{Current: ratHealth.Maximum, Maximum: ratHealth.Maximum})
 	sessB, _ := g.sessions.getBySession(sidB)
 	playerBID := sessB.player.EntityID
 	ratTr.Position = stage.Vec3{X: 4.5, Y: 0, Z: 10}
 	bus.Publish(gameevents.TargetAttackRequested{SessionID: sidB, CorrelationID: "atk-rat-b", TargetID: uuid.UUID(ratID)})
-	for i := 0; i < 15 && ratHealth.Current == 10; i++ {
+	for i := 0; i < 15 && ratHealth.Current == ratHealth.Maximum; i++ {
 		g.step(0.05)
 	}
 	if ratState.State != stage.AIStateCombat {
@@ -1636,5 +1638,114 @@ func TestDepartingPlayerCombatCleanupNotifiesRemainingStagePlayer(t *testing.T) 
 		if ev.TargetID == uuid.UUID(playerAID) {
 			t.Fatalf("expected late entrant C not to receive stale AttackStopped for player A, got %+v", ev)
 		}
+	}
+}
+
+func TestPlayerAttributesAffectCombatInGameLoop(t *testing.T) {
+	g, bus, rec := newStartedTestGame(t)
+	var executed []gameevents.AttackExecuted
+	unsub := events.On(bus, func(e gameevents.AttackExecuted) {
+		executed = append(executed, e)
+	})
+	defer unsub()
+
+	chLow, err := character.NewCharacter(
+		character.AccountID(uuid.New()),
+		"Baseline",
+		character.CharacterAttributes{Vigor: 15, Might: 10, Quickness: 10, Acuity: 20, Resolve: 20},
+	)
+	if err != nil {
+		t.Fatalf("NewCharacter chLow failed: %v", err)
+	}
+	chHigh, err := character.NewCharacter(
+		character.AccountID(uuid.New()),
+		"Bruiser",
+		character.CharacterAttributes{Vigor: 10, Might: 25, Quickness: 20, Acuity: 10, Resolve: 10},
+	)
+	if err != nil {
+		t.Fatalf("NewCharacter chHigh failed: %v", err)
+	}
+
+	sidLow := connectAndEnterStage(t, g, bus, rec, chLow)
+	enterForestFromTownSquare(t, g, bus, sidLow)
+	sidHigh := connectAndEnterStage(t, g, bus, rec, chHigh)
+	enterForestFromTownSquare(t, g, bus, sidHigh)
+
+	forest := g.findStageBySlug("forest")
+	var wolfID stage.EntityID
+	for id := range forest.ECS.Entities() {
+		if ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
+			wolfID = id
+			break
+		}
+	}
+	if wolfID == uuid.Nil {
+		t.Fatal("expected wolf in forest")
+	}
+
+	wolfTr, _ := stage.Get[stage.Transform](forest.ECS, wolfID)
+	wolfOrigin, _ := stage.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
+	wolfHealth, _ := stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+	wolfTr.Position = wolfOrigin.Position
+	if mc, ok := stage.Get[stage.MovementComponent](forest.ECS, wolfID); ok {
+		mc.Path = nil
+		mc.NextWaypoint = 0
+	}
+
+	sessLow, _ := g.sessions.getBySession(sidLow)
+	lowID := sessLow.player.EntityID
+	lowTr, _ := stage.Get[stage.Transform](forest.ECS, lowID)
+	lowTr.Position = stage.Vec3{X: wolfOrigin.Position.X - 1.5, Y: 0, Z: wolfOrigin.Position.Z}
+
+	bus.Publish(gameevents.TargetAttackRequested{SessionID: sidLow, CorrelationID: "atk-low", TargetID: uuid.UUID(wolfID)})
+	for i := 0; i < 10 && wolfHealth.Current == 40; i++ {
+		g.step(0.05)
+	}
+	if wolfHealth.Current != 30 {
+		t.Fatalf("expected Might 10 hit to reduce wolf HP from 40 to 30, got %d", wolfHealth.Current)
+	}
+	atkLow, ok := stage.Get[stage.AttackComponent](forest.ECS, lowID)
+	if !ok || atkLow.Cooldown != 1500*time.Millisecond {
+		t.Fatalf("expected Quickness 10 AttackComponent cooldown 1500ms, got %+v ok=%v", atkLow, ok)
+	}
+
+	// Cancel baseline player's attack and move them away before testing high-stat player.
+	bus.Publish(gameevents.MoveRequested{SessionID: sidLow, CorrelationID: "mv-low-away", X: 20, Z: 38})
+	lowTr.Position = stage.Vec3{X: 20, Y: 0, Z: 38}
+	g.step(0.05)
+
+	sessHigh, _ := g.sessions.getBySession(sidHigh)
+	highID := sessHigh.player.EntityID
+	highTr, _ := stage.Get[stage.Transform](forest.ECS, highID)
+	wolfTr.Position = wolfOrigin.Position
+	highTr.Position = stage.Vec3{X: wolfOrigin.Position.X + 1.5, Y: 0, Z: wolfOrigin.Position.Z}
+
+	wolfHealth, _ = stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+	beforeHP := wolfHealth.Current
+	bus.Publish(gameevents.TargetAttackRequested{SessionID: sidHigh, CorrelationID: "atk-high", TargetID: uuid.UUID(wolfID)})
+	for i := 0; i < 10 && wolfHealth.Current == beforeHP; i++ {
+		g.step(0.05)
+		wolfHealth, _ = stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+	}
+	if beforeHP-wolfHealth.Current != 12 {
+		t.Fatalf("expected Might 25 hit to deal 12 damage (%d -> %d), got delta %d", beforeHP, beforeHP-12, beforeHP-wolfHealth.Current)
+	}
+	atkHigh, ok := stage.Get[stage.AttackComponent](forest.ECS, highID)
+	wantHighCD := 1363636364 * time.Nanosecond
+	if !ok || atkHigh.Cooldown != wantHighCD {
+		t.Fatalf("expected Quickness 20 AttackComponent cooldown %v, got %+v ok=%v", wantHighCD, atkHigh, ok)
+	}
+
+	var sawLow, sawHigh bool
+	for _, ev := range executed {
+		if ev.AttackerID == uuid.UUID(lowID) && ev.TargetID == uuid.UUID(wolfID) && ev.Damage == 10 {
+			sawLow = true
+		}
+		if ev.AttackerID == uuid.UUID(highID) && ev.TargetID == uuid.UUID(wolfID) && ev.Damage == 12 {
+			sawHigh = true
+		}
+	}
+	if !sawLow || !sawHigh {
+		t.Fatalf("expected AttackExecuted damages 10 and 12 (sawLow=%v sawHigh=%v), events=%+v", sawLow, sawHigh, executed)
 	}
 }

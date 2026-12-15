@@ -38,10 +38,11 @@ type NPCSpokeEvent struct {
 }
 
 type DamageEvent struct {
-	StageID   StageID
-	Target    EntityID
-	Source    EntityID
-	RawAmount float64
+	StageID    StageID
+	Target     EntityID
+	Source     EntityID
+	RawAmount  float64
+	FromAttack bool
 }
 
 type AttackEvent struct {

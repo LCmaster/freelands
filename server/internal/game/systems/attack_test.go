@@ -1,6 +1,8 @@
 package systems
 
 import (
+	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ func newAttackTestStage(t *testing.T) (*stage.Stage, *attackEventRecorder) {
 	s := stage.New(stage.NewStageID(), "test", "Test Stage", 40, 40, nil, nil)
 	s.Events = stage.NewEventBus()
 	rec := &attackEventRecorder{}
+	damageSys := NewDamage()
 	stage.On(s.Events, func(e stage.AttackStartedEvent) {
 		rec.started = append(rec.started, e)
 	})
@@ -31,6 +34,7 @@ func newAttackTestStage(t *testing.T) (*stage.Stage, *attackEventRecorder) {
 	})
 	stage.On(s.Events, func(e stage.DamageEvent) {
 		rec.damage = append(rec.damage, e)
+		damageSys.Apply(s, e)
 	})
 	s.Events.Seal()
 	return s, rec
@@ -52,7 +56,7 @@ func spawnTestTarget(s *stage.Stage, pos stage.Vec3, interactRange float64) stag
 		Label:  "Attack",
 		Range:  interactRange,
 	})
-	stage.Set(s.ECS, id, stage.HealthComponent{Current: 20, Maximum: 20})
+	stage.Set(s.ECS, id, stage.HealthComponent{Current: 100, Maximum: 100})
 	return id
 }
 
@@ -97,8 +101,8 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 	if cmp.LastAttackPosition != firstHitPos {
 		t.Fatalf("expected LastAttackExecutedAt updated to %v, got %v", firstHitPos, cmp.LastAttackPosition)
 	}
-	if cmp.ChaseRadius != defaultChaseRadius || cmp.Cooldown != defaultAttackCooldown {
-		t.Fatalf("expected ChaseRadius and Cooldown preserved after hit, got radius=%d cooldown=%v", cmp.ChaseRadius, cmp.Cooldown)
+	if cmp.ChaseRadius != defaultChaseRadius || cmp.Cooldown != unarmedProfile.AttackInterval {
+		t.Fatalf("expected ChaseRadius=%d and Cooldown=%v preserved after hit, got radius=%d cooldown=%v", defaultChaseRadius, unarmedProfile.AttackInterval, cmp.ChaseRadius, cmp.Cooldown)
 	}
 
 	// Move attacker + target further right (beyond ChaseRadius=10 from initial pos X=11, i.e., X=22),
@@ -636,4 +640,212 @@ func TestAttackValidationRejectsInvalidRequests(t *testing.T) {
 	if len(rec.started) != 1 || rec.started[0].TargetID != validTarget {
 		t.Fatalf("expected 1 AttackStartedEvent for valid target, got %+v", rec.started)
 	}
+}
+
+func TestResolveAttackStatsPlayerVsCreatureIsolation(t *testing.T) {
+	s, _ := newAttackTestStage(t)
+
+	playerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	cd, rng, dmg := resolveAttackStats(s, playerID)
+	if cd != unarmedProfile.AttackInterval || rng != unarmedProfile.AttackRange || dmg != unarmedProfile.BaseDamage {
+		t.Fatalf("player without attributes resolved (%v, %v, %v), want unarmed (%v, %v, %v)",
+			cd, rng, dmg, unarmedProfile.AttackInterval, unarmedProfile.AttackRange, unarmedProfile.BaseDamage)
+	}
+
+	creatureWithStats := s.SpawnEntity(uuid.New(), "Wolf", stage.EntityCreature, "", stage.NewTransform(stage.Vec3{X: 12, Y: 0, Z: 10}))
+	stage.Set(s.ECS, creatureWithStats, stage.AttackStatsComponent{
+		Damage:   8,
+		Range:    2.2,
+		Cooldown: stage.Duration(1200 * time.Millisecond),
+	})
+	cd, rng, dmg = resolveAttackStats(s, creatureWithStats)
+	if cd != 1200*time.Millisecond || rng != 2.2 || dmg != 8 {
+		t.Fatalf("creature with AttackStatsComponent resolved (%v, %v, %v), want (1.2s, 2.2, 8)", cd, rng, dmg)
+	}
+
+	creatureWithoutStats := s.SpawnEntity(uuid.New(), "WildCreature", stage.EntityCreature, "", stage.NewTransform(stage.Vec3{X: 14, Y: 0, Z: 10}))
+	cd, rng, dmg = resolveAttackStats(s, creatureWithoutStats)
+	if cd != defaultAttackCooldown || rng != defaultAttackRange || dmg != defaultAttackDamage {
+		t.Fatalf("creature without AttackStatsComponent resolved (%v, %v, %v), want defaults (%v, %v, %v)",
+			cd, rng, dmg, defaultAttackCooldown, defaultAttackRange, defaultAttackDamage)
+	}
+
+	nonPlayer := s.SpawnEntity(uuid.New(), "Sentry", stage.EntityObject, "", stage.NewTransform(stage.Vec3{X: 16, Y: 0, Z: 10}))
+	cd, rng, dmg = resolveAttackStats(s, nonPlayer)
+	if cd != defaultAttackCooldown || rng != defaultAttackRange || dmg != defaultAttackDamage {
+		t.Fatalf("non-player entity without AttackStatsComponent resolved (%v, %v, %v), want defaults (%v, %v, %v)",
+			cd, rng, dmg, defaultAttackCooldown, defaultAttackRange, defaultAttackDamage)
+	}
+}
+
+func TestUnarmedMightScalingAndAuthoritativeDamageEvent(t *testing.T) {
+	cases := []struct {
+		might       int32
+		wantRaw     float64
+		wantApplied int32
+	}{
+		{might: 10, wantRaw: 10.0, wantApplied: 10},
+		{might: 15, wantRaw: 10.5, wantApplied: 11},
+		{might: 25, wantRaw: 11.5, wantApplied: 12},
+	}
+
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("might_%d", tc.might), func(t *testing.T) {
+			s, rec := newAttackTestStage(t)
+			attack := NewAttack()
+
+			attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+			stage.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: tc.might, Quickness: 15, Acuity: 15, Resolve: 15})
+			targetID := spawnTestTarget(s, stage.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
+
+			if err := attack.Attack(s, attackerID, targetID); err != nil {
+				t.Fatalf("Attack failed: %v", err)
+			}
+			attack.Tick(s, 0.05)
+			s.Events.Flush()
+
+			if len(rec.damage) != 1 {
+				t.Fatalf("expected 1 DamageEvent, got %d", len(rec.damage))
+			}
+			if math.Abs(rec.damage[0].RawAmount-tc.wantRaw) > 1e-9 || !rec.damage[0].FromAttack {
+				t.Fatalf("DamageEvent = %+v, want RawAmount=%v FromAttack=true", rec.damage[0], tc.wantRaw)
+			}
+			if len(rec.executed) != 1 || rec.executed[0].Damage != tc.wantApplied {
+				t.Fatalf("AttackExecutedEvent = %+v, want Damage=%d", rec.executed, tc.wantApplied)
+			}
+			hp, _ := stage.Get[stage.HealthComponent](s.ECS, targetID)
+			wantHP := 100 - tc.wantApplied
+			if hp.Current != wantHP {
+				t.Fatalf("target HP after hit = %d, want %d", hp.Current, wantHP)
+			}
+		})
+	}
+
+	t.Run("lethal_overkill_and_non_attack_damage", func(t *testing.T) {
+		s, rec := newAttackTestStage(t)
+		attack := NewAttack()
+
+		attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+		stage.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15})
+
+		lowHPTarget := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+		stage.Set(s.ECS, lowHPTarget, stage.HealthComponent{Current: 4, Maximum: 20})
+
+		if err := attack.Attack(s, attackerID, lowHPTarget); err != nil {
+			t.Fatalf("Attack failed: %v", err)
+		}
+		attack.Tick(s, 0.05)
+		s.Events.Flush()
+
+		hp, _ := stage.Get[stage.HealthComponent](s.ECS, lowHPTarget)
+		if hp.Current != 0 || !stage.Has[stage.DeathComponent](s.ECS, lowHPTarget) {
+			t.Fatalf("expected lethal overkill target dead at 0 HP, got %+v dead=%v", hp, stage.Has[stage.DeathComponent](s.ECS, lowHPTarget))
+		}
+		if len(rec.executed) != 1 || rec.executed[0].Damage != 4 {
+			t.Fatalf("expected AttackExecutedEvent clamped to actual applied damage 4, got %+v", rec.executed)
+		}
+
+		// Non-attack damage updates health without emitting AttackExecutedEvent.
+		otherTarget := spawnTestTarget(s, stage.Vec3{X: 13, Y: 0, Z: 10}, 3.5)
+		s.Events.Emit(stage.DamageEvent{
+			StageID:   s.ID,
+			Target:    otherTarget,
+			Source:    attackerID,
+			RawAmount: 7,
+		})
+		s.Events.Flush()
+
+		otherHP, _ := stage.Get[stage.HealthComponent](s.ECS, otherTarget)
+		if otherHP.Current != 93 {
+			t.Fatalf("expected non-attack DamageEvent to reduce HP to 93, got %d", otherHP.Current)
+		}
+		if len(rec.executed) != 1 {
+			t.Fatalf("expected no AttackExecutedEvent for non-attack DamageEvent, got %+v", rec.executed)
+		}
+	})
+}
+
+func TestUnarmedQuicknessScalingAndTargetSwitchRefresh(t *testing.T) {
+	quicknessCases := []struct {
+		quickness    int32
+		wantCooldown time.Duration
+	}{
+		{quickness: 10, wantCooldown: 1500 * time.Millisecond},
+		{quickness: 15, wantCooldown: 1428571429 * time.Nanosecond},
+		{quickness: 25, wantCooldown: 1304347826 * time.Nanosecond},
+	}
+
+	for _, tc := range quicknessCases {
+		t.Run(fmt.Sprintf("quickness_%d", tc.quickness), func(t *testing.T) {
+			s, _ := newAttackTestStage(t)
+			attack := NewAttack()
+
+			attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+			stage.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: 15, Quickness: tc.quickness, Acuity: 15, Resolve: 15})
+			targetID := spawnTestTarget(s, stage.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
+
+			if err := attack.Attack(s, attackerID, targetID); err != nil {
+				t.Fatalf("Attack failed: %v", err)
+			}
+			cmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
+			if cmp.Cooldown != tc.wantCooldown {
+				t.Fatalf("AttackComponent.Cooldown = %v, want %v", cmp.Cooldown, tc.wantCooldown)
+			}
+		})
+	}
+
+	t.Run("target_switch_refreshes_stats_and_preserves_cooldown", func(t *testing.T) {
+		s, rec := newAttackTestStage(t)
+		attack := NewAttack()
+
+		attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+		stage.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: 10, Quickness: 10, Acuity: 20, Resolve: 20})
+		target1 := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+		target2 := spawnTestTarget(s, stage.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
+
+		if err := attack.Attack(s, attackerID, target1); err != nil {
+			t.Fatalf("Attack target1 failed: %v", err)
+		}
+		attack.Tick(s, 0.05)
+		s.Events.Flush()
+		if len(rec.executed) != 1 || rec.executed[0].Damage != 10 {
+			t.Fatalf("expected 1st hit for 10 damage, got %+v", rec.executed)
+		}
+		cdBefore, ok := stage.Get[stage.AttackCooldownComponent](s.ECS, attackerID)
+		if !ok {
+			t.Fatal("expected AttackCooldownComponent after first hit")
+		}
+		lastAtBefore := cdBefore.LastAttackedAt
+
+		// Boost Might/Quickness before switching to target2.
+		stage.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: 25, Quickness: 25, Acuity: 10, Resolve: 10})
+		if err := attack.Attack(s, attackerID, target2); err != nil {
+			t.Fatalf("Attack target2 failed: %v", err)
+		}
+
+		cmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
+		wantCooldown := 1304347826 * time.Nanosecond
+		if cmp.Damage != 11.5 || cmp.Cooldown != wantCooldown || cmp.Range != unarmedProfile.AttackRange {
+			t.Fatalf("expected refreshed stats (11.5, %v, 2.0), got (%v, %v, %v)", wantCooldown, cmp.Damage, cmp.Cooldown, cmp.Range)
+		}
+		cdAfter, _ := stage.Get[stage.AttackCooldownComponent](s.ECS, attackerID)
+		if !cdAfter.LastAttackedAt.Equal(lastAtBefore) {
+			t.Fatalf("expected LastAttackedAt preserved on switch (%v -> %v)", lastAtBefore, cdAfter.LastAttackedAt)
+		}
+
+		// Immediate tick must still respect remaining cooldown.
+		attack.Tick(s, 0.05)
+		s.Events.Flush()
+		if len(rec.executed) != 1 {
+			t.Fatalf("expected cooldown preserved on target switch, got %+v", rec.executed)
+		}
+
+		// Advancing past the refreshed 1304ms cooldown lands the 25-Might hit (12 damage).
+		stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-1400 * time.Millisecond)})
+		attack.Tick(s, 0.05)
+		s.Events.Flush()
+		if len(rec.executed) != 2 || rec.executed[1].TargetID != target2 || rec.executed[1].Damage != 12 {
+			t.Fatalf("expected 2nd hit on target2 for 12 damage, got %+v", rec.executed)
+		}
+	})
 }

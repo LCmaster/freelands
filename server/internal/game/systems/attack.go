@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/google/uuid"
 )
@@ -178,8 +179,13 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 			}
 			// Execute attacks.
 			if s.Events != nil {
-				s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: targetID, Source: attackerID, RawAmount: dmg})
-				s.Events.Emit(stage.AttackExecutedEvent{StageID: s.ID, SourceID: attackerID, TargetID: targetID, Damage: int32(dmg)})
+				s.Events.Emit(stage.DamageEvent{
+					StageID:    s.ID,
+					Target:     targetID,
+					Source:     attackerID,
+					RawAmount:  dmg,
+					FromAttack: true,
+				})
 			}
 			stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: now})
 			attackCmp.LastAttackPosition = attackerTransform.Position
@@ -188,6 +194,24 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 }
 
 func resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown time.Duration, attackRange, damage float64) {
+	if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, attackerID); ok && ident.Kind == stage.EntityPlayer {
+		profile := resolveWeaponProfile(s, attackerID)
+		cooldown = profile.AttackInterval
+		attackRange = profile.AttackRange
+		damage = profile.BaseDamage
+
+		if attr, ok := stage.Get[stage.AttributesComponent](s.ECS, attackerID); ok {
+			damage = profile.BaseDamage * character.WeaponDamageMultiplier(attr.Might, profile.MightScaling)
+			if speedMult := character.ActionSpeedMultiplier(attr.Quickness); speedMult > 0 {
+				scaled := time.Duration(math.Round(float64(profile.AttackInterval) / speedMult))
+				if scaled > 0 {
+					cooldown = scaled
+				}
+			}
+		}
+		return cooldown, attackRange, damage
+	}
+
 	cooldown = defaultAttackCooldown
 	attackRange = defaultAttackRange
 	damage = defaultAttackDamage
@@ -269,9 +293,9 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 			}
 			stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
 			attackCmp.LastAttackPosition = attackerTransform.Position
-			if attackCmp.Cooldown <= 0 {
-				attackCmp.Cooldown = cooldown
-			}
+			attackCmp.Cooldown = cooldown
+			attackCmp.Range = attackRange
+			attackCmp.Damage = damage
 			if s.Events != nil {
 				s.Events.Emit(stage.AttackStartedEvent{
 					StageID:  s.ID,

@@ -48,7 +48,8 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	if damage > float64(health.Current) {
 		damage = float64(health.Current)
 	}
-	health.Current -= int32(damage)
+	applied := int32(damage)
+	health.Current -= applied
 
 	stage.Set(s.ECS, evt.Target, *health)
 	isPlayer := false
@@ -63,6 +64,15 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 		if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, evt.Target); ok && ident.Kind == stage.EntityPlayer {
 			isPlayer = true
 		}
+	}
+
+	if evt.FromAttack && s.Events != nil {
+		s.Events.Emit(stage.AttackExecutedEvent{
+			StageID:  s.ID,
+			SourceID: evt.Source,
+			TargetID: evt.Target,
+			Damage:   applied,
+		})
 	}
 
 	if health.IsDead() {
@@ -116,7 +126,7 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 			StageID:  s.ID,
 			EntityID: evt.Target,
 			SourceID: evt.Source,
-			Damage:   int32(damage),
+			Damage:   applied,
 		})
 	}
 }
