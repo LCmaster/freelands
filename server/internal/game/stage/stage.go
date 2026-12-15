@@ -494,13 +494,13 @@ func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction s
 }
 
 func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.CharacterAttributes) error {
-	maxHealth := baseAttrs.GetMaxHealth()
+	maxHealth := character.MaxHealth(baseAttrs.Vigor)
 
-	maxStamina := baseAttrs.GetMaxStamina()
-	staminaRegen := baseAttrs.GetStaminaRegenPerSec()
+	maxStamina := character.MaxStamina(baseAttrs.Vigor)
+	staminaRegen := character.StaminaRegenPerSec(baseAttrs.Vigor)
 
-	maxFocus := baseAttrs.GetMaxFocus()
-	focusRegen := baseAttrs.GetFocusRegenPerSec()
+	maxFocus := character.MaxFocus(baseAttrs.Resolve)
+	focusRegen := character.FocusRegenPerSec(baseAttrs.Resolve)
 
 	health, ok := Get[HealthComponent](s.ECS, id)
 	if !ok {

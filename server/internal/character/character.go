@@ -74,38 +74,44 @@ type CharacterAttributes struct {
 	Resolve   int32 `json:"resolve"`
 }
 
-func (attr CharacterAttributes) GetMaxHealth() int32 {
-	raw := 100 + 5*(attr.Vigor-10)
-	if raw < 1 {
-		return 1
-	}
-	return raw
+func MaxHealth(vigor int32) int32 {
+	return 100 + 5*(vigor-10)
 }
 
-func (attr CharacterAttributes) GetMaxStamina() int32 {
-	raw := 100 + 2*(attr.Vigor-10)
-	if raw < 1 {
-		return 1
-	}
-	return raw
+func MaxStamina(vigor int32) int32 {
+	return 100 + 2*(vigor-10)
 }
 
-func (attr CharacterAttributes) GetStaminaRegenPerSec() float64 {
-	raw := 10 + 0.2*float64(attr.Vigor-10)
-	return raw
+func StaminaRegenPerSec(vigor int32) float64 {
+	return 10 + 0.2*float64(vigor-10)
 }
 
-func (attr CharacterAttributes) GetMaxFocus() int32 {
-	raw := 100 + 4*(attr.Resolve-10)
-	if raw < 1 {
-		return 1
-	}
-	return raw
+func MaxFocus(resolve int32) int32 {
+	return 100 + 4*(resolve-10)
 }
 
-func (attr CharacterAttributes) GetFocusRegenPerSec() float64 {
-	raw := 2.5 + 0.1*float64(attr.Resolve-10)
-	return raw
+func FocusRegenPerSec(resolve int32) float64 {
+	return 2.5 + 0.1*float64(resolve-10)
+}
+
+func WeaponDamageMultiplier(might int32, scaling float64) float64 {
+	return 1 + scaling*0.02*float64(might-10)
+}
+
+func ActionSpeedMultiplier(quickness int32) float64 {
+	return 1 + 0.01*float64(quickness-10)
+}
+
+func CriticalDamageMultiplier(acuity int32) float64 {
+	return 1.50 + 0.02*float64(acuity-10)
+}
+
+func PotencyMultiplier(acuity int32) float64 {
+	return 1 + 0.02*float64(acuity-10)
+}
+
+func MentalConditionDurationMultiplier(resolve int32) float64 {
+	return 1 - 0.02*float64(resolve-10)
 }
 
 // Character holds the persistent, account-owned data for a playable character

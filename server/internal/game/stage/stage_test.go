@@ -457,19 +457,19 @@ func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 			t.Fatalf("NewCharacter failed: %v", err)
 		}
 		a := ch.Attributes
-		if got := a.GetMaxHealth(); got != tc.wantHealth {
+		if got := character.MaxHealth(a.Vigor); got != tc.wantHealth {
 			t.Fatalf("GetMaxHealth(vigor=%d) = %d, want %d", a.Vigor, got, tc.wantHealth)
 		}
-		if got := a.GetMaxStamina(); got != tc.wantStamina {
+		if got := character.MaxStamina(a.Vigor); got != tc.wantStamina {
 			t.Fatalf("GetMaxStamina(vigor=%d) = %d, want %d", a.Vigor, got, tc.wantStamina)
 		}
-		if got := a.GetStaminaRegenPerSec(); math.Abs(got-tc.wantStamReg) > 1e-9 {
+		if got := character.StaminaRegenPerSec(a.Vigor); math.Abs(got-tc.wantStamReg) > 1e-9 {
 			t.Fatalf("GetStaminaRegenPerSec(vigor=%d) = %v, want %v", a.Vigor, got, tc.wantStamReg)
 		}
-		if got := a.GetMaxFocus(); got != tc.wantFocus {
+		if got := character.MaxFocus(a.Resolve); got != tc.wantFocus {
 			t.Fatalf("GetMaxFocus(resolve=%d) = %d, want %d", a.Resolve, got, tc.wantFocus)
 		}
-		if got := a.GetFocusRegenPerSec(); math.Abs(got-tc.wantFocReg) > 1e-9 {
+		if got := character.FocusRegenPerSec(a.Resolve); math.Abs(got-tc.wantFocReg) > 1e-9 {
 			t.Fatalf("GetFocusRegenPerSec(resolve=%d) = %v, want %v", a.Resolve, got, tc.wantFocReg)
 		}
 	}

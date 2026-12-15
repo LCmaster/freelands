@@ -2,6 +2,8 @@ package character_test
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -268,5 +270,158 @@ func TestCharacterRespecializeCooldownAndStateTransitions(t *testing.T) {
 	}
 	if !ch.LastRespecializedAt.After(expiredAt) {
 		t.Fatalf("post-expiry LastRespecializedAt = %v, want after %v", ch.LastRespecializedAt, expiredAt)
+	}
+}
+
+func assertFloatClose(t *testing.T, label string, got, want float64) {
+	t.Helper()
+	if math.Abs(got-want) > 1e-9 {
+		t.Fatalf("%s = %v, want %v", label, got, want)
+	}
+}
+
+func TestDerivedResourceFormulas(t *testing.T) {
+	vigorCases := []struct {
+		vigor           int32
+		wantHealth      int32
+		wantStamina     int32
+		wantStaminaRate float64
+	}{
+		{vigor: 10, wantHealth: 100, wantStamina: 100, wantStaminaRate: 10.0},
+		{vigor: 15, wantHealth: 125, wantStamina: 110, wantStaminaRate: 11.0},
+		{vigor: 20, wantHealth: 150, wantStamina: 120, wantStaminaRate: 12.0},
+		{vigor: 25, wantHealth: 175, wantStamina: 130, wantStaminaRate: 13.0},
+	}
+
+	for _, tc := range vigorCases {
+		t.Run(fmt.Sprintf("vigor_%d", tc.vigor), func(t *testing.T) {
+			if got := character.MaxHealth(tc.vigor); got != tc.wantHealth {
+				t.Fatalf("MaxHealth(%d) = %d, want %d", tc.vigor, got, tc.wantHealth)
+			}
+			if got := character.MaxStamina(tc.vigor); got != tc.wantStamina {
+				t.Fatalf("MaxStamina(%d) = %d, want %d", tc.vigor, got, tc.wantStamina)
+			}
+			assertFloatClose(t, fmt.Sprintf("StaminaRegenPerSec(%d)", tc.vigor), character.StaminaRegenPerSec(tc.vigor), tc.wantStaminaRate)
+		})
+	}
+
+	resolveCases := []struct {
+		resolve       int32
+		wantFocus     int32
+		wantFocusRate float64
+	}{
+		{resolve: 10, wantFocus: 100, wantFocusRate: 2.5},
+		{resolve: 15, wantFocus: 120, wantFocusRate: 3.0},
+		{resolve: 20, wantFocus: 140, wantFocusRate: 3.5},
+		{resolve: 25, wantFocus: 160, wantFocusRate: 4.0},
+	}
+
+	for _, tc := range resolveCases {
+		t.Run(fmt.Sprintf("resolve_%d", tc.resolve), func(t *testing.T) {
+			if got := character.MaxFocus(tc.resolve); got != tc.wantFocus {
+				t.Fatalf("MaxFocus(%d) = %d, want %d", tc.resolve, got, tc.wantFocus)
+			}
+			assertFloatClose(t, fmt.Sprintf("FocusRegenPerSec(%d)", tc.resolve), character.FocusRegenPerSec(tc.resolve), tc.wantFocusRate)
+		})
+	}
+}
+
+func TestDerivedCombatAndConditionMultipliers(t *testing.T) {
+	weaponCases := []struct {
+		category string
+		scaling  float64
+		might    int32
+		want     float64
+	}{
+		{category: "none", scaling: 0.0, might: 10, want: 1.00},
+		{category: "none", scaling: 0.0, might: 15, want: 1.00},
+		{category: "none", scaling: 0.0, might: 25, want: 1.00},
+		{category: "light", scaling: 0.5, might: 10, want: 1.00},
+		{category: "light", scaling: 0.5, might: 15, want: 1.05},
+		{category: "light", scaling: 0.5, might: 25, want: 1.15},
+		{category: "standard", scaling: 1.0, might: 10, want: 1.00},
+		{category: "standard", scaling: 1.0, might: 15, want: 1.10},
+		{category: "standard", scaling: 1.0, might: 25, want: 1.30},
+		{category: "heavy", scaling: 1.5, might: 10, want: 1.00},
+		{category: "heavy", scaling: 1.5, might: 15, want: 1.15},
+		{category: "heavy", scaling: 1.5, might: 25, want: 1.45},
+	}
+
+	for _, tc := range weaponCases {
+		t.Run(fmt.Sprintf("weapon_%s_might_%d", tc.category, tc.might), func(t *testing.T) {
+			assertFloatClose(
+				t,
+				fmt.Sprintf("WeaponDamageMultiplier(%d, %v)", tc.might, tc.scaling),
+				character.WeaponDamageMultiplier(tc.might, tc.scaling),
+				tc.want,
+			)
+		})
+	}
+
+	quicknessCases := []struct {
+		quickness int32
+		want      float64
+	}{
+		{quickness: 10, want: 1.00},
+		{quickness: 15, want: 1.05},
+		{quickness: 25, want: 1.15},
+	}
+
+	for _, tc := range quicknessCases {
+		t.Run(fmt.Sprintf("action_speed_quickness_%d", tc.quickness), func(t *testing.T) {
+			assertFloatClose(
+				t,
+				fmt.Sprintf("ActionSpeedMultiplier(%d)", tc.quickness),
+				character.ActionSpeedMultiplier(tc.quickness),
+				tc.want,
+			)
+		})
+	}
+
+	acuityCases := []struct {
+		acuity      int32
+		wantCrit    float64
+		wantPotency float64
+	}{
+		{acuity: 10, wantCrit: 1.50, wantPotency: 1.00},
+		{acuity: 15, wantCrit: 1.60, wantPotency: 1.10},
+		{acuity: 25, wantCrit: 1.80, wantPotency: 1.30},
+	}
+
+	for _, tc := range acuityCases {
+		t.Run(fmt.Sprintf("acuity_%d", tc.acuity), func(t *testing.T) {
+			assertFloatClose(
+				t,
+				fmt.Sprintf("CriticalDamageMultiplier(%d)", tc.acuity),
+				character.CriticalDamageMultiplier(tc.acuity),
+				tc.wantCrit,
+			)
+			assertFloatClose(
+				t,
+				fmt.Sprintf("PotencyMultiplier(%d)", tc.acuity),
+				character.PotencyMultiplier(tc.acuity),
+				tc.wantPotency,
+			)
+		})
+	}
+
+	resolveCases := []struct {
+		resolve int32
+		want    float64
+	}{
+		{resolve: 10, want: 1.00},
+		{resolve: 15, want: 0.90},
+		{resolve: 25, want: 0.70},
+	}
+
+	for _, tc := range resolveCases {
+		t.Run(fmt.Sprintf("mental_duration_resolve_%d", tc.resolve), func(t *testing.T) {
+			assertFloatClose(
+				t,
+				fmt.Sprintf("MentalConditionDurationMultiplier(%d)", tc.resolve),
+				character.MentalConditionDurationMultiplier(tc.resolve),
+				tc.want,
+			)
+		})
 	}
 }
