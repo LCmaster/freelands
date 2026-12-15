@@ -26,33 +26,45 @@
 
 <HTML position={[0, positionY, 0]} center pointerEvents="none">
 	<div class="flex flex-col items-center gap-1 select-none" class:opacity-75={isDead}>
-		{#if name}
+		{#if name || isDead}
 			<div
-				class="text-[12px] leading-tight font-semibold tracking-wide whitespace-nowrap [text-shadow:-1px_-1px_0_rgba(0,0,0,0.9),1px_-1px_0_rgba(0,0,0,0.9),-1px_1px_0_rgba(0,0,0,0.9),1px_1px_0_rgba(0,0,0,0.9),0_0_4px_rgba(0,0,0,0.8)]"
+				class="inline-flex items-center gap-1 text-[12px] leading-tight font-semibold tracking-wide whitespace-nowrap [text-shadow:-1px_-1px_0_rgba(0,0,0,0.9),1px_-1px_0_rgba(0,0,0,0.9),-1px_1px_0_rgba(0,0,0,0.9),1px_1px_0_rgba(0,0,0,0.9),0_0_4px_rgba(0,0,0,0.8)]"
 				class:text-[#f4d793]={isLocalPlayer && !isDead}
 				class:text-[#ece4d3]={!isLocalPlayer && !isDead}
 				class:text-[#a8a29e]={isDead}
 			>
-				{name}
+				{#if isDead}
+					<svg
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"
+						class="h-3.5 w-3.5 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+					>
+						<path
+							fill-rule="evenodd"
+							d="M12 2C7.58 2 4 5.58 4 10c0 3.2 1.6 5.6 3.5 6.6v2.9c0 1.1.9 2 2 2h.75v-2.3h1.15v2.3h1.2v-2.3h1.15v2.3h.75c1.1 0 2-.9 2-2v-2.9c1.9-1 3.5-3.4 3.5-6.6 0-4.42-3.58-8-8-8ZM8.8 9.3a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8Zm6.4 0a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8ZM12 13.4l1.1 2.3h-2.2l1.1-2.3Z"
+							clip-rule="evenodd"
+						/>
+					</svg>
+				{/if}
+				{#if name}
+					<span>{name}</span>
+				{/if}
 			</div>
 		{/if}
 
-		{#if health}
+		{#if health && !isDead}
 			<div
-				class="relative h-3 w-24 overflow-hidden rounded-xs border bg-[#141210]/90 shadow-md {isDead
-					? 'border-red-900/80'
-					: 'border-[#565b64]'}"
+				class="relative h-3 w-24 overflow-hidden rounded-xs border border-[#565b64] bg-[#141210]/90 shadow-md"
 			>
 				<div
 					class="h-full transition-[width] duration-150 ease-out {barColorClass}"
 					style:width="{healthPercent}%"
 				></div>
 				<span
-					class="absolute inset-0 flex items-center justify-center text-[9px] leading-none font-bold drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]"
-					class:text-white={!isDead}
-					class:text-red-300={isDead}
+					class="absolute inset-0 flex items-center justify-center text-[9px] leading-none font-bold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]"
 				>
-					{isDead ? `Dead · 0/${health.maximum}` : `${health.current}/${health.maximum}`}
+					{health.current}/{health.maximum}
 				</span>
 			</div>
 		{/if}

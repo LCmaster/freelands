@@ -62,9 +62,6 @@ func MaxHealthForCharacter(attr *AttributesComponent) int32 {
 	if raw < 1 {
 		return 1
 	}
-	if raw > math.MaxUint8 {
-		return math.MaxUint8
-	}
 	return int32(raw)
 }
 
@@ -356,9 +353,11 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 		entityID = uuid.New()
 	}
 
+	entityID = s.SpawnEntity(entityID, "", EntityPlayer, "", spawn)
+
 	attr, err := s.RecalculateCharacterStats(entityID, p.Character.Attributes)
 	if err != nil {
-		//TODO: Log the error
+		s.RemoveEntity(entityID)
 		return uuid.Nil
 	}
 	maxHP := MaxHealthForCharacter(attr)
@@ -370,8 +369,6 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 			p.Health.Current = maxHP
 		}
 	}
-
-	entityID = s.SpawnEntity(entityID, "", EntityPlayer, "", spawn)
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
 	Set(s.ECS, entityID, p.Health)
 	Set(s.ECS, entityID, AttackableComponent{})
