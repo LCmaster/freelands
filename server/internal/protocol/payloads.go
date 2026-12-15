@@ -151,6 +151,17 @@ type HealthSnapshot struct {
 	Maximum int32 `json:"maximum"`
 }
 
+type ResourceSnapshot struct {
+	Current int32 `json:"current"`
+	Maximum int32 `json:"maximum"`
+}
+
+type PlayerResourcesPayload struct {
+	StageID  string            `json:"stage_id"`
+	EntityID string            `json:"entity_id"`
+	Stamina  *ResourceSnapshot `json:"stamina,omitempty"`
+}
+
 type EntitySnapshot struct {
 	ID           string                `json:"id"`
 	Kind         string                `json:"kind"`

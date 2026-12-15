@@ -4,11 +4,12 @@
 	import CharacterNameplate from './CharacterNameplate.svelte';
 	import Interactable from './Interactable.svelte';
 	import TargetEntity from './TargetEntity.svelte';
-	import type { EntitySnapshot } from './types';
+	import type { EntitySnapshot, ResourceSnapshot } from './types';
 
 	interface Props {
 		entity: EntitySnapshot;
 		isLocalPlayer: boolean;
+		stamina?: ResourceSnapshot;
 		inRange?: boolean;
 		isPrimaryTarget?: boolean;
 		isPendingTarget?: boolean;
@@ -22,6 +23,7 @@
 	let {
 		entity,
 		isLocalPlayer,
+		stamina,
 		inRange = false,
 		isPrimaryTarget = false,
 		isPendingTarget = false,
@@ -440,6 +442,7 @@
 		<CharacterNameplate
 			name={entity.name}
 			health={entity.health}
+			{stamina}
 			{isLocalPlayer}
 			positionY={nameplateY}
 		/>

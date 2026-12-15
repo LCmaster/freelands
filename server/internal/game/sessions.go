@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 )
@@ -16,13 +17,15 @@ const (
 )
 
 type playerSession struct {
-	sessionID      netevents.SessionID
-	player         *stage.Player
-	stageID        stage.StageID
-	pendingStageID stage.StageID
-	pendingSpawn   stage.SpawnPointID
-	state          sessionState
-	disconnectedAt time.Time
+	sessionID        netevents.SessionID
+	player           *stage.Player
+	stageID          stage.StageID
+	pendingStageID   stage.StageID
+	pendingSpawn     stage.SpawnPointID
+	state            sessionState
+	disconnectedAt   time.Time
+	hasSentResources bool
+	lastSentStamina  gameevents.ResourceView
 }
 
 type sessionRegistry struct {

@@ -9,6 +9,7 @@ const (
 	ActionPlayerJoined    = "player.joined"
 	ActionPlayerLeft      = "player.left"
 	ActionPlayerRespawned = "player.respawned"
+	ActionPlayerResources = "player.resources"
 	ActionEntityDied      = "entity.died"
 	ActionChatMessage     = "chat.message"
 	ActionDoorOpen        = "door.open"

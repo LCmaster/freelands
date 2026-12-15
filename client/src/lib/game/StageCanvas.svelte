@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { Canvas } from '@threlte/core';
 	import StageScene from './StageScene.svelte';
-	import type { EntitySnapshot } from './types';
+	import type { EntitySnapshot, ResourceSnapshot } from './types';
 
 	interface Props {
 		entities: EntitySnapshot[];
 		localEntityId: string;
+		localStamina?: ResourceSnapshot;
 		attackTargetId?: string;
 		recentHits?: Record<string, { damage: number; seq: number }>;
 		stageSize?: number;
@@ -17,6 +18,7 @@
 	let {
 		entities,
 		localEntityId,
+		localStamina,
 		attackTargetId = '',
 		recentHits = {},
 		stageSize = 40,
@@ -39,6 +41,7 @@
 		<StageScene
 			{entities}
 			{localEntityId}
+			{localStamina}
 			{attackTargetId}
 			{recentHits}
 			{stageSize}

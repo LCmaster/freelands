@@ -17,6 +17,7 @@
 		ErrorCode,
 		type EntitySnapshot,
 		type InteractAction,
+		type ResourceSnapshot,
 		type ServerMessage
 	} from '#lib/protocol/index.ts';
 
@@ -29,6 +30,7 @@
 	let stageName = $state('');
 	let tick = $state(0);
 	let entities = $state<EntitySnapshot[]>([]);
+	let localStamina = $state<ResourceSnapshot | undefined>(undefined);
 	let messages = $state<StageChatMessage[]>([]);
 	let disconnectReason = $state('');
 	let loggingOut = $state(false);
@@ -91,6 +93,7 @@
 					stageName = msg.payload.stage_name;
 					entities = [];
 					localEntityId = '';
+					localStamina = undefined;
 					attackTargetId = '';
 					recentHits = {};
 					status = 'loading_stage';
@@ -217,6 +220,12 @@
 					if (localEntityId && msg.payload.entity_id === localEntityId) {
 						isDead = false;
 						addLog('system', 'System', 'You respawned.');
+					}
+					break;
+
+				case Action.PlayerResources:
+					if (!localEntityId || msg.payload.entity_id === localEntityId) {
+						localStamina = msg.payload.stamina;
 					}
 					break;
 
@@ -364,6 +373,7 @@
 			<StageCanvas
 				{entities}
 				{localEntityId}
+				{localStamina}
 				{attackTargetId}
 				{recentHits}
 				stageSize={STAGE_SIZE}

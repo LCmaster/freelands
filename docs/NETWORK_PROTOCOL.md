@@ -122,6 +122,7 @@ Client                             Server
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
 | `event` | `player.respawned` | Reliable | `{ stage_id, character_id, entity_id, position, rotation }` |
+| `event` | `player.resources` | Reliable (join/respawn) / Latest-wins (tick) | `{ stage_id, entity_id, stamina? }` (private to owning session only) |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
 | `event` | `attack.started` | Reliable | `{ stage_id, attacker_id, target_id }` |
 | `event` | `attack.executed` | Reliable | `{ stage_id, attacker_id, target_id, damage }` |
@@ -161,7 +162,7 @@ Client                             Server
 * `health` (`{ current: number, maximum: number }`) is present only when the entity has a `HealthComponent`.
 * `interactable` is present only when the entity has an `InteractableComponent`.
 * `door` (`{ is_open: boolean }`) is present only when the entity has a `DoorComponent`.
-* Lock, portal, and dialogue state (`LockComponent`, `PortalComponent`, `DialogueComponent`) stay server-only and are never included in snapshots.
+* `LockComponent`, `PortalComponent`, `DialogueComponent`, and `FocusComponent` stay server-only and are never included in public snapshots. `StaminaComponent` is sent only to its owning session via private `player.resources` events and is never included in public `snapshot` or `player.joined` payloads.
 
 ### Error Codes (`CSNN`)
 

@@ -78,6 +78,7 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 		Initial:       true,
 		LocalEntityID: uuid.UUID(avatarID),
 	})
+	publishPlayerResources(r.bus, s, sess, true, true)
 
 	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
 		r.bus.Publish(gameevents.PlayerJoinedStage{

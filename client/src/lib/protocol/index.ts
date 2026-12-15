@@ -14,6 +14,7 @@ export const Action = {
 	PlayerJoined: 'player.joined',
 	PlayerLeft: 'player.left',
 	PlayerRespawned: 'player.respawned',
+	PlayerResources: 'player.resources',
 	EntityDied: 'entity.died',
 	ChatMessage: 'chat.message',
 	DoorOpen: 'door.open',
@@ -116,6 +117,11 @@ export interface HealthSnapshot {
 	maximum: number;
 }
 
+export interface ResourceSnapshot {
+	current: number;
+	maximum: number;
+}
+
 export interface EntitySnapshot {
 	id: string;
 	kind: string;
@@ -210,6 +216,12 @@ export interface PlayerRespawnedPayload {
 	entity_id: string;
 	position: Vec3Payload;
 	rotation: QuatPayload;
+}
+
+export interface PlayerResourcesPayload {
+	stage_id: string;
+	entity_id: string;
+	stamina?: ResourceSnapshot;
 }
 
 export interface AttackStartedPayload {
@@ -328,6 +340,12 @@ export type ServerMessage =
 	  }
 	| {
 			type: 'event';
+			action: typeof Action.PlayerResources;
+			request_id?: string;
+			payload: PlayerResourcesPayload;
+	  }
+	| {
+			type: 'event';
 			action: typeof Action.AttackStarted;
 			request_id?: string;
 			payload: AttackStartedPayload;
@@ -410,6 +428,16 @@ function isDoorSnapshot(value: unknown): value is DoorSnapshot {
 }
 
 function isHealthSnapshot(value: unknown): value is HealthSnapshot {
+	if (!isRecord(value)) return false;
+	return (
+		isFiniteNumber(value.current) &&
+		isFiniteNumber(value.maximum) &&
+		value.current >= 0 &&
+		value.maximum >= 0
+	);
+}
+
+function isResourceSnapshot(value: unknown): value is ResourceSnapshot {
 	if (!isRecord(value)) return false;
 	return (
 		isFiniteNumber(value.current) &&
@@ -604,6 +632,26 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 					entity_id: p.entity_id,
 					position: p.position,
 					rotation: p.rotation
+				}
+			};
+
+		case Action.PlayerResources:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.entity_id) ||
+				(p.stamina !== undefined && !isResourceSnapshot(p.stamina))
+			) {
+				return null;
+			}
+			return {
+				type: 'event',
+				action: Action.PlayerResources,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					stage_id: p.stage_id,
+					entity_id: p.entity_id,
+					...(p.stamina !== undefined ? { stamina: p.stamina } : {})
 				}
 			};
 

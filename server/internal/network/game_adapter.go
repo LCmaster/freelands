@@ -66,6 +66,28 @@ func (a *gameAdapter) subscribe() []func() {
 				}
 			}
 		}),
+		events.On(a.bus, func(evt gameevents.PlayerResourcesUpdated) {
+			payload := protocol.PlayerResourcesPayload{
+				StageID:  evt.StageID.String(),
+				EntityID: evt.EntityID.String(),
+			}
+			if evt.Stamina != nil {
+				payload.Stamina = &protocol.ResourceSnapshot{
+					Current: evt.Stamina.Current,
+					Maximum: evt.Stamina.Maximum,
+				}
+			}
+			msg, err := protocol.NewEvent(protocol.ActionPlayerResources, payload)
+			if err != nil {
+				a.logger.Error("Failed to encode player.resources event", logger.Err(err))
+				return
+			}
+			if evt.Reliable {
+				a.hub.Send(evt.SessionID, msg)
+			} else {
+				a.hub.SendSnapshot(evt.SessionID, msg)
+			}
+		}),
 		events.On(a.bus, func(evt gameevents.PlayerJoinedStage) {
 			msg, err := protocol.NewEvent(protocol.ActionPlayerJoined, protocol.PlayerJoinedPayload{
 				StageID:     evt.StageID.String(),

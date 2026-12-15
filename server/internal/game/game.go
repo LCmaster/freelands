@@ -1109,6 +1109,7 @@ func (g *Game) relocateInStage(s *stage.Stage, sess *playerSession, spawn stage.
 			},
 		})
 	}
+	publishPlayerResources(g.bus, s, sess, true, true)
 }
 
 func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
@@ -1223,5 +1224,14 @@ func (g *Game) broadcastSnapshots() {
 			Entities:   buildStageEntities(s),
 			Initial:    false,
 		})
+
+		for pid := range s.Players {
+			if sess, ok := g.sessions.getByPlayer(pid); ok &&
+				sess.state == sessionStateStageLoaded &&
+				sess.stageID == s.ID &&
+				sess.disconnectedAt.IsZero() {
+				publishPlayerResources(g.bus, s, sess, false, false)
+			}
+		}
 	}
 }

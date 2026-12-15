@@ -246,6 +246,40 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		t.Fatalf("unexpected player.respawned payload: %+v err=%v", respawnPayload, err)
 	}
 
+	// PlayerResourcesUpdated maps to owner-only player.resources on reliable or snapshot channel.
+	bus.Publish(gameevents.PlayerResourcesUpdated{
+		SessionID: sid,
+		StageID:   stageID,
+		EntityID:  target,
+		Stamina:   &gameevents.ResourceView{Current: 110, Maximum: 110},
+		Reliable:  true,
+	})
+	resRelMsg := <-c.reliable
+	if resRelMsg.Action != protocol.ActionPlayerResources || resRelMsg.Type != protocol.MsgEvent {
+		t.Fatalf("expected reliable player.resources event, got %+v", resRelMsg)
+	}
+	resRelPayload, err := protocol.DecodePayload[protocol.PlayerResourcesPayload](resRelMsg)
+	if err != nil || resRelPayload.StageID != stageID.String() || resRelPayload.EntityID != target.String() ||
+		resRelPayload.Stamina == nil || resRelPayload.Stamina.Current != 110 || resRelPayload.Stamina.Maximum != 110 {
+		t.Fatalf("unexpected reliable player.resources payload: %+v err=%v", resRelPayload, err)
+	}
+
+	bus.Publish(gameevents.PlayerResourcesUpdated{
+		SessionID: sid,
+		StageID:   stageID,
+		EntityID:  target,
+		Stamina:   &gameevents.ResourceView{Current: 85, Maximum: 110},
+		Reliable:  false,
+	})
+	resSnapMsg := <-c.snapshots
+	if resSnapMsg.Action != protocol.ActionPlayerResources || resSnapMsg.Type != protocol.MsgEvent {
+		t.Fatalf("expected snapshot-channel player.resources event, got %+v", resSnapMsg)
+	}
+	resSnapPayload, err := protocol.DecodePayload[protocol.PlayerResourcesPayload](resSnapMsg)
+	if err != nil || resSnapPayload.Stamina == nil || resSnapPayload.Stamina.Current != 85 || resSnapPayload.Stamina.Maximum != 110 {
+		t.Fatalf("unexpected snapshot-channel player.resources payload: %+v err=%v", resSnapPayload, err)
+	}
+
 	// AttackStarted, AttackExecuted, and AttackStopped broadcast reliably.
 	bus.Publish(gameevents.AttackStarted{
 		Recipients: []uuid.UUID{sid},

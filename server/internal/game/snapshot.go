@@ -1,10 +1,37 @@
 package game
 
 import (
+	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/google/uuid"
 )
+
+func publishPlayerResources(bus *events.Bus, s *stage.Stage, sess *playerSession, reliable bool, force bool) {
+	if bus == nil || s == nil || sess == nil || sess.player == nil || sess.player.EntityID == uuid.Nil {
+		return
+	}
+	sc, ok := stage.Get[stage.StaminaComponent](s.ECS, sess.player.EntityID)
+	if !ok {
+		return
+	}
+	res := gameevents.ResourceView{
+		Current: sc.Current,
+		Maximum: sc.Maximum,
+	}
+	if !force && sess.hasSentResources && sess.lastSentStamina == res {
+		return
+	}
+	sess.hasSentResources = true
+	sess.lastSentStamina = res
+	bus.Publish(gameevents.PlayerResourcesUpdated{
+		SessionID: sess.sessionID,
+		StageID:   uuid.UUID(s.ID),
+		EntityID:  uuid.UUID(sess.player.EntityID),
+		Stamina:   &res,
+		Reliable:  reliable,
+	})
+}
 
 var snapshotQuery = stage.NewQuery(
 	stage.Comp[stage.IdentityComponent](),

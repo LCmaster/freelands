@@ -382,4 +382,85 @@ describe('shared protocol fixtures', () => {
 			expect(parseServerMessage(JSON.stringify(bad))).toBeNull();
 		}
 	});
+
+	it('parses player.resources events and rejects malformed payloads', () => {
+		const withStamina = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'player.resources',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111',
+					stamina: { current: 85, maximum: 110 }
+				}
+			})
+		);
+		expect(withStamina?.action).toBe('player.resources');
+		if (withStamina?.action === 'player.resources') {
+			expect(withStamina.payload.entity_id).toBe('a1111111-1111-4111-8111-111111111111');
+			expect(withStamina.payload.stamina).toEqual({ current: 85, maximum: 110 });
+		}
+
+		const withoutStamina = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'player.resources',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111'
+				}
+			})
+		);
+		expect(withoutStamina?.action).toBe('player.resources');
+		if (withoutStamina?.action === 'player.resources') {
+			expect(withoutStamina.payload.stamina).toBeUndefined();
+		}
+
+		for (const bad of [
+			{
+				type: 'response',
+				action: 'player.resources',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111'
+				}
+			},
+			{
+				type: 'event',
+				action: 'player.resources',
+				payload: {
+					stage_id: '',
+					entity_id: 'a1111111-1111-4111-8111-111111111111'
+				}
+			},
+			{
+				type: 'event',
+				action: 'player.resources',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: ''
+				}
+			},
+			{
+				type: 'event',
+				action: 'player.resources',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111',
+					stamina: { current: -1, maximum: 110 }
+				}
+			},
+			{
+				type: 'event',
+				action: 'player.resources',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111',
+					stamina: { current: 85, maximum: 'bad' }
+				}
+			}
+		]) {
+			expect(parseServerMessage(JSON.stringify(bad))).toBeNull();
+		}
+	});
 });

@@ -354,6 +354,24 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 		t.Fatalf("expected initial snapshot entities to contain player entity %s, got %+v", snapPayload.LocalEntityID, snapPayload.Entities)
 	}
 
+	_, resBytes, err := conn.Read(reqCtx)
+	if err != nil {
+		t.Fatalf("read player.resources event: %v", err)
+	}
+	resMsg, err := protocol.Decode(resBytes)
+	if err != nil || resMsg.Action != protocol.ActionPlayerResources {
+		t.Fatalf("expected player.resources after initial snapshot, got %+v err=%v", resMsg, err)
+	}
+	resPayload, err := protocol.DecodePayload[protocol.PlayerResourcesPayload](resMsg)
+	if err != nil ||
+		resPayload.StageID != loadPayload.StageID ||
+		resPayload.EntityID != snapPayload.LocalEntityID ||
+		resPayload.Stamina == nil ||
+		resPayload.Stamina.Current != 110 ||
+		resPayload.Stamina.Maximum != 110 {
+		t.Fatalf("unexpected initial player.resources payload: %+v err=%v", resPayload, err)
+	}
+
 	readNonSnapshot := func(action string) protocol.Message {
 		t.Helper()
 		for {

@@ -28,6 +28,7 @@ type gameTestRecorder struct {
 	moveRes     []gameevents.MoveResolved
 	interactRes []gameevents.InteractionResolved
 	rejected    []gameevents.ActionRejected
+	resources   []gameevents.PlayerResourcesUpdated
 }
 
 func newRecorder(bus *events.Bus) (*gameTestRecorder, func()) {
@@ -76,6 +77,11 @@ func newRecorder(bus *events.Bus) (*gameTestRecorder, func()) {
 		events.On(bus, func(e gameevents.ActionRejected) {
 			r.mu.Lock()
 			r.rejected = append(r.rejected, e)
+			r.mu.Unlock()
+		}),
+		events.On(bus, func(e gameevents.PlayerResourcesUpdated) {
+			r.mu.Lock()
+			r.resources = append(r.resources, e)
 			r.mu.Unlock()
 		}),
 	}
@@ -1747,5 +1753,118 @@ func TestPlayerAttributesAffectCombatInGameLoop(t *testing.T) {
 	}
 	if !sawLow || !sawHigh {
 		t.Fatalf("expected AttackExecuted damages 10 and 12 (sawLow=%v sawHigh=%v), events=%+v", sawLow, sawHigh, executed)
+	}
+}
+
+func TestPlayerResourcesPrivateReplicationAndPublicHealth(t *testing.T) {
+	g, bus, rec := newStartedTestGame(t)
+	chA := makeTestCharacter(t, "Alice", 15) // Health 125, Stamina 110
+	chB, err := character.NewCharacter(
+		character.AccountID(uuid.New()),
+		"Bob",
+		character.CharacterAttributes{Vigor: 25, Might: 15, Quickness: 15, Acuity: 10, Resolve: 10},
+	) // Health 175, Stamina 130
+	if err != nil {
+		t.Fatalf("NewCharacter Bob failed: %v", err)
+	}
+
+	sidA := connectAndEnterStage(t, g, bus, rec, chA)
+	sidB := connectAndEnterStage(t, g, bus, rec, chB)
+
+	sessA, _ := g.sessions.getBySession(sidA)
+	sessB, _ := g.sessions.getBySession(sidB)
+	idA := sessA.player.EntityID
+	idB := sessB.player.EntityID
+
+	// Each session receives only its own reliable PlayerResourcesUpdated on join.
+	var sawAOnJoin, sawBOnJoin bool
+	for _, ev := range rec.resources {
+		switch ev.SessionID {
+		case sidA:
+			if ev.EntityID != uuid.UUID(idA) {
+				t.Fatalf("sidA received another player's resources: %+v", ev)
+			}
+			if !ev.Reliable || ev.Stamina == nil || ev.Stamina.Current != 110 || ev.Stamina.Maximum != 110 {
+				t.Fatalf("unexpected sidA join resources: %+v", ev)
+			}
+			sawAOnJoin = true
+		case sidB:
+			if ev.EntityID != uuid.UUID(idB) {
+				t.Fatalf("sidB received another player's resources: %+v", ev)
+			}
+			if !ev.Reliable || ev.Stamina == nil || ev.Stamina.Current != 130 || ev.Stamina.Maximum != 130 {
+				t.Fatalf("unexpected sidB join resources: %+v", ev)
+			}
+			sawBOnJoin = true
+		}
+	}
+	if !sawAOnJoin || !sawBOnJoin {
+		t.Fatalf("expected both players to receive join resources (A=%v B=%v)", sawAOnJoin, sawBOnJoin)
+	}
+
+	// Both players' public Health is present in snapshots and PlayerJoinedStage (visible to others).
+	snapB, ok := latestStageSnapshot(rec.snapshots, sessB.stageID, true)
+	if !ok {
+		t.Fatal("expected initial snapshot for Bob")
+	}
+	viewAInSnapB, ok := findSnapshotEntity(snapB, uuid.UUID(idA))
+	if !ok || viewAInSnapB.Health == nil || viewAInSnapB.Health.Current != 125 || viewAInSnapB.Health.Maximum != 125 {
+		t.Fatalf("expected Alice health 125/125 in Bob's snapshot, got %+v ok=%v", viewAInSnapB, ok)
+	}
+	if len(rec.joined) == 0 || rec.joined[0].Entity.Health == nil || rec.joined[0].Entity.Health.Current != 175 || rec.joined[0].Entity.Health.Maximum != 175 {
+		t.Fatalf("expected Bob health 175/175 in PlayerJoinedStage, got %+v", rec.joined)
+	}
+
+	// Runtime stamina change emits an unreliable private update only to the owner, without duplicates.
+	town := g.findStageBySlug("town_square")
+	beforeMutCount := len(rec.resources)
+	scA, _ := stage.Get[stage.StaminaComponent](town.ECS, idA)
+	scA.Current = 80
+	g.step(0.05)
+
+	afterFirstStep := rec.resources[beforeMutCount:]
+	if len(afterFirstStep) != 1 || afterFirstStep[0].SessionID != sidA || afterFirstStep[0].Reliable ||
+		afterFirstStep[0].Stamina == nil || afterFirstStep[0].Stamina.Current != 80 || afterFirstStep[0].Stamina.Maximum != 110 {
+		t.Fatalf("expected single owner-only stamina update 80/110 for sidA, got %+v", afterFirstStep)
+	}
+
+	// No change on next tick -> no duplicate PlayerResourcesUpdated emitted.
+	beforeIdleStep := len(rec.resources)
+	g.step(0.05)
+	if len(rec.resources) != beforeIdleStep {
+		t.Fatalf("expected no duplicate PlayerResourcesUpdated when stamina unchanged, got %+v", rec.resources[beforeIdleStep:])
+	}
+
+	// Transition Alice to inn and respawn in same stage -> reliable PlayerResourcesUpdated restores 110/110.
+	inn := g.findStageBySlug("inn")
+	innDoorID := uuid.MustParse("11111111-0000-4000-8000-000000000003")
+	walkAndTransitionStage(t, g, bus, sidA, innDoorID, 26, 16, 40, inn.ID)
+
+	innPlayerID := sessA.player.EntityID
+	innStam, _ := stage.Get[stage.StaminaComponent](inn.ECS, innPlayerID)
+	innStam.Current = 25
+	beforeRespawnCount := len(rec.resources)
+	g.events.Emit(stage.DamageEvent{StageID: inn.ID, Target: innPlayerID, RawAmount: 200})
+	g.step(0.05)
+
+	deathCmp, ok := stage.Get[stage.DeathComponent](inn.ECS, innPlayerID)
+	if !ok {
+		t.Fatal("expected DeathComponent after lethal damage in inn")
+	}
+	deathCmp.RespawnAt = time.Now().Add(-time.Second)
+	g.step(0.05)
+
+	var sawRespawnRes bool
+	for _, ev := range rec.resources[beforeRespawnCount:] {
+		if ev.SessionID == sidA && ev.Reliable && ev.EntityID == uuid.UUID(innPlayerID) &&
+			ev.Stamina != nil && ev.Stamina.Current == 110 && ev.Stamina.Maximum == 110 {
+			sawRespawnRes = true
+		}
+		if ev.SessionID == sidB && ev.EntityID == uuid.UUID(innPlayerID) {
+			t.Fatalf("expected Bob never to receive Alice's respawn resources, got %+v", ev)
+		}
+	}
+	if !sawRespawnRes {
+		t.Fatalf("expected reliable PlayerResourcesUpdated restoring 110/110 on same-stage respawn, got %+v", rec.resources[beforeRespawnCount:])
 	}
 }

@@ -32,6 +32,11 @@ type HealthView struct {
 	Maximum int32 `json:"maximum"`
 }
 
+type ResourceView struct {
+	Current int32 `json:"current"`
+	Maximum int32 `json:"maximum"`
+}
+
 type EntityView struct {
 	ID           uuid.UUID
 	Kind         string
@@ -226,4 +231,12 @@ type AttackStopped struct {
 	StageID    uuid.UUID
 	AttackerID uuid.UUID
 	TargetID   uuid.UUID
+}
+
+type PlayerResourcesUpdated struct {
+	SessionID uuid.UUID
+	StageID   uuid.UUID
+	EntityID  uuid.UUID
+	Stamina   *ResourceView
+	Reliable  bool
 }
