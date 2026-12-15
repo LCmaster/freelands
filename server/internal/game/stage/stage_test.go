@@ -526,6 +526,17 @@ func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 	if !ok || hc2.Current != 60 || hc2.Maximum != 125 {
 		t.Fatalf("expected living partial health 60/125 preserved on AddPlayer, got %+v ok=%v", hc2, ok)
 	}
+
+	// Stamina and Focus persist across re-entry for living players, clamped to maximums.
+	s.RemovePlayer(ch.ID)
+	deadPlayer.Stamina = stage.StaminaComponent{Current: 40, Maximum: 110, Regen: 11}
+	deadPlayer.Focus = stage.FocusComponent{Current: 0, Maximum: 112, Regen: 2.8}
+	eid3 := s.AddPlayer(deadPlayer, stage.DefaultSpawnPoint)
+	sc3, _ := stage.Get[stage.StaminaComponent](s.ECS, eid3)
+	fc3, _ := stage.Get[stage.FocusComponent](s.ECS, eid3)
+	if sc3.Current != 40 || sc3.Maximum != 110 || fc3.Current != 0 || fc3.Maximum != 112 {
+		t.Fatalf("expected stamina 40/110 and focus 0/112 preserved, got %+v / %+v", sc3, fc3)
+	}
 }
 
 func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {

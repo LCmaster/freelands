@@ -349,6 +349,16 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 
 	entityID = s.SpawnEntity(entityID, "", EntityPlayer, "", spawn)
 
+	if p.Health.Maximum > 0 && !p.Health.IsDead() {
+		Set(s.ECS, entityID, p.Health)
+		if p.Stamina.Maximum > 0 {
+			Set(s.ECS, entityID, p.Stamina)
+		}
+		if p.Focus.Maximum > 0 {
+			Set(s.ECS, entityID, p.Focus)
+		}
+	}
+
 	err := s.RecalculateCharacterStats(entityID, p.Character.Attributes)
 	if err != nil {
 		s.RemoveEntity(entityID)
