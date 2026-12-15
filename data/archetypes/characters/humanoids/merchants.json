@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "shopkeeper",
+      "name": "Shopkeeper",
+      "kind": "npc",
+      "category": "npcs"
+    }
+  ]
+}

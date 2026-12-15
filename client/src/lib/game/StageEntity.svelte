@@ -112,11 +112,27 @@
 		}
 	});
 
+	let isOutfitter = $derived(
+		entity.archetype_id === '/structures/buildings/outfitter/outfitter_building'
+	);
+	let isMerchant = $derived(entity.archetype_id === '/characters/humanoids/merchants/shopkeeper');
 	let bodyColor = $derived(
-		entity.kind === 'player' ? (isLocalPlayer ? '#4f46e5' : '#059669') : '#d97706'
+		entity.kind === 'player'
+			? isLocalPlayer
+				? '#4f46e5'
+				: '#059669'
+			: isMerchant
+				? '#0f766e'
+				: '#d97706'
 	);
 	let headColor = $derived(
-		entity.kind === 'player' ? (isLocalPlayer ? '#818cf8' : '#34d399') : '#fbbf24'
+		entity.kind === 'player'
+			? isLocalPlayer
+				? '#818cf8'
+				: '#34d399'
+			: isMerchant
+				? '#5eead4'
+				: '#fbbf24'
 	);
 	let isEntityDead = $derived(Boolean(entity.health && entity.health.current <= 0));
 	let showNameplate = $derived(
@@ -292,7 +308,7 @@
 		</T.Mesh>
 		<T.Mesh position.y={4.0} castShadow>
 			<T.BoxGeometry args={[6.6, 0.8, 6.6]} />
-			<T.MeshStandardMaterial color="#991b1b" roughness={0.8} />
+			<T.MeshStandardMaterial color={isOutfitter ? '#1e3a5f' : '#991b1b'} roughness={0.8} />
 		</T.Mesh>
 	{:else if entity.archetype_id === 'fountain'}
 		<T.Mesh position.y={0.3} castShadow receiveShadow>

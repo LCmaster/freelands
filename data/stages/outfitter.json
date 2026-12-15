@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "id": "55555555-5555-4555-8555-555555555555",
+  "slug": "outfitter",
+  "name": "The Outfitter",
+  "width": 20,
+  "height": 20,
+  "spawn_points": {
+    "default": {
+      "position": {
+        "x": 10,
+        "y": 0,
+        "z": 16
+      },
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      }
+    },
+    "entrance": {
+      "position": {
+        "x": 10,
+        "y": 0,
+        "z": 16
+      },
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      }
+    }
+  },
+  "entities": [
+    {
+      "id": "55555555-0000-4000-8000-000000000001",
+      "name": "Exit Door",
+      "archetype_id": "/structures/doors/wooden/inn_door",
+      "transform": {
+        "position": {
+          "x": 10,
+          "y": 0,
+          "z": 19
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "door.open",
+          "label": "Exit to Town Square",
+          "range": 3.5
+        },
+        "portal": {
+          "target_stage_id": "11111111-1111-4111-8111-111111111111",
+          "target_spawn": "outfitter_entrance"
+        }
+      }
+    },
+    {
+      "id": "55555555-0000-4000-8000-000000000002",
+      "name": "Shop Keeper",
+      "archetype_id": "/characters/humanoids/merchants/shopkeeper",
+      "transform": {
+        "position": {
+          "x": 10,
+          "y": 0,
+          "z": 5
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "npc.talk",
+          "label": "Talk to Shopkeeper",
+          "range": 3.5
+        },
+        "dialogue": {
+          "greeting": "Shop Keeper: Welcome to the Outfitter! Browse my weapons and armor—everything is free while we get settled."
+        }
+      }
+    },
+    {
+      "id": "55555555-0000-4000-8000-000000000003",
+      "name": "Shop Counter",
+      "archetype_id": "/objects/furniture/tavern_counter",
+      "transform": {
+        "position": {
+          "x": 10,
+          "y": 0,
+          "z": 7
+        },
+        "scale": {
+          "x": 4,
+          "y": 1,
+          "z": 1
+        }
+      }
+    },
+    {
+      "id": "55555555-0000-4000-8000-000000000004",
+      "name": "Supply Crate",
+      "archetype_id": "/props/inn/wooden_crate",
+      "transform": {
+        "position": {
+          "x": 4,
+          "y": 0,
+          "z": 5
+        }
+      }
+    },
+    {
+      "id": "55555555-0000-4000-8000-000000000005",
+      "name": "Supply Barrel",
+      "archetype_id": "/props/inn/provision_barrel",
+      "transform": {
+        "position": {
+          "x": 16,
+          "y": 0,
+          "z": 5
+        }
+      }
+    },
+    {
+      "id": "55555555-0000-4000-8000-000000000006",
+      "name": "Supply Sack",
+      "archetype_id": "/props/inn/grain_sack",
+      "transform": {
+        "position": {
+          "x": 16,
+          "y": 0,
+          "z": 11
+        }
+      }
+    }
+  ]
+}

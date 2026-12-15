@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "category": "weapons",
+  "items": [
+    {
+      "id": "rusty_dagger",
+      "name": "Rusty Dagger",
+      "category": "weapons",
+      "slot": "main_hand",
+      "weight": 1.0,
+      "description": "A pitted iron dagger with a worn leather grip, quick in close quarters."
+    },
+    {
+      "id": "worn_shortsword",
+      "name": "Worn Shortsword",
+      "category": "weapons",
+      "slot": "main_hand",
+      "weight": 2.5,
+      "description": "A balanced steel blade bearing nicks from past skirmishes."
+    },
+    {
+      "id": "woodcutters_axe",
+      "name": "Woodcutter's Axe",
+      "category": "weapons",
+      "slot": "main_hand",
+      "weight": 4.0,
+      "description": "A heavy felling axe that trades speed for raw chopping force."
+    }
+  ]
+}

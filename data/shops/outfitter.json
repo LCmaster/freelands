@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "merchant_archetype_id": "/characters/humanoids/merchants/shopkeeper",
+  "items": [
+    {
+      "item_id": "rusty_dagger",
+      "price": 0
+    },
+    {
+      "item_id": "worn_shortsword",
+      "price": 0
+    },
+    {
+      "item_id": "woodcutters_axe",
+      "price": 0
+    },
+    {
+      "item_id": "padded_tunic",
+      "price": 0
+    },
+    {
+      "item_id": "leather_cap",
+      "price": 0
+    },
+    {
+      "item_id": "boiled_leather_jerkin",
+      "price": 0
+    }
+  ]
+}

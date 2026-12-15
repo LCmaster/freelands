@@ -6,11 +6,21 @@
 	import { authSession } from '#lib/auth/session.svelte.ts';
 	import ConnectionOverlay from '#lib/components/play/ConnectionOverlay.svelte';
 	import DeathOverlay from '#lib/components/play/DeathOverlay.svelte';
+	import InventoryPanel from '#lib/components/play/InventoryPanel.svelte';
 	import PlayHud, { type PlayConnectionStatus } from '#lib/components/play/PlayHud.svelte';
+	import ShopPanel from '#lib/components/play/ShopPanel.svelte';
 	import StageChat, { type StageChatMessage } from '#lib/components/play/StageChat.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
 	import { loadSelectedCharacter } from '#lib/characters/selection.ts';
+	import {
+		OUTFITTER_SHOP_OFFERS,
+		addInventoryItem,
+		isMerchantEntity,
+		totalInventoryCount,
+		type InventoryEntry,
+		type ShopOffer
+	} from '#lib/game/shop.ts';
 	import { GameConnection } from '#lib/net/connection.ts';
 	import {
 		Action,
@@ -39,6 +49,12 @@
 	let deathSubtitle = $state('');
 	let attackTargetId = $state('');
 	let recentHits = $state<Record<string, { damage: number; seq: number }>>({});
+	let shopOpen = $state(false);
+	let shopMerchantName = $state('Shop Keeper');
+	let shopGreeting = $state('');
+	let inventoryOpen = $state(false);
+	let inventoryItems = $state<InventoryEntry[]>([]);
+	let inventoryCount = $derived(totalInventoryCount(inventoryItems));
 
 	let nextMsgId = 1;
 	let nextHitSeq = 1;
@@ -96,6 +112,7 @@
 					localStamina = undefined;
 					attackTargetId = '';
 					recentHits = {};
+					shopOpen = false;
 					status = 'loading_stage';
 					addLog('system', 'System', `Loading ${msg.payload.stage_name}...`);
 					connection.sendStageLoaded(msg.payload.stage_id);
@@ -145,6 +162,7 @@
 							addLog('system', 'System', 'You died.');
 						}
 						isDead = true;
+						shopOpen = false;
 					} else if (msg.payload.entity_id !== localEntityId) {
 						const diedName = diedEntity?.name || 'target';
 						if (localEntityId && msg.payload.killer_id === localEntityId) {
@@ -245,13 +263,27 @@
 
 				case Action.DoorOpen:
 				case Action.DoorClose:
-				case Action.NPCTalk:
 					addLog(
 						msg.payload.success ? 'system' : 'error',
 						'Interact',
 						msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
 					);
 					break;
+
+				case Action.NPCTalk: {
+					const speaker = entities.find((e) => e.id === msg.payload.target_id);
+					addLog(
+						msg.payload.success ? 'system' : 'error',
+						'Interact',
+						msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
+					);
+					if (msg.payload.success && isMerchantEntity(speaker)) {
+						shopMerchantName = speaker?.name || 'Shop Keeper';
+						shopGreeting = msg.payload.message || '';
+						shopOpen = true;
+					}
+					break;
+				}
 
 				case Action.TargetAttack:
 					if (!msg.payload.success) {
@@ -279,6 +311,7 @@
 		},
 		onError: () => {
 			isDead = false;
+			shopOpen = false;
 			attackTargetId = '';
 			recentHits = {};
 			if (intentionalExit) return;
@@ -289,6 +322,7 @@
 		onClose: (code, reason) => {
 			entities = [];
 			isDead = false;
+			shopOpen = false;
 			attackTargetId = '';
 			recentHits = {};
 			if (intentionalExit) return;
@@ -316,6 +350,7 @@
 		recentHits = {};
 		tick = 0;
 		isDead = false;
+		shopOpen = false;
 		deathMessage = 'You died';
 		deathSubtitle = '';
 		connection.connect(PUBLIC_WS_URL);
@@ -349,7 +384,34 @@
 
 	function handleMove(x: number, z: number) {
 		if (status !== 'in_stage' || isDead) return;
+		shopOpen = false;
 		connection.sendMove(x, z);
+	}
+
+	function handleBuyOffer(offer: ShopOffer) {
+		inventoryItems = addInventoryItem(inventoryItems, offer.item);
+		addLog('system', 'Shop', `Picked up ${offer.item.name} from ${shopMerchantName}.`);
+	}
+
+	function handleWindowKeyDown(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			if (shopOpen) {
+				shopOpen = false;
+			} else if (inventoryOpen) {
+				inventoryOpen = false;
+			}
+			return;
+		}
+		if (event.key !== 'i' && event.key !== 'I') return;
+		const active = document.activeElement;
+		if (
+			active instanceof HTMLInputElement ||
+			active instanceof HTMLTextAreaElement ||
+			(active instanceof HTMLElement && active.isContentEditable)
+		) {
+			return;
+		}
+		inventoryOpen = !inventoryOpen;
 	}
 
 	function handleInteract(action: string, targetId: string) {
@@ -362,6 +424,8 @@
 		connection.sendChat(text);
 	}
 </script>
+
+<svelte:window onkeydown={handleWindowKeyDown} />
 
 <svelte:head>
 	<title>{stageName ? `${stageName} · Freelands` : 'Play · Freelands'}</title>
@@ -389,8 +453,26 @@
 				entityCount={entities.length}
 				username={authSession.session.username}
 				{loggingOut}
+				{inventoryCount}
+				{inventoryOpen}
+				onToggleInventory={() => (inventoryOpen = !inventoryOpen)}
 				onReturnToLobby={returnToLobby}
 				onLogout={() => void handleLogout()}
+			/>
+
+			<ShopPanel
+				open={shopOpen}
+				merchantName={shopMerchantName}
+				greeting={shopGreeting}
+				offers={OUTFITTER_SHOP_OFFERS}
+				onBuy={handleBuyOffer}
+				onClose={() => (shopOpen = false)}
+			/>
+
+			<InventoryPanel
+				open={inventoryOpen}
+				items={inventoryItems}
+				onClose={() => (inventoryOpen = false)}
 			/>
 
 			<StageChat {messages} disabled={status !== 'in_stage' || isDead} onSend={handleSendChat} />

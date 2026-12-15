@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "outfitter_building",
+      "name": "Outfitter Building",
+      "kind": "location",
+      "category": "buildings"
+    }
+  ]
+}

@@ -23,7 +23,7 @@
     {
       "archetype_id": "/creatures/wildlife/wolf",
       "name": "Wolf",
-      "capacity": 1,
+      "capacity": 2,
       "min_capacity": 0,
       "radius": 5,
       "respawn_interval": "30s",

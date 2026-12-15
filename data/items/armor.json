@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "category": "armor",
+  "items": [
+    {
+      "id": "padded_tunic",
+      "name": "Padded Tunic",
+      "category": "armor",
+      "slot": "body",
+      "weight": 3.0,
+      "description": "Quilted linen layers stitched to soften blunt blows."
+    },
+    {
+      "id": "leather_cap",
+      "name": "Leather Cap",
+      "category": "armor",
+      "slot": "head",
+      "weight": 1.2,
+      "description": "A simple stitched hide cap offering light head protection."
+    },
+    {
+      "id": "boiled_leather_jerkin",
+      "name": "Boiled Leather Jerkin",
+      "category": "armor",
+      "slot": "body",
+      "weight": 4.5,
+      "description": "Hardened cuirass shaped over hot wax for sturdy torso defense."
+    }
+  ]
+}

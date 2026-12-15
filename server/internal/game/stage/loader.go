@@ -67,6 +67,7 @@ type ArchetypeDef struct {
 	Category   string                     `json:"category,omitempty"`
 	Model      string                     `json:"model,omitempty"`
 	Thumbnail  string                     `json:"thumbnail,omitempty"`
+	Loot       []json.RawMessage          `json:"loot,omitempty"`
 	Components map[string]json.RawMessage `json:"components,omitempty"`
 }
 

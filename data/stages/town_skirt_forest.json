@@ -37,7 +37,7 @@
                     "range": 3.5
                 },
                 "movement": {
-                    "speed": 2.0
+                    "speed": 5.0
                 },
                 "health": {
                     "current": 20,

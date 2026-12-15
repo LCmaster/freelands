@@ -11,6 +11,9 @@
 		entityCount: number;
 		username: string;
 		loggingOut: boolean;
+		inventoryCount?: number;
+		inventoryOpen?: boolean;
+		onToggleInventory?: () => void;
 		onReturnToLobby: () => void;
 		onLogout: () => void;
 	}
@@ -22,6 +25,9 @@
 		entityCount,
 		username,
 		loggingOut,
+		inventoryCount = 0,
+		inventoryOpen = false,
+		onToggleInventory,
 		onReturnToLobby,
 		onLogout
 	}: Props = $props();
@@ -52,6 +58,16 @@
 		{/if}
 
 		<div class="flex items-center gap-2">
+			{#if onToggleInventory}
+				<MetalButton
+					variant={inventoryOpen ? 'brass' : 'iron'}
+					size="sm"
+					disabled={loggingOut}
+					onclick={onToggleInventory}
+				>
+					{inventoryCount > 0 ? `Inventory (${inventoryCount})` : 'Inventory'}
+				</MetalButton>
+			{/if}
 			<MetalButton variant="iron" size="sm" disabled={loggingOut} onclick={onReturnToLobby}>
 				Lobby
 			</MetalButton>

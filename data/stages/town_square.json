@@ -31,6 +31,18 @@
         "y": -90,
         "z": 0
       }
+    },
+    "outfitter_entrance": {
+      "position": {
+        "x": 10,
+        "y": 0,
+        "z": 14.5
+      },
+      "rotation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      }
     }
   },
   "entities": [
@@ -105,7 +117,7 @@
       },
       "components": {
         "dialogue": {
-          "greeting": "Town Guard: The inn is open! Head inside if you need a rest, adventurer."
+          "greeting": "Town Guard: The inn and the outfitter across the square are both open! Head inside if you need a rest or gear, adventurer."
         }
       }
     },
@@ -129,6 +141,47 @@
         "portal": {
           "target_stage_id": "a83e9f21-6d42-4b87-9c31-2f5e8a71d604",
           "target_spawn": "default"
+        }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000006",
+      "name": "The Outfitter",
+      "archetype_id": "/structures/buildings/outfitter/outfitter_building",
+      "transform": {
+        "position": {
+          "x": 10,
+          "y": 0,
+          "z": 8
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000007",
+      "name": "Outfitter Door",
+      "archetype_id": "/structures/doors/wooden/inn_door",
+      "parent_id": "11111111-0000-4000-8000-000000000006",
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 4
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "door.open",
+          "label": "Enter The Outfitter",
+          "range": 3.5
+        },
+        "portal": {
+          "target_stage_id": "55555555-5555-4555-8555-555555555555",
+          "target_spawn": "entrance"
         }
       }
     }
