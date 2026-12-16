@@ -278,6 +278,7 @@ Rules governing Focus:
 
 #### Confirmed Principles
 
+- **Grams** are the canonical base unit for all weight across the project. Weight is represented as integer `int32` grams on the server (and in item/world data), while the client may format and display weights as floating-point numbers (such as kilograms).
 - Might is responsible for carrying capacity.
 - Both equipped equipment and inventory contents contribute to total carried weight.
 - Equipped weight and inventory weight must remain distinguishable for future gameplay rules.
@@ -371,7 +372,7 @@ The following design boundaries clarify component ownership without prescribing 
 - Non-goals and scopes for each attribute (Vigor grants no general mitigation; Quickness grants no walking speed, raw damage, dodge distance, or first-strike initiative; Acuity governs crit severity rather than crit frequency and crit multipliers do not automatically extend secondary effect durations; Resolve reduces mental condition durations rather than potency or periodic damage).
 - Three resources (`Health`, `Stamina`, `Focus`): basic attacks never cost Stamina and Stamina never blocks basic attacks; block prevents Stamina regen; Focus regenerates continuously without spend delay, continues while casting, is uninterrupted by ordinary damage, and persists across encounters.
 - Precision: `int32` Health, `float64` internal damage calculation, no intermediate rounding, single `math.Round` on application, minimum `1` damage on successful hits.
-- Shared baseline walking speed independent of attributes and combat-stat calculation; encumbrance penalizes movement only above Might-based capacity without disabling dodge; future exertion scaling derives from actual equipment weight.
+- Shared baseline walking speed independent of attributes and combat-stat calculation; all weight across data and server logic is represented in integer grams (`int32`) with optional floating-point presentation on the client; encumbrance penalizes movement only above Might-based capacity without disabling dodge; future exertion scaling derives from actual equipment weight.
 - Unarmed uses a built-in static fallback profile when `MainHand` is empty, scaling with Might and Acuity crit severity with zero Stamina cost on basic attacks.
 - Health is public; Stamina and Focus are private to the owning player in gameplay and protocol replication; derived stats, runtime resources, movement speed, weapon profiles, and public/private replication keep clear ownership boundaries.
 
