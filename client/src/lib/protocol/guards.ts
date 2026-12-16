@@ -1,0 +1,144 @@
+import type {
+	DoorSnapshot,
+	EntitySnapshot,
+	HealthSnapshot,
+	InteractableSnapshot,
+	InventorySlotSnapshot,
+	ItemSummarySnapshot,
+	MerchantOfferSnapshot,
+	QuatPayload,
+	ResourceSnapshot,
+	Vec3Payload
+} from './types';
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function isFiniteNumber(value: unknown): value is number {
+	return typeof value === 'number' && Number.isFinite(value);
+}
+
+export function isNonNegativeInt(value: unknown): value is number {
+	return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+export function isPositiveInt(value: unknown): value is number {
+	return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+export function isNonEmptyString(value: unknown): value is string {
+	return typeof value === 'string' && value.trim().length > 0;
+}
+
+export function isVec3(value: unknown): value is Vec3Payload {
+	return (
+		isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z)
+	);
+}
+
+export function isQuat(value: unknown): value is QuatPayload {
+	return (
+		isRecord(value) &&
+		isFiniteNumber(value.x) &&
+		isFiniteNumber(value.y) &&
+		isFiniteNumber(value.z) &&
+		isFiniteNumber(value.w)
+	);
+}
+
+export function isInteractableSnapshot(value: unknown): value is InteractableSnapshot {
+	return (
+		isRecord(value) &&
+		isNonEmptyString(value.action) &&
+		isNonEmptyString(value.label) &&
+		isFiniteNumber(value.range) &&
+		value.range > 0
+	);
+}
+
+export function isDoorSnapshot(value: unknown): value is DoorSnapshot {
+	return isRecord(value) && typeof value.is_open === 'boolean';
+}
+
+export function isHealthSnapshot(value: unknown): value is HealthSnapshot {
+	return (
+		isRecord(value) &&
+		isFiniteNumber(value.current) &&
+		isFiniteNumber(value.maximum) &&
+		value.current >= 0 &&
+		value.maximum >= 0
+	);
+}
+
+export function isResourceSnapshot(value: unknown): value is ResourceSnapshot {
+	return (
+		isRecord(value) &&
+		isFiniteNumber(value.current) &&
+		isFiniteNumber(value.maximum) &&
+		value.current >= 0 &&
+		value.maximum >= 0
+	);
+}
+
+export function isItemSummarySnapshot(value: unknown): value is ItemSummarySnapshot {
+	if (!isRecord(value)) return false;
+	return (
+		isNonEmptyString(value.definition_id) &&
+		(value.instance_id === undefined || typeof value.instance_id === 'string') &&
+		typeof value.name === 'string' &&
+		(value.category === undefined || typeof value.category === 'string') &&
+		typeof value.type === 'string' &&
+		typeof value.slot === 'string' &&
+		isFiniteNumber(value.weight) &&
+		value.weight >= 0 &&
+		isFiniteNumber(value.max_stack) &&
+		value.max_stack >= 1 &&
+		isFiniteNumber(value.value) &&
+		value.value >= 0 &&
+		isFiniteNumber(value.quantity) &&
+		value.quantity >= 1 &&
+		(value.description === undefined || typeof value.description === 'string') &&
+		(value.base_damage === undefined || isFiniteNumber(value.base_damage)) &&
+		(value.might_scaling === undefined || isFiniteNumber(value.might_scaling)) &&
+		(value.attack_interval_ms === undefined || isFiniteNumber(value.attack_interval_ms)) &&
+		(value.range === undefined || isFiniteNumber(value.range)) &&
+		(value.mitigation === undefined || isFiniteNumber(value.mitigation)) &&
+		(value.restore_health === undefined || isFiniteNumber(value.restore_health)) &&
+		(value.restore_stamina === undefined || isFiniteNumber(value.restore_stamina)) &&
+		(value.cooldown_ms === undefined || isFiniteNumber(value.cooldown_ms))
+	);
+}
+
+export function isInventorySlotSnapshot(value: unknown): value is InventorySlotSnapshot {
+	return isRecord(value) && isNonNegativeInt(value.slot) && isItemSummarySnapshot(value.item);
+}
+
+export function isMerchantOfferSnapshot(value: unknown): value is MerchantOfferSnapshot {
+	return (
+		isRecord(value) &&
+		isItemSummarySnapshot(value.item) &&
+		isFiniteNumber(value.price) &&
+		value.price >= 0 &&
+		typeof value.stock === 'number' &&
+		Number.isInteger(value.stock) &&
+		value.stock >= -1
+	);
+}
+
+export function isEntitySnapshot(value: unknown): value is EntitySnapshot {
+	if (!isRecord(value)) return false;
+	return (
+		typeof value.id === 'string' &&
+		typeof value.kind === 'string' &&
+		(value.archetype_id === undefined || typeof value.archetype_id === 'string') &&
+		(value.item_id === undefined || typeof value.item_id === 'string') &&
+		(value.quantity === undefined || isPositiveInt(value.quantity)) &&
+		(value.name === undefined || typeof value.name === 'string') &&
+		isVec3(value.position) &&
+		isQuat(value.rotation) &&
+		(value.health === undefined || isHealthSnapshot(value.health)) &&
+		(value.interactable === undefined || isInteractableSnapshot(value.interactable)) &&
+		(value.door === undefined || isDoorSnapshot(value.door))
+	);
+}

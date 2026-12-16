@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { getEntityVisualMeta } from './entity-visuals';
+import type { EntitySnapshot } from './types';
+
+function makeEntity(overrides: Partial<EntitySnapshot> = {}): EntitySnapshot {
+	return {
+		id: 'entity-1',
+		kind: 'npc',
+		name: 'Entity',
+		position: { x: 0, y: 0, z: 0 },
+		rotation: { x: 0, y: 0, z: 0, w: 1 },
+		...overrides
+	};
+}
+
+describe('getEntityVisualMeta', () => {
+	it('colors local players indigo and other players emerald', () => {
+		const player = makeEntity({ kind: 'player', name: 'Hero' });
+		const localMeta = getEntityVisualMeta(player, true);
+		const remoteMeta = getEntityVisualMeta(player, false);
+
+		expect(localMeta.bodyColor).toBe('#4f46e5');
+		expect(localMeta.headColor).toBe('#818cf8');
+		expect(remoteMeta.bodyColor).toBe('#059669');
+		expect(remoteMeta.headColor).toBe('#34d399');
+	});
+
+	it('identifies merchants via merchant.open action instead of hardcoded archetype', () => {
+		const innkeeper = makeEntity({
+			kind: 'npc',
+			archetype_id: '/characters/humanoids/innkeeper',
+			interactable: { action: 'merchant.open', label: 'Trade', range: 2.5 }
+		});
+		const guard = makeEntity({
+			kind: 'npc',
+			archetype_id: '/characters/humanoids/guard',
+			interactable: { action: 'npc.talk', label: 'Talk', range: 2.5 }
+		});
+
+		const merchantMeta = getEntityVisualMeta(innkeeper, false);
+		const npcMeta = getEntityVisualMeta(guard, false);
+
+		expect(merchantMeta.isMerchant).toBe(true);
+		expect(merchantMeta.bodyColor).toBe('#0f766e');
+		expect(npcMeta.isMerchant).toBe(false);
+		expect(npcMeta.bodyColor).toBe('#d97706');
+	});
+
+	it('computes creature variant heights and corpse sink parameters', () => {
+		const rat = makeEntity({
+			kind: 'creature',
+			archetype_id: '/creatures/wildlife/rat',
+			health: { current: 0, maximum: 20 }
+		});
+		const wolf = makeEntity({
+			kind: 'creature',
+			archetype_id: '/creatures/wildlife/wolf',
+			interactable: { action: 'target.attack', label: 'Attack', range: 2 }
+		});
+
+		const ratMeta = getEntityVisualMeta(rat, false);
+		expect(ratMeta.creatureVariant).toBe('rat');
+		expect(ratMeta.isEntityDead).toBe(true);
+		expect(ratMeta.nameplateY).toBe(1.45);
+		expect(ratMeta.baseDeadY).toBe(0.14);
+		expect(ratMeta.sinkDepth).toBe(0.55);
+
+		const wolfMeta = getEntityVisualMeta(wolf, false);
+		expect(wolfMeta.creatureVariant).toBe('wolf');
+		expect(wolfMeta.isEntityDead).toBe(false);
+		expect(wolfMeta.isAttackable).toBe(true);
+		expect(wolfMeta.nameplateY).toBe(2.1);
+		expect(wolfMeta.promptY).toBe(1.35);
+		expect(wolfMeta.hitY).toBe(1.65);
+		expect(wolfMeta.baseDeadY).toBe(0.28);
+		expect(wolfMeta.sinkDepth).toBe(0.95);
+	});
+
+	it('handles loot bags and world items visibility rules', () => {
+		const lootBag = makeEntity({
+			kind: 'object',
+			archetype_id: '/objects/containers/loot_bag',
+			interactable: { action: 'container.open', label: 'Loot', range: 2.5 }
+		});
+		const worldItem = makeEntity({
+			kind: 'item',
+			interactable: { action: 'item.pickup', label: 'Pick up', range: 2 }
+		});
+		const staticItem = makeEntity({ kind: 'item' });
+
+		const bagMeta = getEntityVisualMeta(lootBag, false);
+		expect(bagMeta.isLootBag).toBe(true);
+		expect(bagMeta.showBaseNameplate).toBe(true);
+		expect(bagMeta.nameplateY).toBe(1.35);
+
+		expect(getEntityVisualMeta(worldItem, false).showBaseNameplate).toBe(true);
+		expect(getEntityVisualMeta(staticItem, false).showBaseNameplate).toBe(false);
+	});
+});

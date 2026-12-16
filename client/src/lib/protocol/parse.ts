@@ -1,0 +1,486 @@
+import { Action } from './actions';
+import {
+	isEntitySnapshot,
+	isFiniteNumber,
+	isInventorySlotSnapshot,
+	isItemSummarySnapshot,
+	isMerchantOfferSnapshot,
+	isNonEmptyString,
+	isNonNegativeInt,
+	isPositiveInt,
+	isQuat,
+	isRecord,
+	isResourceSnapshot,
+	isVec3
+} from './guards';
+import type { ItemSummarySnapshot, ServerMessage } from './types';
+
+function withReqId<T extends ServerMessage>(msg: T, reqId: string | undefined): T {
+	return reqId !== undefined ? { ...msg, request_id: reqId } : msg;
+}
+
+/**
+ * Parses and validates a raw JSON string received from the server.
+ * Returns null if the message is malformed or does not match a known server
+ * response/event shape.
+ */
+export function parseServerMessage(raw: string): ServerMessage | null {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch {
+		return null;
+	}
+
+	if (
+		!isRecord(parsed) ||
+		(parsed.type !== 'response' && parsed.type !== 'event') ||
+		typeof parsed.action !== 'string' ||
+		!isRecord(parsed.payload)
+	) {
+		return null;
+	}
+	if (parsed.request_id !== undefined && typeof parsed.request_id !== 'string') {
+		return null;
+	}
+
+	const reqId = parsed.request_id;
+	const p = parsed.payload;
+
+	switch (parsed.action) {
+		case Action.Handshake:
+			if (
+				parsed.type !== 'response' ||
+				typeof p.success !== 'boolean' ||
+				typeof p.protocol_version !== 'string' ||
+				!isFiniteNumber(p.tick_rate_hz)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.Handshake,
+					payload: {
+						success: p.success,
+						protocol_version: p.protocol_version,
+						tick_rate_hz: p.tick_rate_hz
+					}
+				},
+				reqId
+			);
+
+		case Action.StageLoad:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				typeof p.stage_name !== 'string'
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.StageLoad,
+					payload: { stage_id: p.stage_id, stage_name: p.stage_name }
+				},
+				reqId
+			);
+
+		case Action.Snapshot:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isFiniteNumber(p.tick) ||
+				!Array.isArray(p.entities) ||
+				!p.entities.every(isEntitySnapshot) ||
+				(p.local_entity_id !== undefined && !isNonEmptyString(p.local_entity_id))
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.Snapshot,
+					payload: {
+						stage_id: p.stage_id,
+						tick: p.tick,
+						entities: p.entities,
+						...(p.local_entity_id !== undefined ? { local_entity_id: p.local_entity_id } : {})
+					}
+				},
+				reqId
+			);
+
+		case Action.PlayerJoined:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				typeof p.character_id !== 'string' ||
+				typeof p.player_name !== 'string' ||
+				!isEntitySnapshot(p.entity)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.PlayerJoined,
+					payload: {
+						stage_id: p.stage_id,
+						character_id: p.character_id,
+						player_name: p.player_name,
+						entity: p.entity
+					}
+				},
+				reqId
+			);
+
+		case Action.PlayerLeft:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				typeof p.character_id !== 'string' ||
+				typeof p.entity_id !== 'string'
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.PlayerLeft,
+					payload: {
+						stage_id: p.stage_id,
+						character_id: p.character_id,
+						entity_id: p.entity_id
+					}
+				},
+				reqId
+			);
+
+		case Action.EntityDied:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.entity_id) ||
+				(p.killer_id !== undefined && !isNonEmptyString(p.killer_id))
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.EntityDied,
+					payload: {
+						stage_id: p.stage_id,
+						entity_id: p.entity_id,
+						...(p.killer_id !== undefined ? { killer_id: p.killer_id } : {})
+					}
+				},
+				reqId
+			);
+
+		case Action.PlayerRespawned:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.character_id) ||
+				!isNonEmptyString(p.entity_id) ||
+				!isVec3(p.position) ||
+				!isQuat(p.rotation)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.PlayerRespawned,
+					payload: {
+						stage_id: p.stage_id,
+						character_id: p.character_id,
+						entity_id: p.entity_id,
+						position: p.position,
+						rotation: p.rotation
+					}
+				},
+				reqId
+			);
+
+		case Action.PlayerResources:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.entity_id) ||
+				(p.stamina !== undefined && !isResourceSnapshot(p.stamina))
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.PlayerResources,
+					payload: {
+						stage_id: p.stage_id,
+						entity_id: p.entity_id,
+						...(p.stamina !== undefined ? { stamina: p.stamina } : {})
+					}
+				},
+				reqId
+			);
+
+		case Action.PlayerInventory:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.entity_id) ||
+				!isNonNegativeInt(p.capacity) ||
+				!Array.isArray(p.slots) ||
+				!p.slots.every(isInventorySlotSnapshot) ||
+				!isRecord(p.equipment) ||
+				!Object.values(p.equipment).every(isItemSummarySnapshot)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.PlayerInventory,
+					payload: {
+						stage_id: p.stage_id,
+						entity_id: p.entity_id,
+						capacity: p.capacity,
+						slots: p.slots,
+						equipment: p.equipment as Record<string, ItemSummarySnapshot>
+					}
+				},
+				reqId
+			);
+
+		case Action.ContainerOpen:
+		case Action.ContainerTake:
+			if (
+				parsed.type !== 'response' ||
+				!isNonEmptyString(p.target_id) ||
+				typeof p.name !== 'string' ||
+				!Array.isArray(p.items) ||
+				!p.items.every(isInventorySlotSnapshot)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: parsed.action,
+					payload: {
+						target_id: p.target_id,
+						name: p.name,
+						items: p.items
+					}
+				},
+				reqId
+			);
+
+		case Action.InventoryUse:
+			if (
+				parsed.type !== 'response' ||
+				!isNonNegativeInt(p.slot) ||
+				!isNonEmptyString(p.item_id) ||
+				(p.health_restored !== undefined && !isFiniteNumber(p.health_restored)) ||
+				(p.stamina_restored !== undefined && !isFiniteNumber(p.stamina_restored)) ||
+				(p.cooldown_ms !== undefined && !isFiniteNumber(p.cooldown_ms))
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.InventoryUse,
+					payload: {
+						slot: p.slot,
+						item_id: p.item_id,
+						...(p.health_restored !== undefined ? { health_restored: p.health_restored } : {}),
+						...(p.stamina_restored !== undefined ? { stamina_restored: p.stamina_restored } : {}),
+						...(p.cooldown_ms !== undefined ? { cooldown_ms: p.cooldown_ms } : {})
+					}
+				},
+				reqId
+			);
+
+		case Action.InventoryDrop:
+			if (
+				parsed.type !== 'response' ||
+				!isNonNegativeInt(p.slot) ||
+				!isNonEmptyString(p.item_id) ||
+				!isPositiveInt(p.quantity) ||
+				!isNonEmptyString(p.bag_id)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.InventoryDrop,
+					payload: {
+						slot: p.slot,
+						item_id: p.item_id,
+						quantity: p.quantity,
+						bag_id: p.bag_id
+					}
+				},
+				reqId
+			);
+
+		case Action.MerchantOpen:
+		case Action.MerchantBuy:
+			if (
+				parsed.type !== 'response' ||
+				!isNonEmptyString(p.target_id) ||
+				typeof p.name !== 'string' ||
+				(p.greeting !== undefined && typeof p.greeting !== 'string') ||
+				!Array.isArray(p.offers) ||
+				!p.offers.every(isMerchantOfferSnapshot)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: parsed.action,
+					payload: {
+						target_id: p.target_id,
+						name: p.name,
+						...(p.greeting !== undefined ? { greeting: p.greeting } : {}),
+						offers: p.offers
+					}
+				},
+				reqId
+			);
+
+		case Action.AttackStarted:
+		case Action.AttackStopped:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.attacker_id) ||
+				!isNonEmptyString(p.target_id)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: parsed.action,
+					payload: {
+						stage_id: p.stage_id,
+						attacker_id: p.attacker_id,
+						target_id: p.target_id
+					}
+				},
+				reqId
+			);
+
+		case Action.AttackExecuted:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.attacker_id) ||
+				!isNonEmptyString(p.target_id) ||
+				!isFiniteNumber(p.damage) ||
+				p.damage < 0
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.AttackExecuted,
+					payload: {
+						stage_id: p.stage_id,
+						attacker_id: p.attacker_id,
+						target_id: p.target_id,
+						damage: p.damage
+					}
+				},
+				reqId
+			);
+
+		case Action.ChatMessage:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				typeof p.character_id !== 'string' ||
+				typeof p.player_name !== 'string' ||
+				typeof p.text !== 'string'
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.ChatMessage,
+					payload: {
+						stage_id: p.stage_id,
+						character_id: p.character_id,
+						player_name: p.player_name,
+						text: p.text
+					}
+				},
+				reqId
+			);
+
+		case Action.PlayerMove:
+			if (parsed.type !== 'response' || typeof p.success !== 'boolean') {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.PlayerMove,
+					payload: { success: p.success }
+				},
+				reqId
+			);
+
+		case Action.DoorOpen:
+		case Action.DoorClose:
+		case Action.NPCTalk:
+		case Action.TargetAttack:
+		case Action.ItemPickup:
+			if (
+				parsed.type !== 'response' ||
+				!isNonEmptyString(p.target_id) ||
+				typeof p.success !== 'boolean' ||
+				(p.message !== undefined && typeof p.message !== 'string')
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: parsed.action,
+					payload: {
+						target_id: p.target_id,
+						success: p.success,
+						...(p.message !== undefined ? { message: p.message } : {})
+					}
+				},
+				reqId
+			);
+
+		case Action.Error:
+			if (!isFiniteNumber(p.code) || typeof p.message !== 'string') {
+				return null;
+			}
+			return withReqId(
+				{
+					type: parsed.type,
+					action: Action.Error,
+					payload: { code: p.code, message: p.message }
+				},
+				reqId
+			);
+
+		default:
+			return null;
+	}
+}

@@ -1,0 +1,628 @@
+import { SvelteDate } from 'svelte/reactivity';
+import { PUBLIC_API_URL, PUBLIC_WS_URL } from '$app/env/public';
+import { goto } from '$app/navigation';
+import { resolve } from '$app/paths';
+import { authSession } from '#lib/auth/session.svelte.ts';
+import type { PlayConnectionStatus } from '#lib/components/play/PlayHud.svelte';
+import type { StageChatMessage } from '#lib/components/play/StageChat.svelte';
+import { loadSelectedCharacter, saveSelectedCharacter } from '#lib/characters/selection.ts';
+import { totalCurrencyGold, totalInventoryCount } from '#lib/game/shop.ts';
+import { fetchCharacters, type CharacterAttributes } from '#lib/net/characters.ts';
+import { GameConnection } from '#lib/net/connection.ts';
+import {
+	Action,
+	ErrorCode,
+	type EntitySnapshot,
+	type InteractAction,
+	type InventorySlotSnapshot,
+	type ItemSummarySnapshot,
+	type MerchantOfferSnapshot,
+	type ResourceSnapshot,
+	type ServerMessage
+} from '#lib/protocol/index.ts';
+
+export const STAGE_SIZE = 40;
+
+export class WorldController {
+	readonly selectedCharacter = loadSelectedCharacter();
+	readonly characterId = this.selectedCharacter?.id ?? '';
+	readonly characterName = this.selectedCharacter?.name ?? '';
+
+	status = $state<PlayConnectionStatus>('connecting');
+	characterAttributes = $state<CharacterAttributes | undefined>(this.selectedCharacter?.attributes);
+	localEntityId = $state('');
+	stageName = $state('');
+	tick = $state(0);
+	entities = $state<EntitySnapshot[]>([]);
+	localHealth = $derived(this.entities.find((e) => e.id === this.localEntityId)?.health);
+	localStamina = $state<ResourceSnapshot | undefined>(undefined);
+	messages = $state<StageChatMessage[]>([]);
+	disconnectReason = $state('');
+	loggingOut = $state(false);
+	isDead = $state(false);
+	deathMessage = $state('You died');
+	deathSubtitle = $state('');
+	attackTargetId = $state('');
+	recentHits = $state<Record<string, { damage: number; seq: number }>>({});
+	shopOpen = $state(false);
+	shopMerchantName = $state('Shop Keeper');
+	shopGreeting = $state('');
+	merchantTargetId = $state('');
+	merchantOffers = $state<MerchantOfferSnapshot[]>([]);
+	lootOpen = $state(false);
+	lootTargetId = $state('');
+	lootName = $state('');
+	lootItems = $state<InventorySlotSnapshot[]>([]);
+	inventoryOpen = $state(false);
+	inventoryCapacity = $state(20);
+	inventorySlots = $state<InventorySlotSnapshot[]>([]);
+	playerEquipment = $state<Record<string, ItemSummarySnapshot>>({});
+	consumableCooldownUntil = $state(0);
+	consumableCooldownSeconds = $state(0);
+	playerGold = $derived(totalCurrencyGold(this.inventorySlots));
+	inventoryCount = $derived(totalInventoryCount(this.inventorySlots));
+
+	private cooldownTimer: ReturnType<typeof setInterval> | null = null;
+	private nextMsgId = 1;
+	private nextHitSeq = 1;
+	private intentionalExit = false;
+	private readonly connection: GameConnection;
+
+	constructor() {
+		this.connection = new GameConnection({
+			onOpen: () => {
+				const token = authSession.session?.token;
+				if (!token) {
+					this.redirectOnAuthFailure('Your session is missing or expired. Please sign in again.');
+					return;
+				}
+				if (!this.selectedCharacter) {
+					this.returnToLobby();
+					return;
+				}
+				this.connection.sendHandshake(token, this.selectedCharacter.id);
+			},
+			onMessage: (msg) => this.handleMessage(msg),
+			onInvalidMessage: (raw) => {
+				this.addLog('error', 'Server', `Unrecognized message: ${raw}`);
+			},
+			onError: () => {
+				this.resetTransientConnectionState();
+				if (this.intentionalExit) return;
+				this.status = 'error';
+				this.disconnectReason = 'WebSocket connection error.';
+				this.addLog('error', 'System', 'WebSocket error');
+			},
+			onClose: (code, reason) => {
+				this.entities = [];
+				this.resetTransientConnectionState();
+				if (this.intentionalExit) return;
+				if (this.status !== 'error') {
+					this.status = 'disconnected';
+				}
+				this.disconnectReason = reason
+					? `${reason} (code ${code})`
+					: `Connection closed (code ${code}).`;
+				this.addLog('system', 'System', this.disconnectReason);
+			}
+		});
+	}
+
+	init(): void {
+		if (authSession.isAuthenticated) {
+			void this.hydrateCharacterAttributes();
+			this.connect();
+		}
+	}
+
+	destroy(): void {
+		this.intentionalExit = true;
+		this.stopCooldownTimer();
+		this.connection.destroy();
+	}
+
+	connect = (): void => {
+		if (!authSession.session) return;
+		if (!this.selectedCharacter) {
+			this.returnToLobby();
+			return;
+		}
+		this.intentionalExit = false;
+		this.disconnectReason = '';
+		this.status = 'connecting';
+		this.stageName = '';
+		this.entities = [];
+		this.localEntityId = '';
+		this.attackTargetId = '';
+		this.recentHits = {};
+		this.tick = 0;
+		this.isDead = false;
+		this.shopOpen = false;
+		this.deathMessage = 'You died';
+		this.deathSubtitle = '';
+		this.connection.connect(PUBLIC_WS_URL);
+	};
+
+	returnToLobby = (): void => {
+		this.intentionalExit = true;
+		this.connection.disconnect('Returning to lobby');
+		void goto(resolve('/lobby'));
+	};
+
+	logout = async (): Promise<void> => {
+		if (this.loggingOut) return;
+		this.loggingOut = true;
+		this.intentionalExit = true;
+		this.connection.disconnect('Logged out');
+		await authSession.logout();
+		await goto(resolve('/login'), { replaceState: true });
+	};
+
+	toggleInventory = (): void => {
+		this.inventoryOpen = !this.inventoryOpen;
+	};
+
+	closeInventory = (): void => {
+		this.inventoryOpen = false;
+	};
+
+	closeShop = (): void => {
+		this.shopOpen = false;
+	};
+
+	closeLoot = (): void => {
+		this.lootOpen = false;
+	};
+
+	move = (x: number, z: number): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.shopOpen = false;
+		this.lootOpen = false;
+		this.connection.sendMove(x, z);
+	};
+
+	interact = (action: string, targetId: string): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.connection.sendInteract(action as InteractAction, targetId);
+	};
+
+	sendChat = (text: string): void => {
+		if (this.status !== 'in_stage') return;
+		this.connection.sendChat(text);
+	};
+
+	buyOffer = (offer: MerchantOfferSnapshot, quantity: number): void => {
+		if (this.status !== 'in_stage' || this.isDead || !this.merchantTargetId) return;
+		this.connection.sendMerchantBuy(this.merchantTargetId, offer.item.definition_id, quantity);
+	};
+
+	sellSlot = (slot: number, quantity: number): void => {
+		if (this.status !== 'in_stage' || this.isDead || !this.merchantTargetId) return;
+		this.connection.sendMerchantSell(this.merchantTargetId, slot, quantity);
+	};
+
+	equipSlot = (slot: number): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.connection.sendEquip(slot);
+	};
+
+	unequipSlot = (slot: string): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.connection.sendUnequip(slot);
+	};
+
+	useSlot = (slot: number): void => {
+		if (this.status !== 'in_stage' || this.isDead || this.consumableCooldownSeconds > 0) return;
+		this.connection.sendUse(slot);
+	};
+
+	dropSlot = (slot: number, quantity: number): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.connection.sendDrop(slot, quantity);
+	};
+
+	takeLoot = (slot: number, quantity: number): void => {
+		if (this.status !== 'in_stage' || this.isDead || !this.lootTargetId) return;
+		this.connection.sendContainerTake(this.lootTargetId, slot, quantity);
+	};
+
+	handleKeyDown = (event: KeyboardEvent): void => {
+		if (event.key === 'Escape') {
+			if (this.lootOpen) {
+				this.lootOpen = false;
+			} else if (this.shopOpen) {
+				this.shopOpen = false;
+			} else if (this.inventoryOpen) {
+				this.inventoryOpen = false;
+			}
+			return;
+		}
+		if (event.key !== 'i' && event.key !== 'I') return;
+		const active = document.activeElement;
+		if (
+			active instanceof HTMLInputElement ||
+			active instanceof HTMLTextAreaElement ||
+			(active instanceof HTMLElement && active.isContentEditable)
+		) {
+			return;
+		}
+		this.inventoryOpen = !this.inventoryOpen;
+	};
+
+	private entityLabel(id: string): string {
+		return this.entities.find((e) => e.id === id)?.name || 'target';
+	}
+
+	private addLog(kind: StageChatMessage['kind'], sender: string, text: string): void {
+		this.messages.push({
+			id: this.nextMsgId++,
+			sender,
+			kind,
+			text,
+			timestamp: new SvelteDate().toLocaleTimeString()
+		});
+	}
+
+	private redirectOnAuthFailure(message: string): void {
+		if (this.intentionalExit) return;
+		this.intentionalExit = true;
+		this.connection.destroy();
+		authSession.invalidateSession(message);
+		void goto(resolve('/login'), { replaceState: true });
+	}
+
+	private stopCooldownTimer(): void {
+		if (this.cooldownTimer !== null) {
+			clearInterval(this.cooldownTimer);
+			this.cooldownTimer = null;
+		}
+	}
+
+	private syncCooldownSeconds(): void {
+		const remMs = this.consumableCooldownUntil - Date.now();
+		if (remMs <= 0) {
+			this.consumableCooldownSeconds = 0;
+			this.consumableCooldownUntil = 0;
+			this.stopCooldownTimer();
+			return;
+		}
+		this.consumableCooldownSeconds = Math.ceil(remMs / 1000);
+	}
+
+	private startConsumableCooldown(cooldownMs: number): void {
+		if (cooldownMs <= 0) return;
+		this.consumableCooldownUntil = Date.now() + cooldownMs;
+		this.syncCooldownSeconds();
+		if (this.cooldownTimer === null) {
+			this.cooldownTimer = setInterval(() => this.syncCooldownSeconds(), 250);
+		}
+	}
+
+	private resetTransientConnectionState(): void {
+		this.isDead = false;
+		this.shopOpen = false;
+		this.attackTargetId = '';
+		this.recentHits = {};
+		this.consumableCooldownUntil = 0;
+		this.consumableCooldownSeconds = 0;
+		this.stopCooldownTimer();
+	}
+
+	private async hydrateCharacterAttributes(): Promise<void> {
+		if (this.characterAttributes || !authSession.session?.token || !this.characterId) return;
+		try {
+			const list = await fetchCharacters(PUBLIC_API_URL, authSession.session.token);
+			const found = list.find((c) => c.id === this.characterId);
+			if (found) {
+				this.characterAttributes = found.attributes;
+				saveSelectedCharacter({ id: found.id, name: found.name, attributes: found.attributes });
+			}
+		} catch {
+			// Attribute fetch is best-effort for HUD display; never block stage connection.
+		}
+	}
+
+	private handleMessage(msg: ServerMessage): void {
+		switch (msg.action) {
+			case Action.Handshake:
+				this.addLog(
+					'system',
+					'System',
+					`Connected as ${this.selectedCharacter?.name ?? 'unknown'}`
+				);
+				break;
+
+			case Action.StageLoad:
+				this.stageName = msg.payload.stage_name;
+				this.entities = [];
+				this.localEntityId = '';
+				this.localStamina = undefined;
+				this.attackTargetId = '';
+				this.recentHits = {};
+				this.shopOpen = false;
+				this.merchantTargetId = '';
+				this.merchantOffers = [];
+				this.lootOpen = false;
+				this.lootTargetId = '';
+				this.lootItems = [];
+				this.status = 'loading_stage';
+				this.addLog('system', 'System', `Loading ${msg.payload.stage_name}...`);
+				this.connection.sendStageLoaded(msg.payload.stage_id);
+				break;
+
+			case Action.Snapshot:
+				if (this.status !== 'in_stage') {
+					this.status = 'in_stage';
+					this.addLog('system', 'System', `Entered ${this.stageName}`);
+				}
+				if (msg.payload.local_entity_id) {
+					this.localEntityId = msg.payload.local_entity_id;
+					this.isDead = false;
+				}
+				this.tick = msg.payload.tick;
+				this.entities = msg.payload.entities;
+				break;
+
+			case Action.EntityDied:
+				this.handleEntityDied(msg.payload.entity_id, msg.payload.killer_id);
+				break;
+
+			case Action.AttackStarted:
+				if (this.localEntityId && msg.payload.attacker_id === this.localEntityId) {
+					this.attackTargetId = msg.payload.target_id;
+					this.addLog('system', 'Combat', `Attacking ${this.entityLabel(msg.payload.target_id)}.`);
+				}
+				break;
+
+			case Action.AttackExecuted:
+				this.recentHits = {
+					...this.recentHits,
+					[msg.payload.target_id]: { damage: msg.payload.damage, seq: this.nextHitSeq++ }
+				};
+				if (this.localEntityId && msg.payload.attacker_id === this.localEntityId) {
+					this.addLog(
+						'system',
+						'Combat',
+						`You hit ${this.entityLabel(msg.payload.target_id)} for ${msg.payload.damage} damage.`
+					);
+				} else if (this.localEntityId && msg.payload.target_id === this.localEntityId) {
+					this.addLog(
+						'error',
+						'Combat',
+						`${this.entityLabel(msg.payload.attacker_id)} hit you for ${msg.payload.damage} damage.`
+					);
+				}
+				break;
+
+			case Action.AttackStopped:
+				if (this.localEntityId && msg.payload.attacker_id === this.localEntityId) {
+					if (this.attackTargetId === msg.payload.target_id) {
+						this.attackTargetId = '';
+					}
+					const target = this.entities.find((e) => e.id === msg.payload.target_id);
+					if (!target?.health || target.health.current > 0) {
+						this.addLog(
+							'system',
+							'Combat',
+							`Stopped attacking ${this.entityLabel(msg.payload.target_id)}.`
+						);
+					}
+				}
+				break;
+
+			case Action.PlayerJoined:
+				this.addLog('system', 'System', `${msg.payload.player_name} joined`);
+				break;
+
+			case Action.PlayerLeft:
+				this.addLog('system', 'System', `Player ${msg.payload.character_id.slice(0, 8)} left`);
+				break;
+
+			case Action.PlayerRespawned:
+				this.entities = this.entities.map((e) =>
+					e.id === msg.payload.entity_id
+						? {
+								...e,
+								position: msg.payload.position,
+								rotation: msg.payload.rotation
+							}
+						: e
+				);
+				if (this.localEntityId && msg.payload.entity_id === this.localEntityId) {
+					this.isDead = false;
+					this.addLog('system', 'System', 'You respawned.');
+				}
+				break;
+
+			case Action.PlayerResources:
+				if (!this.localEntityId || msg.payload.entity_id === this.localEntityId) {
+					this.localStamina = msg.payload.stamina;
+				}
+				break;
+
+			case Action.PlayerInventory:
+				if (!this.localEntityId || msg.payload.entity_id === this.localEntityId) {
+					this.inventoryCapacity = msg.payload.capacity;
+					this.inventorySlots = msg.payload.slots;
+					this.playerEquipment = msg.payload.equipment;
+				}
+				break;
+
+			case Action.ContainerOpen:
+			case Action.ContainerTake:
+				this.lootTargetId = msg.payload.target_id;
+				this.lootName = msg.payload.name;
+				this.lootItems = msg.payload.items;
+				this.lootOpen = msg.action === Action.ContainerOpen ? true : msg.payload.items.length > 0;
+				this.shopOpen = false;
+				break;
+
+			case Action.InventoryUse:
+				this.handleInventoryUse(
+					msg.payload.health_restored,
+					msg.payload.stamina_restored,
+					msg.payload.cooldown_ms
+				);
+				break;
+
+			case Action.InventoryDrop:
+				this.addLog(
+					'system',
+					'Item',
+					`Dropped ${msg.payload.quantity}× ${msg.payload.item_id.split('/').pop()?.replaceAll('_', ' ') ?? 'item'} into a Loot Bag.`
+				);
+				break;
+
+			case Action.MerchantOpen:
+			case Action.MerchantBuy:
+				this.handleMerchantUpdate(
+					msg.action,
+					msg.payload.target_id,
+					msg.payload.name,
+					msg.payload.greeting,
+					msg.payload.offers
+				);
+				break;
+
+			case Action.ChatMessage:
+				this.addLog(
+					msg.payload.character_id === this.characterId ? 'you' : 'other',
+					msg.payload.player_name,
+					msg.payload.text
+				);
+				break;
+
+			case Action.PlayerMove:
+				if (!msg.payload.success) {
+					this.addLog('error', 'Move', 'Movement failed.');
+				}
+				break;
+
+			case Action.DoorOpen:
+			case Action.DoorClose:
+			case Action.NPCTalk:
+				this.addLog(
+					msg.payload.success ? 'system' : 'error',
+					'Interact',
+					msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
+				);
+				break;
+
+			case Action.ItemPickup:
+				if (!msg.payload.success || msg.payload.message) {
+					this.addLog(
+						msg.payload.success ? 'system' : 'error',
+						'Interact',
+						msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
+					);
+				}
+				break;
+
+			case Action.TargetAttack:
+				if (!msg.payload.success) {
+					this.addLog('error', 'Combat', msg.payload.message || 'Cannot attack target.');
+				} else if (msg.payload.message) {
+					this.addLog('system', 'Combat', msg.payload.message);
+				}
+				break;
+
+			case Action.Error:
+				this.addLog('error', 'Error', `[${msg.payload.code}] ${msg.payload.message}`);
+				if (
+					msg.payload.code === ErrorCode.Unauthorized ||
+					msg.payload.code === ErrorCode.AuthTimeout
+				) {
+					this.redirectOnAuthFailure(
+						`Authentication rejected (${msg.payload.message}). Please sign in again.`
+					);
+				}
+				break;
+		}
+	}
+
+	private handleEntityDied(entityId: string, killerId?: string): void {
+		const diedEntity = this.entities.find((e) => e.id === entityId);
+		this.entities = this.entities.map((e) =>
+			e.id === entityId && e.health ? { ...e, health: { ...e.health, current: 0 } } : e
+		);
+		if (this.attackTargetId === entityId) {
+			this.attackTargetId = '';
+		}
+		if (entityId in this.recentHits) {
+			const rest = { ...this.recentHits };
+			delete rest[entityId];
+			this.recentHits = rest;
+		}
+		if (this.localEntityId && entityId === this.localEntityId && !this.isDead) {
+			if (killerId) {
+				const killer = this.entities.find((e) => e.id === killerId);
+				this.deathMessage = 'You were killed';
+				this.deathSubtitle = killer?.name ? `by ${killer.name}` : '';
+				this.addLog(
+					'system',
+					'System',
+					killer?.name ? `You were killed by ${killer.name}.` : 'You were killed.'
+				);
+			} else {
+				this.deathMessage = 'You died';
+				this.deathSubtitle = '';
+				this.addLog('system', 'System', 'You died.');
+			}
+			this.isDead = true;
+			this.shopOpen = false;
+			return;
+		}
+		if (entityId !== this.localEntityId) {
+			const diedName = diedEntity?.name || 'target';
+			if (this.localEntityId && killerId === this.localEntityId) {
+				this.addLog('system', 'Combat', `You killed ${diedName}.`);
+			} else if (diedEntity?.name) {
+				this.addLog('system', 'System', `${diedName} died.`);
+			}
+		}
+	}
+
+	private handleInventoryUse(
+		healthRestored?: number,
+		staminaRestored?: number,
+		cooldownMs?: number
+	): void {
+		const gains: string[] = [];
+		if (healthRestored) {
+			gains.push(`+${healthRestored} HP`);
+		}
+		if (staminaRestored) {
+			gains.push(`+${staminaRestored} Stamina`);
+		}
+		if (gains.length > 0) {
+			this.addLog('system', 'Item', `Restored ${gains.join(', ')}.`);
+		}
+		if (cooldownMs) {
+			this.startConsumableCooldown(cooldownMs);
+		}
+	}
+
+	private handleMerchantUpdate(
+		action: typeof Action.MerchantOpen | typeof Action.MerchantBuy,
+		targetId: string,
+		name: string | undefined,
+		greeting: string | undefined,
+		offers: MerchantOfferSnapshot[]
+	): void {
+		this.merchantTargetId = targetId;
+		if (name) {
+			this.shopMerchantName = name;
+		}
+		if (action === Action.MerchantOpen) {
+			this.shopGreeting = greeting ?? '';
+			if (greeting) {
+				this.addLog('system', 'Interact', greeting);
+			}
+		} else if (greeting) {
+			this.shopGreeting = greeting;
+		}
+		this.merchantOffers = offers;
+		this.shopOpen = true;
+		this.lootOpen = false;
+	}
+}
