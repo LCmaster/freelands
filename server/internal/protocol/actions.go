@@ -16,6 +16,7 @@ const (
 	ActionDoorClose       = "door.close"
 	ActionNPCTalk         = "npc.talk"
 	ActionTargetAttack    = "target.attack"
+	ActionItemPickup      = "item.pickup"
 	ActionAttackStarted   = "attack.started"
 	ActionAttackExecuted  = "attack.executed"
 	ActionAttackStopped   = "attack.stopped"

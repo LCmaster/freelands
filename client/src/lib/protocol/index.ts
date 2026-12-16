@@ -21,6 +21,7 @@ export const Action = {
 	DoorClose: 'door.close',
 	NPCTalk: 'npc.talk',
 	TargetAttack: 'target.attack',
+	ItemPickup: 'item.pickup',
 	AttackStarted: 'attack.started',
 	AttackExecuted: 'attack.executed',
 	AttackStopped: 'attack.stopped',
@@ -32,7 +33,8 @@ export type InteractAction =
 	| typeof Action.DoorOpen
 	| typeof Action.DoorClose
 	| typeof Action.NPCTalk
-	| typeof Action.TargetAttack;
+	| typeof Action.TargetAttack
+	| typeof Action.ItemPickup;
 
 export const ErrorCategory = {
 	Protocol: 1,
@@ -126,6 +128,8 @@ export interface EntitySnapshot {
 	id: string;
 	kind: string;
 	archetype_id?: string;
+	item_id?: string;
+	quantity?: number;
 	name?: string;
 	position: Vec3Payload;
 	rotation: QuatPayload;
@@ -453,6 +457,11 @@ function isEntitySnapshot(value: unknown): value is EntitySnapshot {
 		typeof value.id === 'string' &&
 		typeof value.kind === 'string' &&
 		(value.archetype_id === undefined || typeof value.archetype_id === 'string') &&
+		(value.item_id === undefined || typeof value.item_id === 'string') &&
+		(value.quantity === undefined ||
+			(typeof value.quantity === 'number' &&
+				Number.isInteger(value.quantity) &&
+				value.quantity > 0)) &&
 		(value.name === undefined || typeof value.name === 'string') &&
 		isVec3(value.position) &&
 		isQuat(value.rotation) &&

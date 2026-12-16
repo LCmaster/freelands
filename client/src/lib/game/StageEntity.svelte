@@ -139,15 +139,36 @@
 		(entity.kind === 'player' ||
 			entity.kind === 'npc' ||
 			entity.kind === 'creature' ||
+			(entity.kind === 'item' && Boolean(entity.interactable)) ||
 			Boolean(entity.health && entity.interactable?.action === 'target.attack')) &&
 			!(entity.kind === 'creature' && isSinking)
 	);
 	let isAttackable = $derived(entity.interactable?.action === 'target.attack');
 	let isRat = $derived(entity.archetype_id === '/creatures/wildlife/rat');
 	let isWolf = $derived(entity.archetype_id === '/creatures/wildlife/wolf');
-	let nameplateY = $derived(isRat ? 1.45 : isWolf ? 2.1 : entity.kind === 'creature' ? 1.85 : 2.9);
+	let nameplateY = $derived(
+		entity.kind === 'item'
+			? 1.15
+			: isRat
+				? 1.45
+				: isWolf
+					? 2.1
+					: entity.kind === 'creature'
+						? 1.85
+						: 2.9
+	);
 	let promptY = $derived(
-		isRat ? 0.85 : isWolf ? 1.35 : entity.kind === 'creature' ? 1.05 : showNameplate ? 1.7 : 2.7
+		entity.kind === 'item'
+			? 0.75
+			: isRat
+				? 0.85
+				: isWolf
+					? 1.35
+					: entity.kind === 'creature'
+						? 1.05
+						: showNameplate
+							? 1.7
+							: 2.7
 	);
 	let hitY = $derived(isRat ? 1.15 : isWolf ? 1.65 : entity.kind === 'creature' ? 1.4 : 2.2);
 	let creatureColor = $derived(isEntityDead ? '#6b645c' : '#d6c7b2');
@@ -301,6 +322,18 @@
 				</T.Mesh>
 			</T.Group>
 		{/if}
+	{:else if entity.kind === 'item'}
+		<T.Group>
+			<!-- Compact leather ground satchel/bundle with warm gold clasp -->
+			<T.Mesh position.y={0.14} castShadow receiveShadow>
+				<T.BoxGeometry args={[0.42, 0.28, 0.3]} />
+				<T.MeshStandardMaterial color="#784421" roughness={0.85} />
+			</T.Mesh>
+			<T.Mesh position={[0, 0.24, 0.12]} castShadow receiveShadow>
+				<T.BoxGeometry args={[0.14, 0.08, 0.08]} />
+				<T.MeshStandardMaterial color="#d4a74a" roughness={0.45} metalness={0.5} />
+			</T.Mesh>
+		</T.Group>
 	{:else if entity.kind === 'location'}
 		<T.Mesh position.y={1.8} castShadow receiveShadow>
 			<T.BoxGeometry args={[6, 3.6, 6]} />

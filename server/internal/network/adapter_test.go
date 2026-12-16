@@ -29,6 +29,7 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		{domain: gameevents.InteractionDoorClose, wire: protocol.ActionDoorClose},
 		{domain: gameevents.InteractionNPCTalk, wire: protocol.ActionNPCTalk},
 		{domain: gameevents.InteractionTargetAttack, wire: protocol.ActionTargetAttack},
+		{domain: gameevents.InteractionItemPickup, wire: protocol.ActionItemPickup},
 	}
 	for _, tc := range supported {
 		got, ok := mapInteractionAction(tc.domain)
@@ -191,8 +192,25 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		ID:   target,
 		Kind: "object",
 	})
-	if noHealthSnap.Health != nil || noHealthSnap.Name != "" {
-		t.Fatalf("expected nil Health and empty Name when unset, got %+v", noHealthSnap)
+	if noHealthSnap.Health != nil || noHealthSnap.Name != "" || noHealthSnap.ItemID != "" || noHealthSnap.Quantity != 0 {
+		t.Fatalf("expected nil Health and empty Name/ItemID/Quantity when unset, got %+v", noHealthSnap)
+	}
+
+	itemSnap := adapter.encodeEntityView(gameevents.EntityView{
+		ID:       target,
+		Kind:     "item",
+		ItemID:   "/weapons/rusty_dagger",
+		Quantity: 1,
+		Name:     "Rusty Dagger",
+		Interactable: &gameevents.InteractableView{
+			Action: gameevents.InteractionItemPickup,
+			Label:  "Pick up Rusty Dagger",
+			Range:  2.5,
+		},
+	})
+	if itemSnap.Kind != "item" || itemSnap.ItemID != "/weapons/rusty_dagger" || itemSnap.Quantity != 1 ||
+		itemSnap.Interactable == nil || itemSnap.Interactable.Action != protocol.ActionItemPickup {
+		t.Fatalf("expected item fields mapped onto EntitySnapshot, got %+v", itemSnap)
 	}
 
 	// EntityDied broadcasts reliably with optional KillerID.

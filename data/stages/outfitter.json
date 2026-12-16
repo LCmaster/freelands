@@ -134,6 +134,35 @@
           "z": 11
         }
       }
+    },
+    {
+      "id": "55555555-0000-4000-8000-000000000007",
+      "item_id": "/weapons/rusty_dagger",
+      "transform": {
+        "position": {
+          "x": 8.8,
+          "y": 0,
+          "z": 7.6
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "item.pickup",
+          "label": "Pick up Rusty Dagger",
+          "range": 2.5
+        }
+      }
+    },
+    {
+      "id": "55555555-0000-4000-8000-000000000008",
+      "item_id": "/armor/leather_cap",
+      "transform": {
+        "position": {
+          "x": 11.2,
+          "y": 0,
+          "z": 7.6
+        }
+      }
     }
   ]
 }

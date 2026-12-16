@@ -14,6 +14,7 @@ import (
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/google/uuid"
@@ -64,6 +65,7 @@ type Game struct {
 
 	stages         map[stage.StageID]*stage.Stage
 	defaultStageID stage.StageID
+	items          *item.Catalog
 	sessions       *sessionRegistry
 	events         *stage.EventBus
 	router         *router
@@ -250,7 +252,11 @@ func (g *Game) Start(_ context.Context) error {
 		return errors.New("game: already started")
 	}
 
-	catalog, err := stage.LoadCatalog(g.dataDir)
+	itemCatalog, err := item.LoadCatalog(g.dataDir)
+	if err != nil {
+		return fmt.Errorf("load item data: %w", err)
+	}
+	catalog, err := stage.LoadCatalog(g.dataDir, itemCatalog)
 	if err != nil {
 		return fmt.Errorf("load world data: %w", err)
 	}
@@ -259,6 +265,7 @@ func (g *Game) Start(_ context.Context) error {
 		return fmt.Errorf("resolve default stage %q: %w", g.defaultStage, err)
 	}
 
+	g.items = itemCatalog
 	for _, s := range catalog.Stages {
 		s.Events = g.events
 		g.stages[s.ID] = s
@@ -269,6 +276,7 @@ func (g *Game) Start(_ context.Context) error {
 	g.state = gameStateStarted
 
 	g.logger.Info("Game data loaded",
+		logger.Int("items", len(itemCatalog.ItemDefinitions)),
 		logger.Int("stages", len(g.stages)),
 		logger.String("default_stage", defStage.Name),
 	)

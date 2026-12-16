@@ -41,6 +41,8 @@ type EntityView struct {
 	ID           uuid.UUID
 	Kind         string
 	ArchetypeID  string
+	ItemID       string
+	Quantity     int32
 	Position     Vec3
 	Rotation     Quat
 	Interactable *InteractableView
@@ -70,6 +72,7 @@ const (
 	InteractionDoorClose
 	InteractionNPCTalk
 	InteractionTargetAttack
+	InteractionItemPickup
 )
 
 func (a InteractionAction) String() string {
@@ -82,6 +85,8 @@ func (a InteractionAction) String() string {
 		return "npc.talk"
 	case InteractionTargetAttack:
 		return "target.attack"
+	case InteractionItemPickup:
+		return "item.pickup"
 	default:
 		return "unknown"
 	}

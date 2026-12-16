@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
 )
 
@@ -26,6 +27,7 @@ const (
 	ActionDoorClose    = "door.close"
 	ActionNPCTalk      = "npc.talk"
 	ActionTargetAttack = "target.attack"
+	ActionItemPickup   = "item.pickup"
 )
 
 func NewStageID() StageID {
@@ -226,6 +228,21 @@ func (s *Stage) SpawnEntity(id EntityID, name string, kind EntityKind, archetype
 		idCmp.Name = name
 	}
 	Set(s.ECS, id, tr)
+	return id
+}
+
+func (s *Stage) SpawnItem(id EntityID, name string, def item.ItemDefinition, quantity int32, tr Transform) EntityID {
+	if name == "" {
+		name = def.Name
+	}
+	if quantity <= 0 {
+		quantity = 1
+	}
+	id = s.SpawnEntity(id, name, EntityItem, "", tr)
+	Set(s.ECS, id, ItemComponent{
+		Item:     item.NewItem(def.ID),
+		Quantity: quantity,
+	})
 	return id
 }
 

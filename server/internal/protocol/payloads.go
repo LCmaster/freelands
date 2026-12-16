@@ -166,6 +166,8 @@ type EntitySnapshot struct {
 	ID           string                `json:"id"`
 	Kind         string                `json:"kind"`
 	ArchetypeID  string                `json:"archetype_id,omitempty"`
+	ItemID       string                `json:"item_id,omitempty"`
+	Quantity     int32                 `json:"quantity,omitempty"`
 	Name         string                `json:"name,omitempty"`
 	Position     Vec3Payload           `json:"position"`
 	Rotation     QuatPayload           `json:"rotation"`

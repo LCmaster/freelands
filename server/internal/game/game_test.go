@@ -1869,3 +1869,67 @@ func TestPlayerResourcesPrivateReplicationAndPublicHealth(t *testing.T) {
 		t.Fatalf("expected reliable PlayerResourcesUpdated restoring 110/110 on same-stage respawn, got %+v", rec.resources[beforeRespawnCount:])
 	}
 }
+
+func TestWorldItemsAppearInStageSnapshot(t *testing.T) {
+	bus := events.NewBus()
+	rec, unsub := newRecorder(bus)
+	g := New(Options{
+		TickRateHz:   20,
+		DataDir:      "../../../data",
+		DefaultStage: "outfitter",
+		Logger:       logger.Nop(),
+	}, bus)
+	if err := g.Start(context.Background()); err != nil {
+		t.Fatalf("Game.Start failed: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = g.Stop(context.Background())
+		unsub()
+		bus.Close()
+	})
+	if g.items == nil {
+		t.Fatal("expected Game.items catalog to be loaded")
+	}
+
+	ch := makeTestCharacter(t, "Shopper", 15)
+	_ = connectAndEnterStage(t, g, bus, rec, ch)
+
+	outfitter := g.findStageBySlug("outfitter")
+	if outfitter == nil {
+		t.Fatal("expected outfitter stage loaded")
+	}
+	snap, ok := latestStageSnapshot(rec.snapshots, outfitter.ID, true)
+	if !ok {
+		t.Fatal("expected initial snapshot for outfitter")
+	}
+
+	daggerID := uuid.MustParse("55555555-0000-4000-8000-000000000007")
+	daggerView, ok := findSnapshotEntity(snap, daggerID)
+	if !ok {
+		t.Fatalf("expected dagger item entity %s in snapshot", daggerID)
+	}
+	if daggerView.Kind != string(stage.EntityItem) ||
+		daggerView.ItemID != "/weapons/rusty_dagger" ||
+		daggerView.Quantity != 1 ||
+		daggerView.Name != "Rusty Dagger" {
+		t.Fatalf("unexpected dagger EntityView: %+v", daggerView)
+	}
+	if daggerView.Interactable == nil || daggerView.Interactable.Action != gameevents.InteractionItemPickup {
+		t.Fatalf("expected dagger Interactable with InteractionItemPickup, got %+v", daggerView.Interactable)
+	}
+
+	capID := uuid.MustParse("55555555-0000-4000-8000-000000000008")
+	capView, ok := findSnapshotEntity(snap, capID)
+	if !ok {
+		t.Fatalf("expected cap item entity %s in snapshot", capID)
+	}
+	if capView.Kind != string(stage.EntityItem) ||
+		capView.ItemID != "/armor/leather_cap" ||
+		capView.Quantity != 1 ||
+		capView.Name != "Leather Cap" {
+		t.Fatalf("unexpected cap EntityView: %+v", capView)
+	}
+	if capView.Interactable != nil {
+		t.Fatalf("expected non-interactable display cap Interactable == nil, got %+v", capView.Interactable)
+	}
+}

@@ -1,6 +1,10 @@
 package stage
 
-import "time"
+import (
+	"time"
+
+	"github.com/LCmaster/freelands/server/internal/item"
+)
 
 type EntityKind string
 
@@ -10,6 +14,7 @@ const (
 	EntityCreature EntityKind = "creature"
 	EntityObject   EntityKind = "object"
 	EntityLocation EntityKind = "location"
+	EntityItem     EntityKind = "item"
 )
 
 type IdentityComponent struct {
@@ -19,6 +24,13 @@ type IdentityComponent struct {
 }
 
 func (IdentityComponent) ComponentName() string { return "identity" }
+
+type ItemComponent struct {
+	Item     item.Item
+	Quantity int32
+}
+
+func (ItemComponent) ComponentName() string { return "item" }
 
 type HierarchyComponent struct {
 	Parent   EntityID

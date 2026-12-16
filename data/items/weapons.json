@@ -7,7 +7,7 @@
       "name": "Rusty Dagger",
       "category": "weapons",
       "slot": "main_hand",
-      "weight": 1.0,
+      "weight": 1000,
       "description": "A pitted iron dagger with a worn leather grip, quick in close quarters."
     },
     {
@@ -15,7 +15,7 @@
       "name": "Worn Shortsword",
       "category": "weapons",
       "slot": "main_hand",
-      "weight": 2.5,
+      "weight": 2500,
       "description": "A balanced steel blade bearing nicks from past skirmishes."
     },
     {
@@ -23,7 +23,7 @@
       "name": "Woodcutter's Axe",
       "category": "weapons",
       "slot": "main_hand",
-      "weight": 4.0,
+      "weight": 4000,
       "description": "A heavy felling axe that trades speed for raw chopping force."
     }
   ]

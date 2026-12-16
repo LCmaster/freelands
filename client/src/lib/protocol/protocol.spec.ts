@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+	Action,
 	ErrorCategory,
 	ErrorCode,
 	encodeClientRequest,
@@ -461,6 +462,65 @@ describe('shared protocol fixtures', () => {
 			}
 		]) {
 			expect(parseServerMessage(JSON.stringify(bad))).toBeNull();
+		}
+	});
+
+	it('parses world item EntitySnapshot fields and validates quantity', () => {
+		const valid = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'snapshot',
+				payload: {
+					stage_id: '55555555-5555-4555-8555-555555555555',
+					tick: 1,
+					entities: [
+						{
+							id: '55555555-0000-4000-8000-000000000007',
+							kind: 'item',
+							item_id: '/weapons/rusty_dagger',
+							quantity: 1,
+							name: 'Rusty Dagger',
+							position: { x: 8.8, y: 0, z: 7.6 },
+							rotation: { x: 0, y: 0, z: 0, w: 1 },
+							interactable: {
+								action: 'item.pickup',
+								label: 'Pick up Rusty Dagger',
+								range: 2.5
+							}
+						}
+					]
+				}
+			})
+		);
+		expect(valid?.action).toBe('snapshot');
+		if (valid?.action === 'snapshot') {
+			expect(valid.payload.entities[0]?.item_id).toBe('/weapons/rusty_dagger');
+			expect(valid.payload.entities[0]?.quantity).toBe(1);
+			expect(valid.payload.entities[0]?.interactable?.action).toBe(Action.ItemPickup);
+		}
+
+		for (const badQty of [0, -1, 1.5, '2']) {
+			const invalid = parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'snapshot',
+					payload: {
+						stage_id: '55555555-5555-4555-8555-555555555555',
+						tick: 1,
+						entities: [
+							{
+								id: '55555555-0000-4000-8000-000000000007',
+								kind: 'item',
+								item_id: '/weapons/rusty_dagger',
+								quantity: badQty,
+								position: { x: 8.8, y: 0, z: 7.6 },
+								rotation: { x: 0, y: 0, z: 0, w: 1 }
+							}
+						]
+					}
+				})
+			);
+			expect(invalid).toBeNull();
 		}
 	});
 });

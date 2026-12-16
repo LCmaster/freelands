@@ -6,13 +6,18 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/google/uuid"
 )
 
 func newRespawnTestStage(t *testing.T, sources ...stage.SpawnSourceDefinition) *stage.Stage {
 	t.Helper()
-	catalog, err := stage.LoadCatalog("../../../../data")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	catalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
 	if err != nil {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
@@ -253,7 +258,11 @@ func TestSpawnSourceMinCapacitySpawnsRegardlessOfTimer(t *testing.T) {
 }
 
 func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
-	catalog, err := stage.LoadCatalog("../../../../data")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	catalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
 	if err != nil {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}

@@ -363,6 +363,8 @@ func (a *gameAdapter) encodeEntityView(v gameevents.EntityView) protocol.EntityS
 		ID:          v.ID.String(),
 		Kind:        v.Kind,
 		ArchetypeID: v.ArchetypeID,
+		ItemID:      v.ItemID,
+		Quantity:    v.Quantity,
 		Name:        v.Name,
 		Position: protocol.Vec3Payload{
 			X: v.Position.X,
@@ -414,6 +416,8 @@ func mapInteractionAction(action gameevents.InteractionAction) (string, bool) {
 		return protocol.ActionNPCTalk, true
 	case gameevents.InteractionTargetAttack:
 		return protocol.ActionTargetAttack, true
+	case gameevents.InteractionItemPickup:
+		return protocol.ActionItemPickup, true
 	default:
 		return "", false
 	}

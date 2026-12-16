@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
 )
 
@@ -81,6 +82,8 @@ type StageEntityDef struct {
 	Name        string                     `json:"name,omitempty"`
 	Kind        EntityKind                 `json:"kind,omitempty"`
 	ArchetypeID string                     `json:"archetype_id,omitempty"`
+	ItemID      item.ItemDefinitionID      `json:"item_id,omitempty"`
+	Quantity    int32                      `json:"quantity,omitempty"`
 	ParentID    string                     `json:"parent_id,omitempty"`
 	Transform   TransformData              `json:"transform"`
 	SpawnPoint  string                     `json:"spawn_point,omitempty"`
@@ -168,7 +171,7 @@ func ResolveDataDir(configured string) (string, error) {
 	return "", fmt.Errorf("data directory %q not found", configured)
 }
 
-func LoadCatalog(configuredDir string) (*Catalog, error) {
+func LoadCatalog(configuredDir string, items *item.Catalog) (*Catalog, error) {
 	dataDir, err := ResolveDataDir(configuredDir)
 	if err != nil {
 		return nil, err
@@ -200,7 +203,7 @@ func LoadCatalog(configuredDir string) (*Catalog, error) {
 	}
 
 	for _, path := range stagePaths {
-		stage, err := loadStageFile(path, archetypes, reg)
+		stage, err := loadStageFile(path, archetypes, items, reg)
 		if err != nil {
 			return nil, fmt.Errorf("load stage %q: %w", path, err)
 		}
@@ -281,7 +284,7 @@ func loadArchetypes(root string, reg map[string]componentApplier) (map[string]Ar
 	return out, nil
 }
 
-func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[string]componentApplier) (*Stage, error) {
+func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.Catalog, reg map[string]componentApplier) (*Stage, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -335,41 +338,64 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, reg map[stri
 		}
 		entityIDs[eid] = struct{}{}
 
-		var arch ArchetypeDef
-		hasArch := false
-		if ent.ArchetypeID != "" {
+		if ent.ArchetypeID != "" && ent.ItemID != "" {
+			return nil, fmt.Errorf("entity %s cannot specify both archetype_id and item_id", eid)
+		}
+		if ent.Quantity < 0 {
+			return nil, fmt.Errorf("entity %s quantity cannot be negative", eid)
+		}
+		if ent.Quantity > 0 && ent.ItemID == "" {
+			return nil, fmt.Errorf("entity %s quantity requires item_id", eid)
+		}
 
-			var ok bool
-			arch, ok = archetypes[ent.ArchetypeID]
+		if ent.ItemID != "" {
+			itemDef, ok := items.Get(ent.ItemID)
 			if !ok {
-				return nil, fmt.Errorf("entity %s references unknown archetype %q", eid, ent.ArchetypeID)
+				return nil, fmt.Errorf("entity %s references unknown item %q", eid, ent.ItemID)
 			}
-			hasArch = true
-		}
-
-		kind := ent.Kind
-		if kind == "" && hasArch {
-			kind = arch.Kind
-		}
-		if !isValidEntityKind(kind) {
-			return nil, fmt.Errorf("entity %s has invalid or missing kind %q", eid, kind)
-		}
-
-		if kind == "npc" {
-			npc := &NPC{
-				ID:          NewNPCID(),
-				EntityID:    eid,
-				ArchetypeID: ent.ArchetypeID,
-				Name:        ent.Name,
+			if ent.Kind != "" && ent.Kind != EntityItem {
+				return nil, fmt.Errorf("entity %s with item_id must have kind %q, got %q", eid, EntityItem, ent.Kind)
 			}
-			stage.AddNPC(npc, ent.Transform.toTransform())
+			stage.SpawnItem(eid, ent.Name, itemDef, ent.Quantity, ent.Transform.toTransform())
 		} else {
-			stage.SpawnEntity(eid, ent.Name, kind, ent.ArchetypeID, ent.Transform.toTransform())
-		}
+			var arch ArchetypeDef
+			hasArch := false
+			if ent.ArchetypeID != "" {
+				var ok bool
+				arch, ok = archetypes[ent.ArchetypeID]
+				if !ok {
+					return nil, fmt.Errorf("entity %s references unknown archetype %q", eid, ent.ArchetypeID)
+				}
+				hasArch = true
+			}
 
-		if hasArch {
-			if err := applyComponents(stage.ECS, eid, arch.Components, reg); err != nil {
-				return nil, fmt.Errorf("entity %s archetype %q: %w", eid, ent.ArchetypeID, err)
+			kind := ent.Kind
+			if kind == "" && hasArch {
+				kind = arch.Kind
+			}
+			if !isValidEntityKind(kind) {
+				return nil, fmt.Errorf("entity %s has invalid or missing kind %q", eid, kind)
+			}
+			if kind == EntityItem {
+				return nil, fmt.Errorf("entity %s with kind %q requires item_id", eid, EntityItem)
+			}
+
+			if kind == "npc" {
+				npc := &NPC{
+					ID:          NewNPCID(),
+					EntityID:    eid,
+					ArchetypeID: ent.ArchetypeID,
+					Name:        ent.Name,
+				}
+				stage.AddNPC(npc, ent.Transform.toTransform())
+			} else {
+				stage.SpawnEntity(eid, ent.Name, kind, ent.ArchetypeID, ent.Transform.toTransform())
+			}
+
+			if hasArch {
+				if err := applyComponents(stage.ECS, eid, arch.Components, reg); err != nil {
+					return nil, fmt.Errorf("entity %s archetype %q: %w", eid, ent.ArchetypeID, err)
+				}
 			}
 		}
 		if err := applyComponents(stage.ECS, eid, ent.Components, reg); err != nil {
@@ -436,7 +462,7 @@ func applyComponents(store *Store, id EntityID, comps map[string]json.RawMessage
 
 func isValidEntityKind(kind EntityKind) bool {
 	switch kind {
-	case EntityPlayer, EntityNPC, EntityCreature, EntityObject, EntityLocation:
+	case EntityPlayer, EntityNPC, EntityCreature, EntityObject, EntityLocation, EntityItem:
 		return true
 	default:
 		return false

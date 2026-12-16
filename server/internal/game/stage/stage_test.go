@@ -2,12 +2,16 @@ package stage_test
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
 )
 
@@ -117,7 +121,11 @@ func TestEventBusLifecycleAndCycleGuard(t *testing.T) {
 }
 
 func TestHierarchyWorldTransformAndLoadCatalog(t *testing.T) {
-	catalog, err := stage.LoadCatalog("../../../../data")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	catalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
 	if err != nil {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
@@ -152,7 +160,11 @@ func TestHierarchyWorldTransformAndLoadCatalog(t *testing.T) {
 }
 
 func TestInnCellarCatalogAndRatSpawns(t *testing.T) {
-	catalog, err := stage.LoadCatalog("../../../../data")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	catalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
 	if err != nil {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
@@ -214,7 +226,11 @@ func TestInnCellarCatalogAndRatSpawns(t *testing.T) {
 }
 
 func TestForestStageAndWolfSpawn(t *testing.T) {
-	catalog, err := stage.LoadCatalog("../../../../data")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	catalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
 	if err != nil {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
@@ -313,7 +329,11 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 }
 
 func TestPopulateAttachesSpawnOriginAndRespectsBounds(t *testing.T) {
-	catalog, err := stage.LoadCatalog("../../../../data")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	catalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
 	if err != nil {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
@@ -643,5 +663,213 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	stage.Remove[stage.Transform](s.ECS, eid)
 	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err == nil {
 		t.Fatal("expected error when player entity transform is missing")
+	}
+}
+
+func TestOutfitterStageLoadsWorldItems(t *testing.T) {
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	catalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
+	if err != nil {
+		t.Fatalf("stage.LoadCatalog failed: %v", err)
+	}
+
+	outfitter, err := catalog.ResolveStage("outfitter")
+	if err != nil {
+		t.Fatalf("ResolveStage(outfitter) failed: %v", err)
+	}
+
+	daggerEntityID := uuid.MustParse("55555555-0000-4000-8000-000000000007")
+	daggerIdent, ok := stage.Get[stage.IdentityComponent](outfitter.ECS, daggerEntityID)
+	if !ok {
+		t.Fatalf("expected dagger entity %s to have IdentityComponent", daggerEntityID)
+	}
+	if daggerIdent.Kind != stage.EntityItem || daggerIdent.Name != "Rusty Dagger" || daggerIdent.ArchetypeID != "" {
+		t.Fatalf("unexpected dagger IdentityComponent: %+v", daggerIdent)
+	}
+	daggerItem, ok := stage.Get[stage.ItemComponent](outfitter.ECS, daggerEntityID)
+	if !ok {
+		t.Fatalf("expected dagger entity %s to have ItemComponent", daggerEntityID)
+	}
+	if uuid.UUID(daggerItem.Item.ID) == uuid.Nil || daggerItem.Item.DefinitionID != "/weapons/rusty_dagger" || daggerItem.Quantity != 1 {
+		t.Fatalf("unexpected dagger ItemComponent: %+v", daggerItem)
+	}
+	daggerInteract, ok := stage.Get[stage.InteractableComponent](outfitter.ECS, daggerEntityID)
+	if !ok || daggerInteract.Action != stage.ActionItemPickup || daggerInteract.Label != "Pick up Rusty Dagger" {
+		t.Fatalf("unexpected dagger InteractableComponent: %+v ok=%v", daggerInteract, ok)
+	}
+
+	capEntityID := uuid.MustParse("55555555-0000-4000-8000-000000000008")
+	capIdent, ok := stage.Get[stage.IdentityComponent](outfitter.ECS, capEntityID)
+	if !ok {
+		t.Fatalf("expected cap entity %s to have IdentityComponent", capEntityID)
+	}
+	if capIdent.Kind != stage.EntityItem || capIdent.Name != "Leather Cap" {
+		t.Fatalf("unexpected cap IdentityComponent: %+v", capIdent)
+	}
+	capItem, ok := stage.Get[stage.ItemComponent](outfitter.ECS, capEntityID)
+	if !ok || uuid.UUID(capItem.Item.ID) == uuid.Nil || capItem.Item.DefinitionID != "/armor/leather_cap" || capItem.Quantity != 1 {
+		t.Fatalf("unexpected cap ItemComponent: %+v ok=%v", capItem, ok)
+	}
+	if stage.Has[stage.InteractableComponent](outfitter.ECS, capEntityID) {
+		t.Fatal("expected display cap item not to have InteractableComponent")
+	}
+}
+
+func writeStageFixture(t *testing.T, entitiesJSON string) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, dir := range []string{"archetypes", "stages"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatalf("MkdirAll %s failed: %v", dir, err)
+		}
+	}
+	archJSON := `{"version":1,"archetypes":[{"id":"box","name":"Box","kind":"object"}]}`
+	if err := os.WriteFile(filepath.Join(root, "archetypes", "props.json"), []byte(archJSON), 0o600); err != nil {
+		t.Fatalf("WriteFile archetypes failed: %v", err)
+	}
+	stageJSON := `{
+		"version": 1,
+		"id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		"slug": "test_stage",
+		"name": "Test Stage",
+		"width": 20,
+		"height": 20,
+		"entities": ` + entitiesJSON + `
+	}`
+	if err := os.WriteFile(filepath.Join(root, "stages", "test.json"), []byte(stageJSON), 0o600); err != nil {
+		t.Fatalf("WriteFile stage failed: %v", err)
+	}
+	return root
+}
+
+func TestStageLoadItemOverridesAndParenting(t *testing.T) {
+	items := &item.Catalog{
+		ItemDefinitions: map[item.ItemDefinitionID]item.ItemDefinition{
+			"/weapons/dagger": {
+				ID:     "/weapons/dagger",
+				Name:   "Catalog Dagger",
+				Weight: 1000,
+				Slot:   item.EquipmentMainHandSlot,
+			},
+		},
+	}
+
+	root := writeStageFixture(t, `[
+		{
+			"id": "11111111-1111-4111-8111-111111111111",
+			"name": "Table",
+			"archetype_id": "/props/box",
+			"transform": {"position": {"x": 5, "y": 0, "z": 5}}
+		},
+		{
+			"id": "22222222-2222-4222-8222-222222222222",
+			"item_id": "/weapons/dagger",
+			"name": "Shiny Dagger",
+			"quantity": 3,
+			"parent_id": "11111111-1111-4111-8111-111111111111",
+			"transform": {"position": {"x": 1, "y": 1, "z": 0}}
+		}
+	]`)
+
+	cat, err := stage.LoadCatalog(root, items)
+	if err != nil {
+		t.Fatalf("LoadCatalog failed: %v", err)
+	}
+	s, err := cat.ResolveStage("test_stage")
+	if err != nil {
+		t.Fatalf("ResolveStage failed: %v", err)
+	}
+
+	itemID := uuid.MustParse("22222222-2222-4222-8222-222222222222")
+	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, itemID)
+	if !ok || ident.Kind != stage.EntityItem || ident.Name != "Shiny Dagger" {
+		t.Fatalf("unexpected item IdentityComponent: %+v ok=%v", ident, ok)
+	}
+	comp, ok := stage.Get[stage.ItemComponent](s.ECS, itemID)
+	if !ok || comp.Item.DefinitionID != "/weapons/dagger" || comp.Quantity != 3 {
+		t.Fatalf("unexpected ItemComponent: %+v ok=%v", comp, ok)
+	}
+	tr, ok := s.WorldTransform(itemID)
+	if !ok || math.Abs(tr.Position.X-6) > 1e-6 || math.Abs(tr.Position.Y-1) > 1e-6 || math.Abs(tr.Position.Z-5) > 1e-6 {
+		t.Fatalf("expected parented item world transform (6,1,5), got %+v ok=%v", tr.Position, ok)
+	}
+}
+
+func TestStageLoadItemValidationErrors(t *testing.T) {
+	items := &item.Catalog{
+		ItemDefinitions: map[item.ItemDefinitionID]item.ItemDefinition{
+			"/weapons/dagger": {
+				ID:     "/weapons/dagger",
+				Name:   "Catalog Dagger",
+				Weight: 1000,
+				Slot:   item.EquipmentMainHandSlot,
+			},
+		},
+	}
+
+	tests := []struct {
+		name     string
+		catalog  *item.Catalog
+		entities string
+		wantErr  string
+	}{
+		{
+			name:     "unknown item_id",
+			catalog:  items,
+			entities: `[{"id":"22222222-2222-4222-8222-222222222222","item_id":"/weapons/missing","transform":{"position":{"x":1,"y":0,"z":1}}}]`,
+			wantErr:  "references unknown item",
+		},
+		{
+			name:     "nil catalog with item_id",
+			catalog:  nil,
+			entities: `[{"id":"22222222-2222-4222-8222-222222222222","item_id":"/weapons/dagger","transform":{"position":{"x":1,"y":0,"z":1}}}]`,
+			wantErr:  "references unknown item",
+		},
+		{
+			name:     "both archetype_id and item_id",
+			catalog:  items,
+			entities: `[{"id":"22222222-2222-4222-8222-222222222222","archetype_id":"/props/box","item_id":"/weapons/dagger","transform":{"position":{"x":1,"y":0,"z":1}}}]`,
+			wantErr:  "cannot specify both archetype_id and item_id",
+		},
+		{
+			name:     "kind item without item_id",
+			catalog:  items,
+			entities: `[{"id":"22222222-2222-4222-8222-222222222222","kind":"item","transform":{"position":{"x":1,"y":0,"z":1}}}]`,
+			wantErr:  `with kind "item" requires item_id`,
+		},
+		{
+			name:     "item_id with non-item kind",
+			catalog:  items,
+			entities: `[{"id":"22222222-2222-4222-8222-222222222222","kind":"object","item_id":"/weapons/dagger","transform":{"position":{"x":1,"y":0,"z":1}}}]`,
+			wantErr:  `with item_id must have kind "item"`,
+		},
+		{
+			name:     "negative quantity",
+			catalog:  items,
+			entities: `[{"id":"22222222-2222-4222-8222-222222222222","item_id":"/weapons/dagger","quantity":-2,"transform":{"position":{"x":1,"y":0,"z":1}}}]`,
+			wantErr:  "quantity cannot be negative",
+		},
+		{
+			name:     "quantity without item_id",
+			catalog:  items,
+			entities: `[{"id":"22222222-2222-4222-8222-222222222222","archetype_id":"/props/box","quantity":2,"transform":{"position":{"x":1,"y":0,"z":1}}}]`,
+			wantErr:  "quantity requires item_id",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := writeStageFixture(t, tc.entities)
+			_, err := stage.LoadCatalog(root, tc.catalog)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+			}
+		})
 	}
 }

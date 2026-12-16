@@ -107,6 +107,10 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 			}
 		}
 	}
+	if ic, ok := stage.Get[stage.ItemComponent](s.ECS, id); ok {
+		view.ItemID = string(ic.Item.DefinitionID)
+		view.Quantity = ic.Quantity
+	}
 	if health, ok := stage.Get[stage.HealthComponent](s.ECS, id); ok {
 		view.Health = &gameevents.HealthView{
 			Current: health.Current,
@@ -126,6 +130,8 @@ func mapStageInteractionAction(action string) (gameevents.InteractionAction, boo
 		return gameevents.InteractionNPCTalk, true
 	case stage.ActionTargetAttack:
 		return gameevents.InteractionTargetAttack, true
+	case stage.ActionItemPickup:
+		return gameevents.InteractionItemPickup, true
 	default:
 		return 0, false
 	}
