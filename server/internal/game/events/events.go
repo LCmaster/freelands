@@ -257,6 +257,12 @@ type ActionRejected struct {
 	Message       string
 }
 
+type SessionRejected struct {
+	SessionID uuid.UUID
+	Code      RejectionCode
+	Message   string
+}
+
 type EntityDied struct {
 	Recipients []uuid.UUID
 	StageID    uuid.UUID

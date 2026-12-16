@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"math"
 	"path/filepath"
 	"slices"
@@ -22,20 +23,21 @@ import (
 )
 
 type gameTestRecorder struct {
-	mu          sync.Mutex
-	stageLoads  []gameevents.StageLoadAssigned
-	snapshots   []gameevents.StageSnapshotUpdated
-	joined      []gameevents.PlayerJoinedStage
-	left        []gameevents.PlayerLeftStage
-	died        []gameevents.EntityDied
-	respawned   []gameevents.PlayerRespawned
-	moveRes     []gameevents.MoveResolved
-	interactRes []gameevents.InteractionResolved
-	rejected    []gameevents.ActionRejected
-	resources   []gameevents.PlayerResourcesUpdated
-	inventories []gameevents.PlayerInventoryUpdated
-	containers  []gameevents.ContainerResolved
-	merchants   []gameevents.MerchantCatalogUpdated
+	mu             sync.Mutex
+	stageLoads     []gameevents.StageLoadAssigned
+	snapshots      []gameevents.StageSnapshotUpdated
+	joined         []gameevents.PlayerJoinedStage
+	left           []gameevents.PlayerLeftStage
+	died           []gameevents.EntityDied
+	respawned      []gameevents.PlayerRespawned
+	moveRes        []gameevents.MoveResolved
+	interactRes    []gameevents.InteractionResolved
+	rejected       []gameevents.ActionRejected
+	sessionRejects []gameevents.SessionRejected
+	resources      []gameevents.PlayerResourcesUpdated
+	inventories    []gameevents.PlayerInventoryUpdated
+	containers     []gameevents.ContainerResolved
+	merchants      []gameevents.MerchantCatalogUpdated
 }
 
 func newRecorder(bus *events.Bus) (*gameTestRecorder, func()) {
@@ -84,6 +86,11 @@ func newRecorder(bus *events.Bus) (*gameTestRecorder, func()) {
 		events.On(bus, func(e gameevents.ActionRejected) {
 			r.mu.Lock()
 			r.rejected = append(r.rejected, e)
+			r.mu.Unlock()
+		}),
+		events.On(bus, func(e gameevents.SessionRejected) {
+			r.mu.Lock()
+			r.sessionRejects = append(r.sessionRejects, e)
 			r.mu.Unlock()
 		}),
 		events.On(bus, func(e gameevents.PlayerResourcesUpdated) {
@@ -2178,5 +2185,114 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	}
 	if latestInv.Equipment["head"].InstanceID != capEq.InstanceID.String() {
 		t.Fatalf("expected equipped cap InstanceID %s preserved, got %+v", capEq.InstanceID, latestInv.Equipment["head"])
+	}
+}
+
+type failingItemStore struct {
+	records []character.ItemRecord
+	loadErr error
+	saves   int
+}
+
+func (s *failingItemStore) LoadCharacterItems(_ context.Context, _ character.CharacterID) ([]character.ItemRecord, error) {
+	if s.loadErr != nil {
+		return nil, s.loadErr
+	}
+	out := make([]character.ItemRecord, len(s.records))
+	copy(out, s.records)
+	return out, nil
+}
+
+func (s *failingItemStore) SaveCharacterState(_ context.Context, _ character.CharacterID, _ []character.ItemRecord) error {
+	s.saves++
+	return nil
+}
+
+func TestHandleConnectRejectsSessionWhenItemLoadFails(t *testing.T) {
+	cases := []struct {
+		name  string
+		store *failingItemStore
+	}{
+		{
+			name:  "store load error",
+			store: &failingItemStore{loadErr: errors.New("db unavailable")},
+		},
+		{
+			name: "corrupted persisted item definition",
+			store: &failingItemStore{
+				records: []character.ItemRecord{
+					{
+						Container:    character.ContainerInventory,
+						Slot:         "0",
+						DefinitionID: "/does/not/exist",
+						Quantity:     1,
+					},
+				},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bus := events.NewBus()
+			rec, unsub := newRecorder(bus)
+			g := New(Options{
+				TickRateHz:   20,
+				DataDir:      "../../../data",
+				DefaultStage: "town_square",
+				ItemStore:    tc.store,
+				Logger:       logger.Nop(),
+			}, bus)
+			if err := g.Start(context.Background()); err != nil {
+				t.Fatalf("Game.Start failed: %v", err)
+			}
+			defer func() {
+				_ = g.Stop(context.Background())
+				unsub()
+				bus.Close()
+			}()
+
+			ch := makeTestCharacter(t, "BrokenInventory", 15)
+			sid := netevents.NewSessionID()
+			bus.Publish(netevents.SessionConnected{
+				SessionID: sid,
+				AccountID: uuid.UUID(ch.OwnerID),
+				Character: ch,
+			})
+			g.step(0.05)
+
+			rec.mu.Lock()
+			rejects := append([]gameevents.SessionRejected(nil), rec.sessionRejects...)
+			stageLoads := append([]gameevents.StageLoadAssigned(nil), rec.stageLoads...)
+			rec.mu.Unlock()
+
+			if len(rejects) != 1 || rejects[0].SessionID != sid || rejects[0].Code != gameevents.RejectionInternal {
+				t.Fatalf("expected 1 internal SessionRejected for %s, got %+v", sid, rejects)
+			}
+			if len(stageLoads) != 0 {
+				t.Fatalf("expected no StageLoadAssigned when item load fails, got %+v", stageLoads)
+			}
+			if _, ok := g.sessions.getBySession(sid); ok {
+				t.Fatal("expected rejected session not to be registered by session ID")
+			}
+			if _, ok := g.sessions.getByPlayer(ch.ID); ok {
+				t.Fatal("expected rejected character not to be registered in session registry")
+			}
+
+			// Subsequent StageLoadedRequested and SessionDisconnected must not spawn or overwrite persistence.
+			bus.Publish(gameevents.StageLoadedRequested{
+				SessionID: sid,
+				StageID:   uuid.UUID(g.defaultStageID),
+			})
+			bus.Publish(netevents.SessionDisconnected{
+				SessionID: sid,
+				AccountID: uuid.UUID(ch.OwnerID),
+			})
+			g.step(0.05)
+
+			if tc.store.saves != 0 {
+				t.Fatalf("expected 0 SaveCharacterState calls for rejected session, got %d", tc.store.saves)
+			}
+		})
 	}
 }

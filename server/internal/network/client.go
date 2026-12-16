@@ -37,6 +37,7 @@ type client struct {
 	closed      bool
 	closeCode   ws.StatusCode
 	closeReason string
+	closeMsg    *protocol.Message
 }
 
 func newClient(conn *ws.Conn, identity auth.Identity, character character.Character, writeTimeout time.Duration, sendBufferSize int, log *logger.Logger) *client {
@@ -71,8 +72,11 @@ func (c *client) run(parentCtx context.Context, onMessage func(ctx context.Conte
 
 	c.mu.Lock()
 	if c.closed {
-		code, reason := c.closeCode, c.closeReason
+		code, reason, finalMsg := c.closeCode, c.closeReason, c.closeMsg
 		c.mu.Unlock()
+		if finalMsg != nil {
+			_ = c.write(parentCtx, *finalMsg)
+		}
 		_ = c.conn.Close(code, reason)
 		return
 	}
@@ -100,7 +104,10 @@ func (c *client) run(parentCtx context.Context, onMessage func(ctx context.Conte
 	<-writeDone
 	<-keepAliveDone
 
-	if code, reason, closed := c.closeStatus(); closed {
+	if code, reason, finalMsg, closed := c.closeStatus(); closed {
+		if finalMsg != nil {
+			_ = c.write(parentCtx, *finalMsg)
+		}
 		_ = c.conn.Close(code, reason)
 		return
 	}
@@ -137,11 +144,20 @@ func (c *client) close() {
 }
 
 func (c *client) closeWith(code ws.StatusCode, reason string) {
+	c.closeWithMessage(code, reason, nil)
+}
+
+func (c *client) closeWithError(code ws.StatusCode, reason string, msg protocol.Message) {
+	c.closeWithMessage(code, reason, &msg)
+}
+
+func (c *client) closeWithMessage(code ws.StatusCode, reason string, msg *protocol.Message) {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
 		c.closeCode = code
 		c.closeReason = reason
+		c.closeMsg = msg
 	}
 	cancel := c.cancel
 	c.mu.Unlock()
@@ -151,11 +167,11 @@ func (c *client) closeWith(code ws.StatusCode, reason string) {
 	}
 }
 
-func (c *client) closeStatus() (ws.StatusCode, string, bool) {
+func (c *client) closeStatus() (ws.StatusCode, string, *protocol.Message, bool) {
 	c.mu.Lock()
-	closed, code, reason := c.closed, c.closeCode, c.closeReason
+	closed, code, reason, msg := c.closed, c.closeCode, c.closeReason, c.closeMsg
 	c.mu.Unlock()
-	return code, reason, closed
+	return code, reason, msg, closed
 }
 
 func (c *client) readPump(ctx context.Context, onMessage func(ctx context.Context, msg protocol.Message)) {

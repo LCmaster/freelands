@@ -48,7 +48,7 @@ func (h *hub) Add(c *client) bool {
 	return true
 }
 
-func (h *hub) Remove(id netevents.SessionID) {
+func (h *hub) detach(id netevents.SessionID) *client {
 	h.mu.Lock()
 	c := h.clients[id]
 	if c != nil {
@@ -59,9 +59,18 @@ func (h *hub) Remove(id netevents.SessionID) {
 		}
 	}
 	h.mu.Unlock()
+	return c
+}
 
-	if c != nil {
+func (h *hub) Remove(id netevents.SessionID) {
+	if c := h.detach(id); c != nil {
 		c.close()
+	}
+}
+
+func (h *hub) RejectSession(id netevents.SessionID, code ws.StatusCode, reason string, errMsg protocol.Message) {
+	if c := h.detach(id); c != nil {
+		c.closeWithError(code, reason, errMsg)
 	}
 }
 

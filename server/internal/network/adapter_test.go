@@ -17,6 +17,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
+	ws "github.com/coder/websocket"
 	"github.com/google/uuid"
 )
 
@@ -597,5 +598,52 @@ func TestContainerResolvedTranslation(t *testing.T) {
 		if payload.TargetID != target.String() || payload.Name != "Wolf Loot Bag" || len(payload.Items) != 1 || payload.Items[0].Item.DefinitionID != "/materials/wolf_pelt" {
 			t.Fatalf("unexpected decoded ContainerResponsePayload: %+v", payload)
 		}
+	}
+}
+
+func TestSessionRejectedClosesClientWithError(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	h := newHub()
+	adapter := newGameAdapter(h, bus, logger.Nop())
+	unsubs := adapter.subscribe()
+	defer func() {
+		for _, u := range unsubs {
+			u()
+		}
+	}()
+
+	sid := netevents.NewSessionID()
+	c := &client{
+		id:        sid,
+		identity:  auth.Identity{AccountID: auth.AccountID(uuid.New()), Username: "Aldric"},
+		logger:    logger.Nop(),
+		reliable:  make(chan protocol.Message, 8),
+		snapshots: make(chan protocol.Message, 1),
+	}
+	if !h.Add(c) {
+		t.Fatal("hub.Add failed")
+	}
+
+	bus.Publish(gameevents.SessionRejected{
+		SessionID: sid,
+		Code:      gameevents.RejectionInternal,
+		Message:   "Failed to load character inventory.",
+	})
+
+	if h.Count() != 0 {
+		t.Fatalf("expected rejected session removed from hub, got count=%d", h.Count())
+	}
+	code, reason, finalMsg, closed := c.closeStatus()
+	if !closed || code != ws.StatusInternalError || reason != "Failed to load character inventory." {
+		t.Fatalf("unexpected client close status: closed=%v code=%v reason=%q", closed, code, reason)
+	}
+	if finalMsg == nil || finalMsg.Action != protocol.ActionError {
+		t.Fatalf("expected final error frame before close, got %+v", finalMsg)
+	}
+	errPayload, err := protocol.DecodePayload[protocol.ErrorPayload](*finalMsg)
+	if err != nil || errPayload.Code != protocol.ErrInternal || errPayload.Message != "Failed to load character inventory." {
+		t.Fatalf("unexpected error payload: %+v err=%v", errPayload, err)
 	}
 }

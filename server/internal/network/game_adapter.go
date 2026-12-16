@@ -8,6 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
+	ws "github.com/coder/websocket"
 	"github.com/google/uuid"
 )
 
@@ -172,6 +173,14 @@ func (a *gameAdapter) subscribe() []func() {
 		}),
 		events.On(a.bus, func(evt gameevents.ActionRejected) {
 			a.hub.Send(evt.SessionID, protocol.NewError(evt.CorrelationID, mapRejectionCode(evt.Code), evt.Message))
+		}),
+		events.On(a.bus, func(evt gameevents.SessionRejected) {
+			a.hub.RejectSession(
+				evt.SessionID,
+				ws.StatusInternalError,
+				evt.Message,
+				protocol.NewError("", mapRejectionCode(evt.Code), evt.Message),
+			)
 		}),
 		events.On(a.bus, func(evt gameevents.EntityDied) {
 			payload := protocol.EntityDiedPayload{

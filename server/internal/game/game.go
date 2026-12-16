@@ -944,6 +944,11 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			logger.String("session_id", evt.SessionID.String()),
 			logger.String("default_stage_id", g.defaultStageID.String()),
 		)
+		g.bus.Publish(gameevents.SessionRejected{
+			SessionID: evt.SessionID,
+			Code:      gameevents.RejectionStageNotFound,
+			Message:   "Default stage is unavailable.",
+		})
 		return
 	}
 
@@ -954,7 +959,31 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	var carriedEq stage.EquipmentComponent
 	hasCarriedItems := false
 
-	if prev, hasPrev := g.sessions.getByPlayer(evt.Character.ID); hasPrev {
+	prev, hasPrev := g.sessions.getByPlayer(evt.Character.ID)
+	canCarry := hasPrev && !prev.disconnectedAt.IsZero() && prev.player != nil &&
+		(prev.state == sessionStateStageLoaded || prev.state == sessionStateStageLoading)
+
+	if !canCarry {
+		loadedInv, loadedEq, err := loadPlayerItemState(g.itemStore, g.items, evt.Character)
+		if err != nil {
+			g.logger.Error("Failed to load character items on session connect",
+				logger.String("session_id", evt.SessionID.String()),
+				logger.String("character_id", evt.Character.ID.String()),
+				logger.Err(err),
+			)
+			g.bus.Publish(gameevents.SessionRejected{
+				SessionID: evt.SessionID,
+				Code:      gameevents.RejectionInternal,
+				Message:   "Failed to load character inventory.",
+			})
+			return
+		}
+		carriedInv = loadedInv
+		carriedEq = loadedEq
+		hasCarriedItems = true
+	}
+
+	if hasPrev {
 		if !prev.disconnectedAt.IsZero() {
 			switch prev.state {
 			case sessionStateStageLoaded:
@@ -1002,18 +1031,8 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	}
 
 	if !hasCarriedItems {
-		loadedInv, loadedEq, err := loadPlayerItemState(g.itemStore, g.items, evt.Character)
-		if err != nil {
-			g.logger.Error("Failed to load character items on session connect",
-				logger.String("character_id", evt.Character.ID.String()),
-				logger.Err(err),
-			)
-			carriedInv = stage.NewInventory(stage.DefaultInventoryCapacity)
-			carriedEq = stage.NewEquipment()
-		} else {
-			carriedInv = loadedInv
-			carriedEq = loadedEq
-		}
+		carriedInv = stage.NewInventory(stage.DefaultInventoryCapacity)
+		carriedEq = stage.NewEquipment()
 	}
 
 	sess := &playerSession{
