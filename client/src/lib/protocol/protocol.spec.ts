@@ -644,12 +644,16 @@ describe('shared protocol fixtures', () => {
 				payload: {
 					target_id: '55555555-0000-4000-8000-000000000002',
 					name: 'Shop Keeper',
+					greeting: 'Shop Keeper: Welcome to the Outfitter!',
 					offers: [{ item: sampleItem, price: 10, stock: -1 }]
 				}
 			})
 		);
 		expect(shopMsg?.type).toBe('response');
 		expect(shopMsg?.action).toBe('merchant.open');
+		if (shopMsg?.action === 'merchant.open') {
+			expect(shopMsg.payload.greeting).toBe('Shop Keeper: Welcome to the Outfitter!');
+		}
 
 		const shopBuyMsg = parseServerMessage(
 			JSON.stringify({

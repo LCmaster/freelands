@@ -74,6 +74,7 @@ const (
 	InteractionTargetAttack
 	InteractionItemPickup
 	InteractionContainerOpen
+	InteractionMerchantOpen
 )
 
 func (a InteractionAction) String() string {
@@ -90,6 +91,8 @@ func (a InteractionAction) String() string {
 		return "item.pickup"
 	case InteractionContainerOpen:
 		return "container.open"
+	case InteractionMerchantOpen:
+		return "merchant.open"
 	default:
 		return "unknown"
 	}
@@ -434,5 +437,6 @@ type MerchantResolved struct {
 	Action        MerchantAction
 	TargetID      uuid.UUID
 	Name          string
+	Greeting      string
 	Offers        []MerchantOfferView
 }

@@ -5,8 +5,6 @@ import type {
 	MerchantOfferSnapshot
 } from '#lib/protocol/index.ts';
 import {
-	INNKEEPER_ARCHETYPE_ID,
-	SHOPKEEPER_ARCHETYPE_ID,
 	buildInventoryGrid,
 	clampDropQuantity,
 	computeEffectiveAttackSpeedSec,
@@ -18,7 +16,6 @@ import {
 	formatPrice,
 	formatSlot,
 	formatWeightGrams,
-	isMerchantEntity,
 	itemIcon,
 	maxBuyableQuantity,
 	sellUnitPrice,
@@ -27,28 +24,8 @@ import {
 	totalInventoryCount,
 	totalInventoryWeightGrams
 } from './shop';
-import type { EntitySnapshot } from './types';
-
-function makeEntity(archetypeId?: string): EntitySnapshot {
-	return {
-		id: '55555555-0000-4000-8000-000000000002',
-		kind: 'npc',
-		...(archetypeId !== undefined ? { archetype_id: archetypeId } : {}),
-		name: 'Shop Keeper',
-		position: { x: 10, y: 0, z: 5 },
-		rotation: { x: 0, y: 0, z: 0, w: 1 }
-	};
-}
 
 describe('item, shop, and presentation helpers', () => {
-	it('identifies merchant entities by archetype_id', () => {
-		expect(isMerchantEntity(makeEntity(SHOPKEEPER_ARCHETYPE_ID))).toBe(true);
-		expect(isMerchantEntity(makeEntity(INNKEEPER_ARCHETYPE_ID))).toBe(true);
-		expect(isMerchantEntity(makeEntity('/characters/humanoids/guards/town_guard'))).toBe(false);
-		expect(isMerchantEntity(makeEntity(undefined))).toBe(false);
-		expect(isMerchantEntity(undefined)).toBe(false);
-	});
-
 	it('formats prices, weights from canonical integer grams, and equipment slots', () => {
 		expect(formatPrice(0)).toBe('Free');
 		expect(formatPrice(-5)).toBe('Free');

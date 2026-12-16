@@ -416,5 +416,6 @@ type MerchantOfferSnapshot struct {
 type MerchantResponsePayload struct {
 	TargetID string                  `json:"target_id"`
 	Name     string                  `json:"name"`
+	Greeting string                  `json:"greeting,omitempty"`
 	Offers   []MerchantOfferSnapshot `json:"offers"`
 }

@@ -8,8 +8,8 @@
             "category": "npcs",
             "components": {
                 "interactable": {
-                    "action": "npc.talk",
-                    "label": "Talk to Innkeeper",
+                    "action": "merchant.open",
+                    "label": "Trade with Innkeeper",
                     "range": 3.5
                 },
                 "dialogue": {

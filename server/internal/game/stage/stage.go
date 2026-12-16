@@ -29,6 +29,7 @@ const (
 	ActionTargetAttack  = "target.attack"
 	ActionItemPickup    = "item.pickup"
 	ActionContainerOpen = "container.open"
+	ActionMerchantOpen  = "merchant.open"
 
 	ArchetypeLootBag = "/objects/containers/loot_bag"
 )

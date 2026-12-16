@@ -60,32 +60,36 @@ func SellUnitPrice(def item.ItemDefinition) int64 {
 	return max(1, def.Value/2)
 }
 
-func (m *Merchant) resolveMerchant(s *stage.Stage, actorID, merchantEntityID stage.EntityID) (string, []item.MerchantOfferDef, error) {
+func (m *Merchant) resolveMerchant(s *stage.Stage, actorID, merchantEntityID stage.EntityID) (string, string, []item.MerchantOfferDef, error) {
 	if m == nil || s == nil || s.ECS == nil || s.ItemCatalog == nil {
-		return "", nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
+		return "", "", nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
 	}
-	if err := s.ResolveInteractable(actorID, merchantEntityID, stage.ActionNPCTalk); err != nil {
-		return "", nil, err
+	if err := s.ResolveInteractable(actorID, merchantEntityID, stage.ActionMerchantOpen); err != nil {
+		return "", "", nil, err
 	}
 	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, merchantEntityID)
 	if !ok || ident.ArchetypeID == "" {
-		return "", nil, ErrNotMerchant
+		return "", "", nil, ErrNotMerchant
 	}
 	offers, ok := m.offersByArch[ident.ArchetypeID]
 	if !ok {
-		return "", nil, ErrNotMerchant
+		return "", "", nil, ErrNotMerchant
 	}
 	name := ident.Name
 	if name == "" {
 		name = "Merchant"
 	}
-	return name, offers, nil
+	var greeting string
+	if dlg, hasDlg := stage.Get[stage.DialogueComponent](s.ECS, merchantEntityID); hasDlg {
+		greeting = dlg.Greeting
+	}
+	return name, greeting, offers, nil
 }
 
-func (m *Merchant) Open(s *stage.Stage, actorID, merchantEntityID stage.EntityID) (string, []MerchantOfferState, error) {
-	name, offers, err := m.resolveMerchant(s, actorID, merchantEntityID)
+func (m *Merchant) Open(s *stage.Stage, actorID, merchantEntityID stage.EntityID) (string, string, []MerchantOfferState, error) {
+	name, greeting, offers, err := m.resolveMerchant(s, actorID, merchantEntityID)
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	out := make([]MerchantOfferState, 0, len(offers))
 	for _, offer := range offers {
@@ -99,7 +103,7 @@ func (m *Merchant) Open(s *stage.Stage, actorID, merchantEntityID stage.EntityID
 			Stock:      offer.Stock,
 		})
 	}
-	return name, out, nil
+	return name, greeting, out, nil
 }
 
 func (m *Merchant) Buy(
@@ -113,7 +117,7 @@ func (m *Merchant) Buy(
 	if p == nil {
 		return stage.ItemEntry{}, stage.ErrEntityNotFound
 	}
-	_, offers, err := m.resolveMerchant(s, p.EntityID, merchantEntityID)
+	_, _, offers, err := m.resolveMerchant(s, p.EntityID, merchantEntityID)
 	if err != nil {
 		return stage.ItemEntry{}, err
 	}
@@ -230,7 +234,7 @@ func (m *Merchant) Sell(
 	if p == nil {
 		return 0, stage.ErrEntityNotFound
 	}
-	if _, _, err := m.resolveMerchant(s, p.EntityID, merchantEntityID); err != nil {
+	if _, _, _, err := m.resolveMerchant(s, p.EntityID, merchantEntityID); err != nil {
 		return 0, err
 	}
 	if qty <= 0 {

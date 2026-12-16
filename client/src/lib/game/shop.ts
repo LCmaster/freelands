@@ -4,7 +4,6 @@ import type {
 	ItemSummarySnapshot,
 	MerchantOfferSnapshot
 } from '#lib/protocol/index.ts';
-import type { EntitySnapshot } from './types';
 
 export const UNARMED_PROFILE = {
 	baseDamage: 7.5,
@@ -14,9 +13,6 @@ export const UNARMED_PROFILE = {
 } as const;
 
 export type ItemCategoryFilter = 'all' | 'weapons' | 'armor' | 'consumables' | 'materials';
-
-export const SHOPKEEPER_ARCHETYPE_ID = '/characters/humanoids/merchants/shopkeeper';
-export const INNKEEPER_ARCHETYPE_ID = '/characters/humanoids/inn/innkeeper';
 
 export const EQUIPMENT_SLOT_ORDER = [
 	'head',
@@ -30,14 +26,6 @@ export const EQUIPMENT_SLOT_ORDER = [
 	'feet',
 	'cape'
 ] as const;
-
-export function isMerchantEntity(entity: EntitySnapshot | undefined): boolean {
-	return Boolean(
-		entity &&
-		(entity.archetype_id === SHOPKEEPER_ARCHETYPE_ID ||
-			entity.archetype_id === INNKEEPER_ARCHETYPE_ID)
-	);
-}
 
 export function formatPrice(price: number): string {
 	return price <= 0 ? 'Free' : `${price}g`;

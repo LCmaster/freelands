@@ -213,6 +213,8 @@ func mapStageInteractionAction(action string) (gameevents.InteractionAction, boo
 		return gameevents.InteractionItemPickup, true
 	case stage.ActionContainerOpen:
 		return gameevents.InteractionContainerOpen, true
+	case stage.ActionMerchantOpen:
+		return gameevents.InteractionMerchantOpen, true
 	default:
 		return 0, false
 	}

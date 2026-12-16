@@ -61,7 +61,8 @@ export type InteractAction =
 	| typeof Action.NPCTalk
 	| typeof Action.TargetAttack
 	| typeof Action.ItemPickup
-	| typeof Action.ContainerOpen;
+	| typeof Action.ContainerOpen
+	| typeof Action.MerchantOpen;
 
 export const ErrorCategory = {
 	Protocol: 1,
@@ -386,6 +387,7 @@ export interface MerchantOfferSnapshot {
 export interface MerchantResponsePayload {
 	target_id: string;
 	name: string;
+	greeting?: string;
 	offers: MerchantOfferSnapshot[];
 }
 
@@ -451,12 +453,6 @@ export type ClientRequest =
 			action: typeof Action.ContainerTake;
 			request_id?: string;
 			payload: ContainerTakePayload;
-	  }
-	| {
-			type: 'request';
-			action: typeof Action.MerchantOpen;
-			request_id?: string;
-			payload: InteractRequestPayload;
 	  }
 	| {
 			type: 'request';
@@ -582,7 +578,7 @@ export type ServerMessage =
 	  }
 	| {
 			type: 'response';
-			action: Exclude<InteractAction, typeof Action.ContainerOpen>;
+			action: Exclude<InteractAction, typeof Action.ContainerOpen | typeof Action.MerchantOpen>;
 			request_id?: string;
 			payload: InteractResponsePayload;
 	  }
@@ -1031,6 +1027,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				parsed.type !== 'response' ||
 				!isNonEmptyString(p.target_id) ||
 				typeof p.name !== 'string' ||
+				(p.greeting !== undefined && typeof p.greeting !== 'string') ||
 				!Array.isArray(p.offers) ||
 				!p.offers.every(isMerchantOfferSnapshot)
 			) {
@@ -1043,6 +1040,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				payload: {
 					target_id: p.target_id,
 					name: p.name,
+					...(p.greeting !== undefined ? { greeting: p.greeting } : {}),
 					offers: p.offers
 				}
 			};

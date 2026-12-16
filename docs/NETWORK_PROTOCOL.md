@@ -115,7 +115,7 @@ Client                             Server
 | `inventory.use` | `{ slot }` | Requests consuming 1 unit of a consumable item from inventory `slot` |
 | `inventory.drop` | `{ slot, quantity? }` | Drops `quantity` (or full slot when omitted) into a nearby or new Loot Bag |
 | `container.open` | `{ target_id }` | Requests opening a loot bag or world container within range |
-| `container.take` | `{ target_id, slot }` | Requests transferring the entry at `slot` from an open container into inventory |
+| `container.take` | `{ target_id, slot, quantity? }` | Requests transferring `quantity` (or full slot when omitted) at `slot` from an open container into inventory |
 | `merchant.open` | `{ target_id }` | Requests the current merchant catalog/stock from an in-range merchant NPC |
 | `merchant.buy` | `{ target_id, item_id, quantity }` | Requests purchasing `quantity` of `item_id` from a merchant NPC |
 | `merchant.sell` | `{ target_id, slot, quantity }` | Requests selling `quantity` from inventory `slot` to a merchant NPC |
@@ -137,7 +137,7 @@ Client                             Server
 | `event` | `player.resources` | Reliable (join/respawn) / Latest-wins (tick) | `{ stage_id, entity_id, stamina? }` (private to owning session only) |
 | `event` | `player.inventory` | Reliable | `{ stage_id, entity_id, capacity, slots[], equipment }` (private to owning session only) |
 | `response` | `container.open` / `container.take` | Reliable | `{ target_id, name, items[] }` |
-| `response` | `merchant.open` / `merchant.buy` | Reliable | `{ target_id, name, offers[] }` |
+| `response` | `merchant.open` / `merchant.buy` | Reliable | `{ target_id, name, greeting?, offers[] }` |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
 | `event` | `attack.started` | Reliable | `{ stage_id, attacker_id, target_id }` |
 | `event` | `attack.executed` | Reliable | `{ stage_id, attacker_id, target_id, damage }` |

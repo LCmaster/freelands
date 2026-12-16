@@ -56,9 +56,9 @@ func TestMerchantBuySellAndAtomicity(t *testing.T) {
 
 	invPtr, _ := stage.Get[stage.InventoryComponent](outfitter.ECS, p.EntityID)
 
-	name, offers, err := merch.Open(outfitter, p.EntityID, merchantID)
-	if err != nil || name != "Shop Keeper" || len(offers) != 6 {
-		t.Fatalf("Merchant.Open = (%q, len=%d, %v)", name, len(offers), err)
+	name, greeting, offers, err := merch.Open(outfitter, p.EntityID, merchantID)
+	if err != nil || name != "Shop Keeper" || greeting == "" || len(offers) != 6 {
+		t.Fatalf("Merchant.Open = (%q, %q, len=%d, %v)", name, greeting, len(offers), err)
 	}
 
 	// Buy worn_shortsword (price 25, stock 3) -> succeeds, gold 50 -> 25 in slot 0, sword in slot 1, stock 3 -> 2.

@@ -14,7 +14,7 @@
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
 	import { loadSelectedCharacter, saveSelectedCharacter } from '#lib/characters/selection.ts';
-	import { isMerchantEntity, totalCurrencyGold, totalInventoryCount } from '#lib/game/shop.ts';
+	import { totalCurrencyGold, totalInventoryCount } from '#lib/game/shop.ts';
 	import { fetchCharacters, type CharacterAttributes } from '#lib/net/characters.ts';
 	import { GameConnection } from '#lib/net/connection.ts';
 	import {
@@ -340,6 +340,14 @@
 					if (msg.payload.name) {
 						shopMerchantName = msg.payload.name;
 					}
+					if (msg.action === Action.MerchantOpen) {
+						shopGreeting = msg.payload.greeting ?? '';
+						if (msg.payload.greeting) {
+							addLog('system', 'Interact', msg.payload.greeting);
+						}
+					} else if (msg.payload.greeting) {
+						shopGreeting = msg.payload.greeting;
+					}
 					merchantOffers = msg.payload.offers;
 					shopOpen = true;
 					lootOpen = false;
@@ -369,20 +377,11 @@
 					break;
 
 				case Action.NPCTalk: {
-					const speaker = entities.find((e) => e.id === msg.payload.target_id);
 					addLog(
 						msg.payload.success ? 'system' : 'error',
 						'Interact',
 						msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
 					);
-					if (msg.payload.success && isMerchantEntity(speaker)) {
-						shopMerchantName = speaker?.name || 'Shop Keeper';
-						shopGreeting = msg.payload.message || '';
-						merchantTargetId = msg.payload.target_id;
-						shopOpen = true;
-						lootOpen = false;
-						connection.sendMerchantOpen(msg.payload.target_id);
-					}
 					break;
 				}
 

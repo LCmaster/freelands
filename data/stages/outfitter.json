@@ -73,8 +73,8 @@
       },
       "components": {
         "interactable": {
-          "action": "npc.talk",
-          "label": "Talk to Shopkeeper",
+          "action": "merchant.open",
+          "label": "Trade with Shopkeeper",
           "range": 3.5
         },
         "dialogue": {

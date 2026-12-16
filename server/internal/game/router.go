@@ -568,12 +568,12 @@ func (r *router) handleMerchantOpen(evt gameevents.MerchantOpenRequested) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Merchant system unavailable.")
 		return
 	}
-	name, offers, err := r.merchant.Open(s, sess.player.EntityID, evt.TargetID)
+	name, greeting, offers, err := r.merchant.Open(s, sess.player.EntityID, evt.TargetID)
 	if err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "merchant.open", err)
 		return
 	}
-	r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionOpen, evt.TargetID, name, offers)
+	r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionOpen, evt.TargetID, name, greeting, offers)
 }
 
 func (r *router) handleMerchantBuy(evt gameevents.MerchantBuyRequested) {
@@ -598,8 +598,8 @@ func (r *router) handleMerchantBuy(evt gameevents.MerchantBuyRequested) {
 	}
 
 	publishPlayerInventory(r.bus, s, sess)
-	if name, offers, openErr := r.merchant.Open(s, sess.player.EntityID, evt.TargetID); openErr == nil {
-		r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionBuy, evt.TargetID, name, offers)
+	if name, greeting, offers, openErr := r.merchant.Open(s, sess.player.EntityID, evt.TargetID); openErr == nil {
+		r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionBuy, evt.TargetID, name, greeting, offers)
 	}
 }
 
@@ -627,7 +627,7 @@ func (r *router) handleMerchantSell(evt gameevents.MerchantSellRequested) {
 	publishPlayerInventory(r.bus, s, sess)
 }
 
-func (r *router) publishMerchantResolved(sessionID uuid.UUID, correlationID string, action gameevents.MerchantAction, targetID uuid.UUID, name string, offers []systems.MerchantOfferState) {
+func (r *router) publishMerchantResolved(sessionID uuid.UUID, correlationID string, action gameevents.MerchantAction, targetID uuid.UUID, name, greeting string, offers []systems.MerchantOfferState) {
 	views := make([]gameevents.MerchantOfferView, 0, len(offers))
 	for _, o := range offers {
 		summary := buildItemSummaryView(&item.Catalog{
@@ -648,6 +648,7 @@ func (r *router) publishMerchantResolved(sessionID uuid.UUID, correlationID stri
 		Action:        action,
 		TargetID:      targetID,
 		Name:          name,
+		Greeting:      greeting,
 		Offers:        views,
 	})
 }

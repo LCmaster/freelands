@@ -373,6 +373,7 @@ func (a *gameAdapter) subscribe() []func() {
 			msg, err := protocol.NewResponse(action, evt.CorrelationID, protocol.MerchantResponsePayload{
 				TargetID: evt.TargetID.String(),
 				Name:     evt.Name,
+				Greeting: evt.Greeting,
 				Offers:   offers,
 			})
 			if err != nil {
@@ -662,6 +663,8 @@ func mapInteractionAction(action gameevents.InteractionAction) (protocol.Action,
 		return protocol.ActionItemPickup, true
 	case gameevents.InteractionContainerOpen:
 		return protocol.ActionContainerOpen, true
+	case gameevents.InteractionMerchantOpen:
+		return protocol.ActionMerchantOpen, true
 	default:
 		return "", false
 	}
