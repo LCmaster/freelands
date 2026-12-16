@@ -4,51 +4,12 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 )
 
-type MovementStartedEvent struct {
-	StageID     StageID
-	EntityID    EntityID
-	Destination Vec3
-	Path        []Vec3
-}
-
-type DoorOpenedEvent struct {
-	StageID     StageID
-	CharacterID character.CharacterID
-	DoorID      EntityID
-}
-
-type DoorClosedEvent struct {
-	StageID     StageID
-	CharacterID character.CharacterID
-	DoorID      EntityID
-}
-
-type DoorLockedEvent struct {
-	StageID     StageID
-	CharacterID character.CharacterID
-	DoorID      EntityID
-	Message     string
-}
-
-type NPCSpokeEvent struct {
-	StageID     StageID
-	CharacterID character.CharacterID
-	NPCID       EntityID
-	Message     string
-}
-
 type DamageEvent struct {
 	StageID    StageID
 	Target     EntityID
 	Source     EntityID
 	RawAmount  float64
 	FromAttack bool
-}
-
-type AttackEvent struct {
-	StageID StageID
-	Target  EntityID
-	Source  EntityID
 }
 
 type AttackStartedEvent struct {

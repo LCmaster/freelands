@@ -27,13 +27,5 @@ func (d *Dialogue) Talk(s *stage.Stage, characterID character.CharacterID, actor
 		return "", fmt.Errorf("%w: target has nothing to say", stage.ErrNotInteractable)
 	}
 
-	if s.Events != nil {
-		s.Events.Emit(stage.NPCSpokeEvent{
-			StageID:     s.ID,
-			CharacterID: characterID,
-			NPCID:       targetID,
-			Message:     dlg.Greeting,
-		})
-	}
 	return dlg.Greeting, nil
 }

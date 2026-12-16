@@ -81,7 +81,8 @@ func loadItemDefinitions(root string) (map[ItemDefinitionID]ItemDefinition, erro
 				return err
 			}
 
-			//TODO: Add in the documentation that the leading / is intentional
+			// Canonical item definition IDs begin with a leading "/" followed by their
+			// relative path under data/items/ (for example, "/weapons/rusty_dagger").
 			namespace := "/" + strings.TrimSuffix(
 				filepath.ToSlash(relative),
 				filepath.Ext(relative),

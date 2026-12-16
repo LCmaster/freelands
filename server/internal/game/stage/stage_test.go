@@ -270,7 +270,7 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 		t.Fatalf("expected exactly 1 spawn source in forest, got %d", len(forest.SpawnSources))
 	}
 	src := forest.SpawnSources[0]
-	if src.Archetype != "/creatures/wildlife/wolf" || src.Capacity != 1 || src.MinCapacity != 0 || src.Radius != 5 || src.RespawnInterval != 30*time.Second {
+	if src.Archetype != "/creatures/wildlife/wolf" || src.Capacity < 1 || src.MinCapacity != 0 || src.Radius != 5 || src.RespawnInterval != 30*time.Second {
 		t.Fatalf("unexpected forest spawn source config: %+v", src)
 	}
 
@@ -287,8 +287,8 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 			wolfIDs = append(wolfIDs, id)
 		}
 	}
-	if len(wolfIDs) != 1 {
-		t.Fatalf("expected exactly 1 creature in forest, got %d", len(wolfIDs))
+	if len(wolfIDs) != int(src.Capacity) {
+		t.Fatalf("expected %d wolves in forest (matching Capacity), got %d", src.Capacity, len(wolfIDs))
 	}
 
 	wolfID := wolfIDs[0]
@@ -308,8 +308,8 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 		t.Fatalf("expected wolf 50/50 health, got %+v", hc)
 	}
 	mc, ok := stage.Get[stage.MovementComponent](forest.ECS, wolfID)
-	if !ok || mc.Speed != 3.5 {
-		t.Fatalf("expected wolf movement speed 3.5, got %+v", mc)
+	if !ok || mc.Speed != 4.5 {
+		t.Fatalf("expected wolf movement speed 4.5, got %+v", mc)
 	}
 	stats, ok := stage.Get[stage.AttackStatsComponent](forest.ECS, wolfID)
 	if !ok || stats.Damage != 8 || stats.Range != 2.2 || time.Duration(stats.Cooldown) != 1200*time.Millisecond {

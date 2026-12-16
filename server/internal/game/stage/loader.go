@@ -242,7 +242,8 @@ func loadArchetypes(root string, items *item.Catalog, reg map[string]componentAp
 				return err
 			}
 
-			//TODO: Add in the documentation that the leading / is intentional
+			// Canonical archetype IDs begin with a leading "/" followed by their relative
+			// path under data/archetypes/ (for example, "/creatures/wildlife/wolf").
 			namespace := "/" + strings.TrimSuffix(
 				filepath.ToSlash(relative),
 				filepath.Ext(relative),

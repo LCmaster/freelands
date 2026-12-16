@@ -66,6 +66,7 @@ type Game struct {
 
 	stages         map[stage.StageID]*stage.Stage
 	defaultStageID stage.StageID
+	respawnStageID stage.StageID
 	items          *item.Catalog
 	itemStore      character.ItemStore
 	sessions       *sessionRegistry
@@ -183,7 +184,9 @@ func New(opts Options, bus *events.Bus) *Game {
 		}
 
 		if damageSys.RespawnStageID.IsNil() {
-			if inn := g.findStageBySlug("inn"); inn != nil {
+			if !g.respawnStageID.IsNil() {
+				damageSys.RespawnStageID = g.respawnStageID
+			} else if inn := g.findStageBySlug("inn"); inn != nil {
 				damageSys.RespawnStageID = inn.ID
 			} else {
 				damageSys.RespawnStageID = s.ID
@@ -292,6 +295,12 @@ func (g *Game) Start(_ context.Context) error {
 		g.stages[s.ID] = s
 	}
 	g.defaultStageID = defStage.ID
+	if inn := g.findStageBySlug("inn"); inn != nil {
+		g.respawnStageID = inn.ID
+	} else {
+		g.respawnStageID = defStage.ID
+	}
+	g.damageSys.RespawnStageID = g.respawnStageID
 	g.events.Seal()
 	g.subscribeLocked()
 	g.state = gameStateStarted
@@ -1019,8 +1028,10 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 						targetStage = s
 						carriedHealth = prev.player.Health
 					}
-				} else if respawnStage := g.findStageBySlug("inn"); respawnStage != nil {
-					targetStage = respawnStage
+				} else if !g.respawnStageID.IsNil() {
+					if rs, exists := g.stages[g.respawnStageID]; exists {
+						targetStage = rs
+					}
 				}
 
 			case sessionStateStageLoading:

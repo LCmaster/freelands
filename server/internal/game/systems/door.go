@@ -40,14 +40,6 @@ func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, 
 		if replyMsg == "" {
 			replyMsg = "It is locked."
 		}
-		if s.Events != nil {
-			s.Events.Emit(stage.DoorLockedEvent{
-				StageID:     s.ID,
-				CharacterID: characterID,
-				DoorID:      targetID,
-				Message:     replyMsg,
-			})
-		}
 		return &stage.DoorLockedError{Message: replyMsg}
 	}
 
@@ -69,13 +61,6 @@ func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, 
 		ic.Action = stage.ActionDoorClose
 		ic.Label = door.ResolveCloseLabel()
 	}
-	if s.Events != nil {
-		s.Events.Emit(stage.DoorOpenedEvent{
-			StageID:     s.ID,
-			CharacterID: characterID,
-			DoorID:      targetID,
-		})
-	}
 	return nil
 }
 
@@ -89,13 +74,6 @@ func (d *Door) Close(s *stage.Stage, characterID character.CharacterID, actorID,
 	if ic, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID); ok {
 		ic.Action = stage.ActionDoorOpen
 		ic.Label = door.ResolveOpenLabel()
-	}
-	if s.Events != nil {
-		s.Events.Emit(stage.DoorClosedEvent{
-			StageID:     s.ID,
-			CharacterID: characterID,
-			DoorID:      targetID,
-		})
 	}
 	return nil
 }

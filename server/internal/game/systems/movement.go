@@ -49,15 +49,6 @@ func (m *Movement) Move(s *stage.Stage, entityID stage.EntityID, x, z float64) e
 	}
 	mc.Path = []stage.Vec3{dest}
 	mc.NextWaypoint = 0
-
-	if s.Events != nil {
-		s.Events.Emit(stage.MovementStartedEvent{
-			StageID:     s.ID,
-			EntityID:    entityID,
-			Destination: dest,
-			Path:        []stage.Vec3{dest},
-		})
-	}
 	return nil
 }
 
