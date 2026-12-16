@@ -82,7 +82,7 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 	ratTailDef, _ := itemCat.Get("/materials/rat_tail")
 	invPtr.Slots[0] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 20}
 	invPtr.Slots[1] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 20}
-	if _, _, err := loot.Take(forest, playerID, bagID, 1, 0); !errors.Is(err, stage.ErrInventoryFull) {
+	if _, _, _, err := loot.Take(forest, playerID, bagID, 1, 0); !errors.Is(err, stage.ErrInventoryFull) {
 		t.Fatalf("expected ErrInventoryFull, got %v", err)
 	}
 	if _, curItems, _ := loot.Open(forest, playerID, bagID); len(curItems) != 2 {
@@ -100,7 +100,7 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 			{DefinitionID: ratTailDef.ID, Quantity: 3},
 		},
 	})
-	takenTail, remChest, err := loot.Take(forest, playerID, chestID, 0, 0)
+	takenTail, remChest, _, err := loot.Take(forest, playerID, chestID, 0, 0)
 	if err != nil {
 		t.Fatalf("partial stack Take failed: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 	invPtr.Slots[0] = stage.ItemEntry{}
 	invPtr.Slots[1] = stage.ItemEntry{}
 
-	takenCap, remBag, err := loot.Take(forest, playerID, bagID, 1, 0)
+	takenCap, remBag, _, err := loot.Take(forest, playerID, bagID, 1, 0)
 	if err != nil || takenCap.InstanceID != capInstID || len(remBag) != 1 {
 		t.Fatalf("Take(cap) = (%+v, %+v, %v)", takenCap, remBag, err)
 	}
@@ -120,7 +120,19 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 		t.Fatalf("expected cap instance %s in player inventory", capInstID)
 	}
 
-	takenPelt, remBag, err := loot.Take(forest, playerID, bagID, 0, 0)
+	takenPelt, remBag, undoEmptyBag, err := loot.Take(forest, playerID, bagID, 0, 0)
+	if err != nil || takenPelt.DefinitionID != "/materials/wolf_pelt" || len(remBag) != 0 {
+		t.Fatalf("Take(pelt) = (%+v, %+v, %v)", takenPelt, remBag, err)
+	}
+	if forest.ECS.HasEntity(bagID) {
+		t.Fatal("expected empty loot bag entity despawned after taking all items")
+	}
+	// Undo taking the last item resurrects the despawned bag and restores inventory; then re-take to finish.
+	undoEmptyBag()
+	if !forest.ECS.HasEntity(bagID) || !invPtr.Slots[1].IsEmpty() {
+		t.Fatal("expected Take undo to resurrect despawned bag and clear taken slot")
+	}
+	takenPelt, remBag, _, err = loot.Take(forest, playerID, bagID, 0, 0)
 	if err != nil || takenPelt.DefinitionID != "/materials/wolf_pelt" || len(remBag) != 0 {
 		t.Fatalf("Take(pelt) = (%+v, %+v, %v)", takenPelt, remBag, err)
 	}
@@ -150,16 +162,16 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 		{DefinitionID: ratTailDef.ID, Quantity: 5},
 		{DefinitionID: "/armor/leather_cap", InstanceID: item.NewItemID(), Quantity: 1},
 	})
-	if _, _, err := loot.Take(forest, playerID, partialBagID, 0, 6); !errors.Is(err, stage.ErrInsufficientQuantity) {
+	if _, _, _, err := loot.Take(forest, playerID, partialBagID, 0, 6); !errors.Is(err, stage.ErrInsufficientQuantity) {
 		t.Fatalf("expected ErrInsufficientQuantity taking 6 of 5, got %v", err)
 	}
-	if _, _, err := loot.Take(forest, playerID, partialBagID, 0, -1); !errors.Is(err, stage.ErrInvalidQuantity) {
+	if _, _, _, err := loot.Take(forest, playerID, partialBagID, 0, -1); !errors.Is(err, stage.ErrInvalidQuantity) {
 		t.Fatalf("expected ErrInvalidQuantity taking -1, got %v", err)
 	}
-	if _, _, err := loot.Take(forest, playerID, partialBagID, 1, 2); !errors.Is(err, stage.ErrInsufficientQuantity) {
+	if _, _, _, err := loot.Take(forest, playerID, partialBagID, 1, 2); !errors.Is(err, stage.ErrInsufficientQuantity) {
 		t.Fatalf("expected ErrInsufficientQuantity taking 2 of 1 non-stackable item, got %v", err)
 	}
-	partialTaken, remPartial, err := loot.Take(forest, playerID, partialBagID, 0, 2)
+	partialTaken, remPartial, _, err := loot.Take(forest, playerID, partialBagID, 0, 2)
 	if err != nil || partialTaken.Quantity != 2 || len(remPartial) != 2 || remPartial[0].Quantity != 3 {
 		t.Fatalf("partial Take(2 of 5) = (%+v, %+v, %v)", partialTaken, remPartial, err)
 	}
@@ -213,7 +225,7 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 	loot := &Loot{Now: func() time.Time { return now }}
 
 	// Drop Rusty Dagger at (20, 20) -> creates Loot Bag (not crate), preserving InstanceID.
-	res1, err := loot.DropFromInventory(town, p, 0, 1, nil)
+	res1, _, err := loot.DropFromInventory(town, p, 0, 1)
 	if err != nil {
 		t.Fatalf("DropFromInventory(dagger) failed: %v", err)
 	}
@@ -226,13 +238,13 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 
 	// Move slightly within gather radius (<= 1.5m), drop 3 of 7 rat tails -> gathers into same bag!
 	stage.Set(town.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 20.8, Z: 20.5}))
-	res2, err := loot.DropFromInventory(town, p, 1, 3, nil)
+	res2, _, err := loot.DropFromInventory(town, p, 1, 3)
 	if err != nil || res2.BagID != res1.BagID || invPtr.Slots[1].Quantity != 4 {
 		t.Fatalf("expected partial tail drop to gather into bag %s, got res=%+v err=%v slot1=%+v", res1.BagID, res2, err, invPtr.Slots[1])
 	}
 
 	// Drop remaining 4 rat tails -> merges into existing rat_tail stack (3+4=7) in the same bag!
-	res3, err := loot.DropFromInventory(town, p, 1, 0, nil)
+	res3, _, err := loot.DropFromInventory(town, p, 1, 0)
 	if err != nil || res3.BagID != res1.BagID || !invPtr.Slots[1].IsEmpty() {
 		t.Fatalf("expected second tail drop to gather and merge into bag %s, got res=%+v err=%v slot1=%+v", res1.BagID, res3, err, invPtr.Slots[1])
 	}
@@ -247,29 +259,32 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 
 	// Move far (> 1.5m away) and drop gold coins -> creates a distinct second Loot Bag.
 	stage.Set(town.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 25, Z: 25}))
-	resFar, err := loot.DropFromInventory(town, p, 2, 10, nil)
+	resFar, _, err := loot.DropFromInventory(town, p, 2, 10)
 	if err != nil || resFar.BagID == uuid.Nil || resFar.BagID == res1.BagID || invPtr.Slots[2].Quantity != 15 {
 		t.Fatalf("expected second distinct bag at far location, got res=%+v bag1=%s err=%v slot2=%+v", resFar, res1.BagID, err, invPtr.Slots[2])
 	}
 
-	// Persistence failure rolls back both inventory and Loot Bag state atomically.
-	errBoom := errors.New("db write error")
-	if _, err := loot.DropFromInventory(town, p, 2, 5, func() error { return errBoom }); !errors.Is(err, errBoom) {
-		t.Fatalf("expected persist error returned, got %v", err)
+	// Undo closure rolls back both inventory and Loot Bag state atomically.
+	_, undoDropMerge, err := loot.DropFromInventory(town, p, 2, 5)
+	if err != nil {
+		t.Fatalf("DropFromInventory(gold into far bag) failed: %v", err)
 	}
+	undoDropMerge()
 	if invPtr.Slots[2].Quantity != 15 {
-		t.Fatalf("expected slot 2 restored to 15 coins after rollback, got %+v", invPtr.Slots[2])
+		t.Fatalf("expected slot 2 restored to 15 coins after undo, got %+v", invPtr.Slots[2])
 	}
 	_, farItems, _ := loot.Open(town, p.EntityID, resFar.BagID)
 	if len(farItems) != 1 || farItems[0].Quantity != 10 {
 		t.Fatalf("expected far bag items rolled back to 10 coins, got %+v", farItems)
 	}
 
-	// Persistence failure on a brand new bag removes the newly spawned bag cleanly.
+	// Undo on a brand new bag removes the newly spawned bag cleanly.
 	stage.Set(town.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 30, Z: 30}))
-	if _, err := loot.DropFromInventory(town, p, 2, 5, func() error { return errBoom }); !errors.Is(err, errBoom) {
-		t.Fatalf("expected persist error on new bag, got %v", err)
+	_, undoNewBag, err := loot.DropFromInventory(town, p, 2, 5)
+	if err != nil {
+		t.Fatalf("DropFromInventory(new bag) failed: %v", err)
 	}
+	undoNewBag()
 	bagCount := 0
 	for id := range lootContainerQuery.Iter(town.ECS) {
 		if ident, ok := stage.Get[stage.IdentityComponent](town.ECS, id); ok && ident.ArchetypeID == stage.ArchetypeLootBag {
@@ -282,7 +297,7 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 
 	// Dead player cannot drop items.
 	stage.Set(town.ECS, p.EntityID, stage.DeathComponent{KilledBy: uuid.New()})
-	if _, err := loot.DropFromInventory(town, p, 2, 5, nil); !errors.Is(err, ErrActorDead) {
+	if _, _, err := loot.DropFromInventory(town, p, 2, 5); !errors.Is(err, ErrActorDead) {
 		t.Fatalf("expected ErrActorDead when dead, got %v", err)
 	}
 }

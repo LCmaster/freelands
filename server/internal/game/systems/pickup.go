@@ -14,43 +14,50 @@ func NewPickup() *Pickup { return &Pickup{} }
 func (p *Pickup) Name() string { return "pickup" }
 
 // Pickup validates interaction range and collectibility, transfers the world item
-// into the actor's InventoryComponent, and removes the world entity only after
-// transfer succeeds.
-func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID stage.EntityID) (stage.ItemEntry, error) {
+// into the actor's InventoryComponent, removes the world entity, and returns an undo
+// closure that restores both inventory and the world entity on rollback.
+func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID stage.EntityID) (stage.ItemEntry, func(), error) {
 	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
-		return stage.ItemEntry{}, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
+		return stage.ItemEntry{}, nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
 	}
 
 	if err := s.ResolveInteractable(actorID, targetID, stage.ActionItemPickup); err != nil {
-		return stage.ItemEntry{}, err
+		return stage.ItemEntry{}, nil, err
 	}
 
 	itemCmp, ok := stage.Get[stage.ItemComponent](s.ECS, targetID)
 	if !ok {
-		return stage.ItemEntry{}, fmt.Errorf("%w: target is not a collectible item", stage.ErrNotInteractable)
+		return stage.ItemEntry{}, nil, fmt.Errorf("%w: target is not a collectible item", stage.ErrNotInteractable)
 	}
 	if err := itemCmp.Entry.Validate(s.ItemCatalog); err != nil {
-		return stage.ItemEntry{}, err
+		return stage.ItemEntry{}, nil, err
 	}
 	def, ok := s.ItemCatalog.Get(itemCmp.Entry.DefinitionID)
 	if !ok {
-		return stage.ItemEntry{}, fmt.Errorf("%w: unknown item definition %q", stage.ErrInvalidItem, itemCmp.Entry.DefinitionID)
+		return stage.ItemEntry{}, nil, fmt.Errorf("%w: unknown item definition %q", stage.ErrInvalidItem, itemCmp.Entry.DefinitionID)
 	}
 
 	inv, ok := stage.Get[stage.InventoryComponent](s.ECS, actorID)
 	if !ok {
-		return stage.ItemEntry{}, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
+		return stage.ItemEntry{}, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
+
+	prevInv := inv.Clone()
+	prevIdent, hadIdent := stage.Get[stage.IdentityComponent](s.ECS, targetID)
+	prevTr, hadTr := stage.Get[stage.Transform](s.ECS, targetID)
+	prevInteract, hadInteract := stage.Get[stage.InteractableComponent](s.ECS, targetID)
+	savedItem := *itemCmp
 
 	if def.IsStackable() {
 		if !inv.CanAddStack(def, itemCmp.Entry.Quantity) {
-			return stage.ItemEntry{}, stage.ErrInventoryFull
+			return stage.ItemEntry{}, nil, stage.ErrInventoryFull
 		}
 		if _, rem, err := inv.AddStack(def, itemCmp.Entry.Quantity); err != nil || rem != 0 {
+			*inv = prevInv
 			if err != nil {
-				return stage.ItemEntry{}, err
+				return stage.ItemEntry{}, nil, err
 			}
-			return stage.ItemEntry{}, stage.ErrInventoryFull
+			return stage.ItemEntry{}, nil, stage.ErrInventoryFull
 		}
 	} else {
 		inst := item.Item{
@@ -58,11 +65,24 @@ func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID stage.EntityID) (stage
 			DefinitionID: itemCmp.Entry.DefinitionID,
 		}
 		if _, err := inv.AddInstance(inst, def); err != nil {
-			return stage.ItemEntry{}, err
+			*inv = prevInv
+			return stage.ItemEntry{}, nil, err
 		}
 	}
 
 	transferred := itemCmp.Entry
 	s.RemoveEntity(targetID)
-	return transferred, nil
+
+	undo := func() {
+		*inv = prevInv
+		if hadIdent && hadTr && !s.ECS.HasEntity(targetID) {
+			s.SpawnEntity(targetID, prevIdent.Name, prevIdent.Kind, prevIdent.ArchetypeID, *prevTr)
+			stage.Set(s.ECS, targetID, savedItem)
+			if hadInteract {
+				stage.Set(s.ECS, targetID, *prevInteract)
+			}
+		}
+	}
+
+	return transferred, undo, nil
 }

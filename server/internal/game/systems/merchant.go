@@ -112,17 +112,16 @@ func (m *Merchant) Buy(
 	merchantEntityID stage.EntityID,
 	defID item.ItemDefinitionID,
 	qty int32,
-	persistFn func() error,
-) (stage.ItemEntry, error) {
+) (stage.ItemEntry, func(), error) {
 	if p == nil {
-		return stage.ItemEntry{}, stage.ErrEntityNotFound
+		return stage.ItemEntry{}, nil, stage.ErrEntityNotFound
 	}
 	_, _, offers, err := m.resolveMerchant(s, p.EntityID, merchantEntityID)
 	if err != nil {
-		return stage.ItemEntry{}, err
+		return stage.ItemEntry{}, nil, err
 	}
 	if qty <= 0 {
-		return stage.ItemEntry{}, stage.ErrInvalidQuantity
+		return stage.ItemEntry{}, nil, stage.ErrInvalidQuantity
 	}
 
 	offerIdx := -1
@@ -133,24 +132,24 @@ func (m *Merchant) Buy(
 		}
 	}
 	if offerIdx < 0 {
-		return stage.ItemEntry{}, ErrOfferNotFound
+		return stage.ItemEntry{}, nil, ErrOfferNotFound
 	}
 	offer := &offers[offerIdx]
 
 	def, ok := s.ItemCatalog.Get(defID)
 	if !ok {
-		return stage.ItemEntry{}, ErrOfferNotFound
+		return stage.ItemEntry{}, nil, ErrOfferNotFound
 	}
 	if !def.IsStackable() && qty != 1 {
-		return stage.ItemEntry{}, stage.ErrInvalidQuantity
+		return stage.ItemEntry{}, nil, stage.ErrInvalidQuantity
 	}
 	if offer.Stock >= 0 && offer.Stock < qty {
-		return stage.ItemEntry{}, ErrInsufficientStock
+		return stage.ItemEntry{}, nil, ErrInsufficientStock
 	}
 
 	inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if !ok {
-		return stage.ItemEntry{}, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
+		return stage.ItemEntry{}, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
 
 	totalCost := offer.Price * int64(qty)
@@ -158,10 +157,10 @@ func (m *Merchant) Buy(
 	if totalCost > 0 {
 		goldDef, ok = s.ItemCatalog.Get(item.GoldCoinDefinitionID)
 		if !ok {
-			return stage.ItemEntry{}, stage.ErrInvalidItem
+			return stage.ItemEntry{}, nil, stage.ErrInvalidItem
 		}
 		if totalCost > math.MaxInt32 || inv.TotalQuantity64(goldDef.ID) < totalCost {
-			return stage.ItemEntry{}, ErrInsufficientGold
+			return stage.ItemEntry{}, nil, ErrInsufficientGold
 		}
 	}
 
@@ -173,7 +172,7 @@ func (m *Merchant) Buy(
 	if totalCost > 0 {
 		if err := inv.RemoveStack(goldDef.ID, int32(totalCost)); err != nil {
 			*inv = prevInv
-			return stage.ItemEntry{}, ErrInsufficientGold
+			return stage.ItemEntry{}, nil, ErrInsufficientGold
 		}
 	}
 
@@ -181,27 +180,27 @@ func (m *Merchant) Buy(
 	if def.IsStackable() {
 		if !inv.CanAddStack(def, qty) {
 			*inv = prevInv
-			return stage.ItemEntry{}, stage.ErrInventoryFull
+			return stage.ItemEntry{}, nil, stage.ErrInventoryFull
 		}
 		_, rem, addErr := inv.AddStack(def, qty)
 		if addErr != nil || rem != 0 {
 			*inv = prevInv
-			return stage.ItemEntry{}, stage.ErrInventoryFull
+			return stage.ItemEntry{}, nil, stage.ErrInventoryFull
 		}
 		acquired = stage.ItemEntry{DefinitionID: def.ID, Quantity: qty}
 	} else {
 		if inv.EmptySlotCount() < 1 {
 			*inv = prevInv
-			return stage.ItemEntry{}, stage.ErrInventoryFull
+			return stage.ItemEntry{}, nil, stage.ErrInventoryFull
 		}
 		inst, instErr := item.NewItemInstance(def)
 		if instErr != nil {
 			*inv = prevInv
-			return stage.ItemEntry{}, instErr
+			return stage.ItemEntry{}, nil, instErr
 		}
 		if _, addErr := inv.AddInstance(inst, def); addErr != nil {
 			*inv = prevInv
-			return stage.ItemEntry{}, addErr
+			return stage.ItemEntry{}, nil, addErr
 		}
 		acquired = stage.ItemEntry{DefinitionID: def.ID, InstanceID: inst.ID, Quantity: 1}
 	}
@@ -211,16 +210,12 @@ func (m *Merchant) Buy(
 	}
 	p.Inventory = inv.Clone()
 
-	if persistFn != nil {
-		if persistErr := persistFn(); persistErr != nil {
-			*inv = prevInv
-			p.Inventory = prevInv.Clone()
-			offer.Stock = prevStock
-			return stage.ItemEntry{}, persistErr
-		}
+	undo := func() {
+		*inv = prevInv
+		p.Inventory = prevInv.Clone()
+		offer.Stock = prevStock
 	}
-
-	return acquired, nil
+	return acquired, undo, nil
 }
 
 func (m *Merchant) Sell(
@@ -229,72 +224,67 @@ func (m *Merchant) Sell(
 	merchantEntityID stage.EntityID,
 	invSlot int,
 	qty int32,
-	persistFn func() error,
-) (int64, error) {
+) (int64, func(), error) {
 	if p == nil {
-		return 0, stage.ErrEntityNotFound
+		return 0, nil, stage.ErrEntityNotFound
 	}
 	if _, _, _, err := m.resolveMerchant(s, p.EntityID, merchantEntityID); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if qty <= 0 {
-		return 0, stage.ErrInvalidQuantity
+		return 0, nil, stage.ErrInvalidQuantity
 	}
 
 	inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if !ok {
-		return 0, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
+		return 0, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
 	if invSlot < 0 || invSlot >= len(inv.Slots) {
-		return 0, stage.ErrInvalidSlot
+		return 0, nil, stage.ErrInvalidSlot
 	}
 	entry := inv.Slots[invSlot]
 	if entry.IsEmpty() {
-		return 0, stage.ErrItemNotFound
+		return 0, nil, stage.ErrItemNotFound
 	}
 	if qty > entry.Quantity {
-		return 0, stage.ErrInsufficientQuantity
+		return 0, nil, stage.ErrInsufficientQuantity
 	}
 	if !entry.InstanceID.IsNil() && qty != 1 {
-		return 0, stage.ErrInvalidQuantity
+		return 0, nil, stage.ErrInvalidQuantity
 	}
 
 	def, ok := s.ItemCatalog.Get(entry.DefinitionID)
 	if !ok {
-		return 0, stage.ErrInvalidItem
+		return 0, nil, stage.ErrInvalidItem
 	}
 	if def.IsCurrency() {
-		return 0, ErrCannotSellCurrency
+		return 0, nil, ErrCannotSellCurrency
 	}
 	goldDef, ok := s.ItemCatalog.Get(item.GoldCoinDefinitionID)
 	if !ok {
-		return 0, stage.ErrInvalidItem
+		return 0, nil, stage.ErrInvalidItem
 	}
 
 	earned := SellUnitPrice(def) * int64(qty)
 	if earned <= 0 || earned > math.MaxInt32 {
-		return 0, stage.ErrInvalidQuantity
+		return 0, nil, stage.ErrInvalidQuantity
 	}
 
 	prevInv := inv.Clone()
 
 	// Remove sold items first so selling a whole slot/instance frees room for earned coins.
 	if _, err := inv.RemoveFromSlot(invSlot, qty); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if _, rem, addErr := inv.AddStack(goldDef, int32(earned)); addErr != nil || rem != 0 {
 		*inv = prevInv
-		return 0, stage.ErrInventoryFull
+		return 0, nil, stage.ErrInventoryFull
 	}
 	p.Inventory = inv.Clone()
 
-	if persistFn != nil {
-		if persistErr := persistFn(); persistErr != nil {
-			*inv = prevInv
-			p.Inventory = prevInv.Clone()
-			return 0, persistErr
-		}
+	undo := func() {
+		*inv = prevInv
+		p.Inventory = prevInv.Clone()
 	}
-
-	return earned, nil
+	return earned, undo, nil
 }

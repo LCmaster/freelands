@@ -34,7 +34,7 @@ func TestPickupWorldItems(t *testing.T) {
 
 	// Non-interactable display leather cap cannot be collected.
 	capID := uuid.MustParse("55555555-0000-4000-8000-000000000008")
-	if _, err := pickup.Pickup(outfitter, actorID, capID); !errors.Is(err, stage.ErrNotInteractable) {
+	if _, _, err := pickup.Pickup(outfitter, actorID, capID); !errors.Is(err, stage.ErrNotInteractable) {
 		t.Fatalf("expected ErrNotInteractable for display cap, got %v", err)
 	}
 	if !outfitter.ECS.HasEntity(capID) {
@@ -43,7 +43,7 @@ func TestPickupWorldItems(t *testing.T) {
 
 	// Out-of-range pickup fails without removing item.
 	stage.Set(outfitter.ECS, actorID, stage.NewTransform(stage.Vec3{X: 1, Z: 1}))
-	if _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrOutOfRange) {
+	if _, _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrOutOfRange) {
 		t.Fatalf("expected ErrOutOfRange, got %v", err)
 	}
 	if !outfitter.ECS.HasEntity(daggerID) {
@@ -53,7 +53,7 @@ func TestPickupWorldItems(t *testing.T) {
 	// Move in range, but dead actor cannot pick up.
 	stage.Set(outfitter.ECS, actorID, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
 	stage.Set(outfitter.ECS, actorID, stage.DeathComponent{})
-	if _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrNotInteractable) {
+	if _, _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrNotInteractable) {
 		t.Fatalf("expected ErrNotInteractable for dead actor, got %v", err)
 	}
 	stage.Remove[stage.DeathComponent](outfitter.ECS, actorID)
@@ -63,7 +63,7 @@ func TestPickupWorldItems(t *testing.T) {
 	invPtr, _ := stage.Get[stage.InventoryComponent](outfitter.ECS, actorID)
 	invPtr.Slots[0] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 20}
 	invPtr.Slots[1] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 20}
-	if _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrInventoryFull) {
+	if _, _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrInventoryFull) {
 		t.Fatalf("expected ErrInventoryFull, got %v", err)
 	}
 	if !outfitter.ECS.HasEntity(daggerID) {
@@ -72,7 +72,7 @@ func TestPickupWorldItems(t *testing.T) {
 
 	// Free slot 1 and pick up dagger -> removes world entity and preserves InstanceID.
 	invPtr.Slots[1] = stage.ItemEntry{}
-	entry, err := pickup.Pickup(outfitter, actorID, daggerID)
+	entry, undoDagger, err := pickup.Pickup(outfitter, actorID, daggerID)
 	if err != nil {
 		t.Fatalf("Pickup(dagger) failed: %v", err)
 	}
@@ -86,12 +86,22 @@ func TestPickupWorldItems(t *testing.T) {
 		t.Fatalf("expected dagger instance %s in player inventory", expectedInstanceID)
 	}
 
+	// Undo restores world item entity + interactable component and removes from inventory; then re-pick up.
+	undoDagger()
+	if !outfitter.ECS.HasEntity(daggerID) || invPtr.HasInstance(expectedInstanceID) {
+		t.Fatal("expected Pickup undo to resurrect world dagger and clear inventory")
+	}
+	entry, _, err = pickup.Pickup(outfitter, actorID, daggerID)
+	if err != nil || entry.InstanceID != expectedInstanceID {
+		t.Fatalf("re-Pickup(dagger) failed: %+v, %v", entry, err)
+	}
+
 	// Stackable world item merges into slot 0 (which has room for more? Replace slot 0 with qty 5 and test merge!).
 	invPtr.Slots[0] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 5}
 	tailWorldID := outfitter.SpawnItem(uuid.Nil, "", ratTailDef, 4, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
 	stage.Set(outfitter.ECS, tailWorldID, stage.InteractableComponent{Action: stage.ActionItemPickup, Label: "Pick up Rat Tail", Range: 2.5})
 
-	tailEntry, err := pickup.Pickup(outfitter, actorID, tailWorldID)
+	tailEntry, _, err := pickup.Pickup(outfitter, actorID, tailWorldID)
 	if err != nil {
 		t.Fatalf("Pickup(rat_tail) failed: %v", err)
 	}

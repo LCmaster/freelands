@@ -29,21 +29,65 @@ func newGameAdapter(h *hub, bus *events.Bus, log *logger.Logger) *gameAdapter {
 	}
 }
 
+func (a *gameAdapter) sendEvent(sessionID netevents.SessionID, action protocol.Action, payload any, reliable bool) {
+	msg, err := protocol.NewEvent(action, payload)
+	if err != nil {
+		a.logger.Error("Failed to encode outbound event", logger.String("action", action.String()), logger.Err(err))
+		return
+	}
+	if reliable {
+		a.hub.Send(sessionID, msg)
+	} else {
+		a.hub.SendSnapshot(sessionID, msg)
+	}
+}
+
+func (a *gameAdapter) broadcastEvent(recipients []netevents.SessionID, action protocol.Action, payload any, reliable bool) {
+	if len(recipients) == 0 {
+		return
+	}
+	msg, err := protocol.NewEvent(action, payload)
+	if err != nil {
+		a.logger.Error("Failed to encode broadcast event", logger.String("action", action.String()), logger.Err(err))
+		return
+	}
+	for _, sid := range recipients {
+		if reliable {
+			a.hub.Send(sid, msg)
+		} else {
+			a.hub.SendSnapshot(sid, msg)
+		}
+	}
+}
+
+func (a *gameAdapter) sendResponse(sessionID netevents.SessionID, reqID string, action protocol.Action, payload any) {
+	msg, err := protocol.NewResponse(action, reqID, payload)
+	if err != nil {
+		a.logger.Error("Failed to encode response", logger.String("action", action.String()), logger.Err(err))
+		return
+	}
+	a.hub.Send(sessionID, msg)
+}
+
+func (a *gameAdapter) parseUUIDField(sessionID netevents.SessionID, reqID, raw, field string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		a.hub.Send(sessionID, protocol.NewError(reqID, protocol.ErrInvalidPayload, field+" must be a valid UUID."))
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
 func (a *gameAdapter) subscribe() []func() {
 	if a.bus == nil {
 		return nil
 	}
 	return []func(){
 		events.On(a.bus, func(evt gameevents.StageLoadAssigned) {
-			msg, err := protocol.NewEvent(protocol.ActionStageLoad, protocol.LoadStagePayload{
+			a.sendEvent(evt.SessionID, protocol.ActionStageLoad, protocol.LoadStagePayload{
 				StageID:   evt.StageID.String(),
 				StageName: evt.StageName,
-			})
-			if err != nil {
-				a.logger.Error("Failed to encode stage.load event", logger.Err(err))
-				return
-			}
-			a.hub.Send(evt.SessionID, msg)
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.StageSnapshotUpdated) {
 			payload := protocol.StageSnapshotPayload{
@@ -54,18 +98,7 @@ func (a *gameAdapter) subscribe() []func() {
 			if evt.LocalEntityID != uuid.Nil {
 				payload.LocalEntityID = evt.LocalEntityID.String()
 			}
-			msg, err := protocol.NewEvent(protocol.ActionSnapshot, payload)
-			if err != nil {
-				a.logger.Error("Failed to encode snapshot event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				if evt.Initial {
-					a.hub.Send(sid, msg)
-				} else {
-					a.hub.SendSnapshot(sid, msg)
-				}
-			}
+			a.broadcastEvent(evt.Recipients, protocol.ActionSnapshot, payload, evt.Initial)
 		}),
 		events.On(a.bus, func(evt gameevents.PlayerResourcesUpdated) {
 			payload := protocol.PlayerResourcesPayload{
@@ -78,74 +111,39 @@ func (a *gameAdapter) subscribe() []func() {
 					Maximum: evt.Stamina.Maximum,
 				}
 			}
-			msg, err := protocol.NewEvent(protocol.ActionPlayerResources, payload)
-			if err != nil {
-				a.logger.Error("Failed to encode player.resources event", logger.Err(err))
-				return
-			}
-			if evt.Reliable {
-				a.hub.Send(evt.SessionID, msg)
-			} else {
-				a.hub.SendSnapshot(evt.SessionID, msg)
-			}
+			a.sendEvent(evt.SessionID, protocol.ActionPlayerResources, payload, evt.Reliable)
 		}),
 		events.On(a.bus, func(evt gameevents.PlayerJoinedStage) {
-			msg, err := protocol.NewEvent(protocol.ActionPlayerJoined, protocol.PlayerJoinedPayload{
+			a.broadcastEvent(evt.Recipients, protocol.ActionPlayerJoined, protocol.PlayerJoinedPayload{
 				StageID:     evt.StageID.String(),
 				CharacterID: evt.CharacterID.String(),
 				PlayerName:  evt.PlayerName,
 				Entity:      a.encodeEntityView(evt.Entity),
-			})
-			if err != nil {
-				a.logger.Error("Failed to encode player.joined event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				a.hub.Send(sid, msg)
-			}
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.PlayerLeftStage) {
 			var entityIDStr string
 			if evt.EntityID != uuid.Nil {
 				entityIDStr = evt.EntityID.String()
 			}
-			msg, err := protocol.NewEvent(protocol.ActionPlayerLeft, protocol.PlayerLeftPayload{
+			a.broadcastEvent(evt.Recipients, protocol.ActionPlayerLeft, protocol.PlayerLeftPayload{
 				StageID:     evt.StageID.String(),
 				CharacterID: evt.CharacterID.String(),
 				EntityID:    entityIDStr,
-			})
-			if err != nil {
-				a.logger.Error("Failed to encode player.left event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				a.hub.Send(sid, msg)
-			}
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.ChatMessageBroadcast) {
-			msg, err := protocol.NewEvent(protocol.ActionChatMessage, protocol.ChatEventPayload{
+			a.broadcastEvent(evt.Recipients, protocol.ActionChatMessage, protocol.ChatEventPayload{
 				StageID:     evt.StageID.String(),
 				CharacterID: evt.CharacterID.String(),
 				PlayerName:  evt.PlayerName,
 				Text:        evt.Text,
-			})
-			if err != nil {
-				a.logger.Error("Failed to encode chat.message event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				a.hub.Send(sid, msg)
-			}
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.MoveResolved) {
-			msg, err := protocol.NewResponse(protocol.ActionPlayerMove, evt.CorrelationID, protocol.MoveResponsePayload{
+			a.sendResponse(evt.SessionID, evt.CorrelationID, protocol.ActionPlayerMove, protocol.MoveResponsePayload{
 				Success: evt.Success,
 			})
-			if err != nil {
-				a.logger.Error("Failed to encode move response", logger.Err(err))
-				return
-			}
-			a.hub.Send(evt.SessionID, msg)
 		}),
 		events.On(a.bus, func(evt gameevents.InteractionResolved) {
 			action, ok := mapInteractionAction(evt.Action)
@@ -160,16 +158,11 @@ func (a *gameAdapter) subscribe() []func() {
 				}
 				return
 			}
-			msg, err := protocol.NewResponse(action, evt.CorrelationID, protocol.InteractResponsePayload{
+			a.sendResponse(evt.SessionID, evt.CorrelationID, action, protocol.InteractResponsePayload{
 				TargetID: evt.TargetID.String(),
 				Success:  evt.Success,
 				Message:  evt.Message,
 			})
-			if err != nil {
-				a.logger.Error("Failed to encode interact response", logger.String("action", action.String()), logger.Err(err))
-				return
-			}
-			a.hub.Send(evt.SessionID, msg)
 		}),
 		events.On(a.bus, func(evt gameevents.ActionRejected) {
 			a.hub.Send(evt.SessionID, protocol.NewError(evt.CorrelationID, mapRejectionCode(evt.Code), evt.Message))
@@ -190,17 +183,10 @@ func (a *gameAdapter) subscribe() []func() {
 			if evt.KillerID != uuid.Nil {
 				payload.KillerID = evt.KillerID.String()
 			}
-			msg, err := protocol.NewEvent(protocol.ActionEntityDied, payload)
-			if err != nil {
-				a.logger.Error("Failed to encode entity.died event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				a.hub.Send(sid, msg)
-			}
+			a.broadcastEvent(evt.Recipients, protocol.ActionEntityDied, payload, true)
 		}),
 		events.On(a.bus, func(evt gameevents.PlayerRespawned) {
-			payload := protocol.PlayerRespawnedPayload{
+			a.broadcastEvent(evt.Recipients, protocol.ActionPlayerRespawned, protocol.PlayerRespawnedPayload{
 				StageID:     evt.StageID.String(),
 				CharacterID: evt.CharacterID.String(),
 				EntityID:    evt.EntityID.String(),
@@ -215,58 +201,29 @@ func (a *gameAdapter) subscribe() []func() {
 					Z: evt.Rotation.Z,
 					W: evt.Rotation.W,
 				},
-			}
-			msg, err := protocol.NewEvent(protocol.ActionPlayerRespawned, payload)
-			if err != nil {
-				a.logger.Error("Failed to encode player.respawned event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				a.hub.Send(sid, msg)
-			}
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.AttackStarted) {
-			msg, err := protocol.NewEvent(protocol.ActionAttackStarted, protocol.AttackStartedPayload{
+			a.broadcastEvent(evt.Recipients, protocol.ActionAttackStarted, protocol.AttackStartedPayload{
 				StageID:    evt.StageID.String(),
 				AttackerID: evt.AttackerID.String(),
 				TargetID:   evt.TargetID.String(),
-			})
-			if err != nil {
-				a.logger.Error("Failed to encode attack.started event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				a.hub.Send(sid, msg)
-			}
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.AttackExecuted) {
-			msg, err := protocol.NewEvent(protocol.ActionAttackExecuted, protocol.AttackExecutedPayload{
+			a.broadcastEvent(evt.Recipients, protocol.ActionAttackExecuted, protocol.AttackExecutedPayload{
 				StageID:    evt.StageID.String(),
 				AttackerID: evt.AttackerID.String(),
 				TargetID:   evt.TargetID.String(),
 				Damage:     evt.Damage,
-			})
-			if err != nil {
-				a.logger.Error("Failed to encode attack.executed event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				a.hub.Send(sid, msg)
-			}
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.AttackStopped) {
-			msg, err := protocol.NewEvent(protocol.ActionAttackStopped, protocol.AttackStoppedPayload{
+			a.broadcastEvent(evt.Recipients, protocol.ActionAttackStopped, protocol.AttackStoppedPayload{
 				StageID:    evt.StageID.String(),
 				AttackerID: evt.AttackerID.String(),
 				TargetID:   evt.TargetID.String(),
-			})
-			if err != nil {
-				a.logger.Error("Failed to encode attack.stopped event", logger.Err(err))
-				return
-			}
-			for _, sid := range evt.Recipients {
-				a.hub.Send(sid, msg)
-			}
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.PlayerInventoryUpdated) {
 			slots := make([]protocol.InventorySlotSnapshot, 0, len(evt.Slots))
@@ -280,18 +237,13 @@ func (a *gameAdapter) subscribe() []func() {
 			for slot, it := range evt.Equipment {
 				eq[slot] = encodeItemSummary(it)
 			}
-			msg, err := protocol.NewEvent(protocol.ActionPlayerInventory, protocol.PlayerInventoryPayload{
+			a.sendEvent(evt.SessionID, protocol.ActionPlayerInventory, protocol.PlayerInventoryPayload{
 				StageID:   evt.StageID.String(),
 				EntityID:  evt.EntityID.String(),
 				Capacity:  evt.Capacity,
 				Slots:     slots,
 				Equipment: eq,
-			})
-			if err != nil {
-				a.logger.Error("Failed to encode player.inventory event", logger.Err(err))
-				return
-			}
-			a.hub.Send(evt.SessionID, msg)
+			}, true)
 		}),
 		events.On(a.bus, func(evt gameevents.ContainerResolved) {
 			action, ok := mapContainerAction(evt.Action)
@@ -312,43 +264,28 @@ func (a *gameAdapter) subscribe() []func() {
 					Item: encodeItemSummary(it.Item),
 				})
 			}
-			msg, err := protocol.NewResponse(action, evt.CorrelationID, protocol.ContainerResponsePayload{
+			a.sendResponse(evt.SessionID, evt.CorrelationID, action, protocol.ContainerResponsePayload{
 				TargetID: evt.TargetID.String(),
 				Name:     evt.Name,
 				Items:    items,
 			})
-			if err != nil {
-				a.logger.Error("Failed to encode container response", logger.String("action", action.String()), logger.Err(err))
-				return
-			}
-			a.hub.Send(evt.SessionID, msg)
 		}),
 		events.On(a.bus, func(evt gameevents.InventoryUseResolved) {
-			msg, err := protocol.NewResponse(protocol.ActionInventoryUse, evt.CorrelationID, protocol.InventoryUseResponsePayload{
+			a.sendResponse(evt.SessionID, evt.CorrelationID, protocol.ActionInventoryUse, protocol.InventoryUseResponsePayload{
 				Slot:            evt.Slot,
 				ItemID:          evt.ItemID,
 				HealthRestored:  evt.HealthRestored,
 				StaminaRestored: evt.StaminaRestored,
 				CooldownMs:      evt.CooldownMs,
 			})
-			if err != nil {
-				a.logger.Error("Failed to encode inventory.use response", logger.Err(err))
-				return
-			}
-			a.hub.Send(evt.SessionID, msg)
 		}),
 		events.On(a.bus, func(evt gameevents.InventoryDropResolved) {
-			msg, err := protocol.NewResponse(protocol.ActionInventoryDrop, evt.CorrelationID, protocol.InventoryDropResponsePayload{
+			a.sendResponse(evt.SessionID, evt.CorrelationID, protocol.ActionInventoryDrop, protocol.InventoryDropResponsePayload{
 				Slot:     evt.Slot,
 				ItemID:   evt.ItemID,
 				Quantity: evt.Quantity,
 				BagID:    evt.BagID.String(),
 			})
-			if err != nil {
-				a.logger.Error("Failed to encode inventory.drop response", logger.Err(err))
-				return
-			}
-			a.hub.Send(evt.SessionID, msg)
 		}),
 		events.On(a.bus, func(evt gameevents.MerchantResolved) {
 			action, ok := mapMerchantAction(evt.Action)
@@ -370,17 +307,12 @@ func (a *gameAdapter) subscribe() []func() {
 					Stock: o.Stock,
 				})
 			}
-			msg, err := protocol.NewResponse(action, evt.CorrelationID, protocol.MerchantResponsePayload{
+			a.sendResponse(evt.SessionID, evt.CorrelationID, action, protocol.MerchantResponsePayload{
 				TargetID: evt.TargetID.String(),
 				Name:     evt.Name,
 				Greeting: evt.Greeting,
 				Offers:   offers,
 			})
-			if err != nil {
-				a.logger.Error("Failed to encode merchant response", logger.String("action", action.String()), logger.Err(err))
-				return
-			}
-			a.hub.Send(evt.SessionID, msg)
 		}),
 	}
 }
@@ -401,9 +333,8 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.sendDecodeError(sessionID, msg.RequestID, err)
 			return
 		}
-		stageID, err := uuid.Parse(req.StageID)
-		if err != nil {
-			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "stage_id must be a valid UUID."))
+		stageID, ok := a.parseUUIDField(sessionID, msg.RequestID, req.StageID, "stage_id")
+		if !ok {
 			return
 		}
 		a.bus.Publish(gameevents.StageLoadedRequested{
@@ -443,9 +374,8 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.sendDecodeError(sessionID, msg.RequestID, err)
 			return
 		}
-		targetID, err := uuid.Parse(req.TargetID)
-		if err != nil {
-			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
+		targetID, ok := a.parseUUIDField(sessionID, msg.RequestID, req.TargetID, "target_id")
+		if !ok {
 			return
 		}
 		switch msg.Action {
@@ -524,9 +454,8 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.sendDecodeError(sessionID, msg.RequestID, err)
 			return
 		}
-		targetID, err := uuid.Parse(req.TargetID)
-		if err != nil {
-			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
+		targetID, ok := a.parseUUIDField(sessionID, msg.RequestID, req.TargetID, "target_id")
+		if !ok {
 			return
 		}
 		var qty int32
@@ -547,9 +476,8 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.sendDecodeError(sessionID, msg.RequestID, err)
 			return
 		}
-		targetID, err := uuid.Parse(req.TargetID)
-		if err != nil {
-			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
+		targetID, ok := a.parseUUIDField(sessionID, msg.RequestID, req.TargetID, "target_id")
+		if !ok {
 			return
 		}
 		a.bus.Publish(gameevents.MerchantBuyRequested{
@@ -566,9 +494,8 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.sendDecodeError(sessionID, msg.RequestID, err)
 			return
 		}
-		targetID, err := uuid.Parse(req.TargetID)
-		if err != nil {
-			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
+		targetID, ok := a.parseUUIDField(sessionID, msg.RequestID, req.TargetID, "target_id")
+		if !ok {
 			return
 		}
 		a.bus.Publish(gameevents.MerchantSellRequested{

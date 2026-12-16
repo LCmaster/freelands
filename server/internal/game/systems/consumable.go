@@ -44,53 +44,52 @@ func (c *Consumable) now() time.Time {
 }
 
 // Use consumes 1 unit from invSlot, applies instant Health/Stamina restoration,
-// sets the shared consumable cooldown, and persists state atomically.
+// sets the shared consumable cooldown, and returns an undo closure for rollback.
 func (c *Consumable) Use(
 	s *stage.Stage,
 	p *stage.Player,
 	invSlot int,
-	persistFn func() error,
-) (ConsumableResult, error) {
+) (ConsumableResult, func(), error) {
 	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
-		return ConsumableResult{}, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
+		return ConsumableResult{}, nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
 	}
 	if p == nil || p.EntityID == uuid.Nil || !s.ECS.HasEntity(p.EntityID) {
-		return ConsumableResult{}, stage.ErrEntityNotFound
+		return ConsumableResult{}, nil, stage.ErrEntityNotFound
 	}
 	if stage.Has[stage.DeathComponent](s.ECS, p.EntityID) {
-		return ConsumableResult{}, ErrActorDead
+		return ConsumableResult{}, nil, ErrActorDead
 	}
 
 	health, hasHealth := stage.Get[stage.HealthComponent](s.ECS, p.EntityID)
 	if hasHealth && health.IsDead() {
-		return ConsumableResult{}, ErrActorDead
+		return ConsumableResult{}, nil, ErrActorDead
 	}
 	stamina, hasStamina := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID)
 
 	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if !hasInv {
-		return ConsumableResult{}, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
+		return ConsumableResult{}, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
 	if invSlot < 0 || invSlot >= len(inv.Slots) {
-		return ConsumableResult{}, stage.ErrInvalidSlot
+		return ConsumableResult{}, nil, stage.ErrInvalidSlot
 	}
 	entry := inv.Slots[invSlot]
 	if entry.IsEmpty() {
-		return ConsumableResult{}, stage.ErrItemNotFound
+		return ConsumableResult{}, nil, stage.ErrItemNotFound
 	}
 
 	def, ok := s.ItemCatalog.Get(entry.DefinitionID)
 	if !ok {
-		return ConsumableResult{}, stage.ErrInvalidItem
+		return ConsumableResult{}, nil, stage.ErrInvalidItem
 	}
 	if !def.IsConsumable() {
-		return ConsumableResult{}, ErrNotConsumable
+		return ConsumableResult{}, nil, ErrNotConsumable
 	}
 
 	now := c.now()
 	prevCD, hadCD := stage.Get[stage.ConsumableCooldownComponent](s.ECS, p.EntityID)
 	if hadCD && now.Before(prevCD.ReadyAt) {
-		return ConsumableResult{}, ErrConsumableOnCooldown
+		return ConsumableResult{}, nil, ErrConsumableOnCooldown
 	}
 
 	var healed int32
@@ -104,10 +103,10 @@ func (c *Consumable) Use(
 	}
 
 	if healed == 0 && staminaRestored == 0 {
-		return ConsumableResult{}, ErrResourceAlreadyFull
+		return ConsumableResult{}, nil, ErrResourceAlreadyFull
 	}
 
-	// Snapshot pre-mutation state so persistence errors roll back atomically.
+	// Snapshot pre-mutation state for rollback.
 	prevInv := inv.Clone()
 	var prevHealth stage.HealthComponent
 	if hasHealth {
@@ -124,7 +123,7 @@ func (c *Consumable) Use(
 	prevReadyAt := p.ConsumableReadyAt
 
 	if _, err := inv.RemoveFromSlot(invSlot, 1); err != nil {
-		return ConsumableResult{}, err
+		return ConsumableResult{}, nil, err
 	}
 	if healed > 0 && hasHealth {
 		health.Current += healed
@@ -143,26 +142,23 @@ func (c *Consumable) Use(
 	}
 	p.Inventory = inv.Clone()
 
-	if persistFn != nil {
-		if persistErr := persistFn(); persistErr != nil {
-			*inv = prevInv
-			p.Inventory = prevInv.Clone()
-			if hasHealth {
-				*health = prevHealth
-				p.Health = prevHealth
-			}
-			if hasStamina {
-				*stamina = prevStamina
-				p.Stamina = prevStamina
-			}
-			if hadCD {
-				stage.Set(s.ECS, p.EntityID, savedCD)
-			} else {
-				stage.Remove[stage.ConsumableCooldownComponent](s.ECS, p.EntityID)
-			}
-			p.ConsumableReadyAt = prevReadyAt
-			return ConsumableResult{}, persistErr
+	undo := func() {
+		*inv = prevInv
+		p.Inventory = prevInv.Clone()
+		if hasHealth {
+			*health = prevHealth
+			p.Health = prevHealth
 		}
+		if hasStamina {
+			*stamina = prevStamina
+			p.Stamina = prevStamina
+		}
+		if hadCD {
+			stage.Set(s.ECS, p.EntityID, savedCD)
+		} else {
+			stage.Remove[stage.ConsumableCooldownComponent](s.ECS, p.EntityID)
+		}
+		p.ConsumableReadyAt = prevReadyAt
 	}
 
 	return ConsumableResult{
@@ -170,5 +166,5 @@ func (c *Consumable) Use(
 		HealthRestored:  healed,
 		StaminaRestored: staminaRestored,
 		Cooldown:        cdDur,
-	}, nil
+	}, undo, nil
 }

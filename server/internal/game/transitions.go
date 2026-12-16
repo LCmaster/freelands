@@ -1,0 +1,214 @@
+package game
+
+import (
+	"github.com/LCmaster/freelands/server/internal/character"
+	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/logger"
+	"github.com/google/uuid"
+)
+
+func clearRespawnRequested(s *stage.Stage, entityID stage.EntityID) {
+	if s == nil || s.ECS == nil || entityID == uuid.Nil {
+		return
+	}
+	if death, ok := stage.Get[stage.DeathComponent](s.ECS, entityID); ok && death.RespawnRequested {
+		death.RespawnRequested = false
+		stage.Set(s.ECS, entityID, *death)
+	}
+}
+
+func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
+	stg, ok := g.stages[evt.StageID]
+	if !ok {
+		return
+	}
+
+	if g.lootSys != nil {
+		g.lootSys.GenerateForCreature(stg, evt.EntityID)
+	}
+
+	recipients := g.router.stageRecipients(stg, character.CharacterID{})
+	if len(recipients) == 0 {
+		return
+	}
+
+	g.bus.Publish(gameevents.EntityDied{
+		Recipients: recipients,
+		StageID:    uuid.UUID(evt.StageID),
+		EntityID:   uuid.UUID(evt.EntityID),
+		KillerID:   uuid.UUID(evt.KillerEntityID),
+	})
+}
+
+func (g *Game) handlePlayerRespawn(evt stage.PlayerRespawnEvent) {
+	if evt.FromStage == nil {
+		return
+	}
+	currentStage, ok := g.stages[evt.FromStage.ID]
+	if !ok || currentStage != evt.FromStage {
+		clearRespawnRequested(evt.FromStage, evt.EntityID)
+		return
+	}
+
+	sess, ok := g.sessions.getByPlayer(evt.CharacterID)
+	if !ok || sess.player == nil || sess.state != sessionStateStageLoaded || sess.stageID != currentStage.ID || sess.player.EntityID != evt.EntityID {
+		clearRespawnRequested(currentStage, evt.EntityID)
+		return
+	}
+
+	destStage, ok := g.stages[evt.ToStageID]
+	if !ok {
+		g.logger.Error("Respawn destination stage not found",
+			logger.String("character_id", evt.CharacterID.String()),
+			logger.String("stage_id", evt.ToStageID.String()),
+		)
+		clearRespawnRequested(currentStage, evt.EntityID)
+		return
+	}
+
+	spawn := evt.ToSpawnPoint
+	if spawn == "" {
+		spawn = stage.DefaultSpawnPoint
+	}
+	if _, ok := destStage.SpawnPoints[spawn]; !ok {
+		g.logger.Error("Invalid respawn spawn point",
+			logger.String("character_id", evt.CharacterID.String()),
+			logger.String("stage", destStage.Name),
+			logger.String("spawn", string(spawn)),
+		)
+		clearRespawnRequested(currentStage, evt.EntityID)
+		return
+	}
+
+	if currentStage.ID == destStage.ID {
+		g.relocateInStage(currentStage, sess, spawn)
+		return
+	}
+
+	currentStage.Events.Emit(stage.StageTransitionEvent{
+		FromStage:     currentStage,
+		TargetID:      evt.EntityID,
+		CharacterID:   evt.CharacterID,
+		TargetStageID: destStage.ID,
+		TargetSpawn:   spawn,
+	})
+}
+
+func (g *Game) relocateInStage(s *stage.Stage, sess *playerSession, spawn stage.SpawnPointID) {
+	if s == nil || sess == nil || sess.player == nil {
+		return
+	}
+	entityID := sess.player.EntityID
+	if err := s.RespawnPlayer(sess.player, spawn); err != nil {
+		g.logger.Error("Failed to respawn player in same stage",
+			logger.String("character_id", sess.player.ID.String()),
+			logger.String("stage", s.Name),
+			logger.Err(err),
+		)
+		clearRespawnRequested(s, entityID)
+		return
+	}
+
+	tr, ok := stage.Get[stage.Transform](s.ECS, entityID)
+	if !ok {
+		return
+	}
+
+	if recipients := g.router.stageRecipients(s, character.CharacterID{}); len(recipients) > 0 {
+		g.bus.Publish(gameevents.PlayerRespawned{
+			Recipients:  recipients,
+			StageID:     uuid.UUID(s.ID),
+			CharacterID: uuid.UUID(sess.player.ID),
+			EntityID:    uuid.UUID(entityID),
+			Position: gameevents.Vec3{
+				X: tr.Position.X,
+				Y: tr.Position.Y,
+				Z: tr.Position.Z,
+			},
+			Rotation: gameevents.Quat{
+				X: tr.Rotation.X,
+				Y: tr.Rotation.Y,
+				Z: tr.Rotation.Z,
+				W: tr.Rotation.W,
+			},
+		})
+	}
+	publishPlayerResources(g.bus, s, sess, true, true)
+}
+
+func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
+	if evt.FromStage == nil {
+		return
+	}
+	sess, ok := g.sessions.getByPlayer(evt.CharacterID)
+	if !ok || sess.player == nil {
+		clearRespawnRequested(evt.FromStage, evt.TargetID)
+		return
+	}
+	if sess.state != sessionStateStageLoaded ||
+		sess.stageID != evt.FromStage.ID ||
+		sess.player.EntityID != evt.TargetID {
+		clearRespawnRequested(evt.FromStage, evt.TargetID)
+		return
+	}
+
+	destStage, ok := g.stages[evt.TargetStageID]
+	if !ok {
+		clearRespawnRequested(evt.FromStage, evt.TargetID)
+		if sess.disconnectedAt.IsZero() {
+			g.router.reject(sess.sessionID, "", gameevents.RejectionStageNotFound, "Destination stage does not exist.")
+		}
+		return
+	}
+
+	spawn := evt.TargetSpawn
+	if spawn == "" {
+		spawn = stage.DefaultSpawnPoint
+	}
+	if _, ok := destStage.SpawnPoints[spawn]; !ok {
+		clearRespawnRequested(evt.FromStage, evt.TargetID)
+		g.logger.Error("Invalid transition spawn point",
+			logger.String("stage", destStage.Name),
+			logger.String("spawn", string(spawn)),
+		)
+		return
+	}
+
+	if evt.FromStage.ID == destStage.ID {
+		g.relocateInStage(evt.FromStage, sess, spawn)
+		return
+	}
+
+	entityID := sess.player.EntityID
+	recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID)
+	evt.FromStage.RemovePlayer(sess.player.ID)
+	g.cleanupCombatForDepartedPlayer(evt.FromStage, entityID, recipients)
+	if len(recipients) > 0 {
+		g.bus.Publish(gameevents.PlayerLeftStage{
+			Recipients:  recipients,
+			StageID:     uuid.UUID(evt.FromStage.ID),
+			CharacterID: uuid.UUID(sess.player.ID),
+			EntityID:    uuid.UUID(entityID),
+		})
+	}
+
+	sess.stageID = stage.StageID{}
+	sess.pendingStageID = destStage.ID
+	sess.pendingSpawn = spawn
+	sess.state = sessionStateStageLoading
+
+	if sess.disconnectedAt.IsZero() {
+		g.bus.Publish(gameevents.StageLoadAssigned{
+			SessionID: sess.sessionID,
+			StageID:   uuid.UUID(destStage.ID),
+			StageName: destStage.Name,
+		})
+	}
+
+	g.logger.Info("Player transitioning stage",
+		logger.String("character_id", sess.player.ID.String()),
+		logger.String("from_stage", evt.FromStage.Name),
+		logger.String("to_stage", destStage.Name),
+	)
+}

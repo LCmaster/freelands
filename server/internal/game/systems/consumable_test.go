@@ -62,18 +62,18 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	cons := &Consumable{Now: func() time.Time { return now }}
 
 	// Non-consumable items (weapon, currency) and empty slots fail cleanly.
-	if _, err := cons.Use(inn, p, 3, nil); !errors.Is(err, ErrNotConsumable) {
+	if _, _, err := cons.Use(inn, p, 3); !errors.Is(err, ErrNotConsumable) {
 		t.Fatalf("expected ErrNotConsumable for dagger, got %v", err)
 	}
-	if _, err := cons.Use(inn, p, 4, nil); !errors.Is(err, ErrNotConsumable) {
+	if _, _, err := cons.Use(inn, p, 4); !errors.Is(err, ErrNotConsumable) {
 		t.Fatalf("expected ErrNotConsumable for currency, got %v", err)
 	}
-	if _, err := cons.Use(inn, p, 5, nil); !errors.Is(err, stage.ErrItemNotFound) {
+	if _, _, err := cons.Use(inn, p, 5); !errors.Is(err, stage.ErrItemNotFound) {
 		t.Fatalf("expected ErrItemNotFound for empty slot, got %v", err)
 	}
 
 	// Full resources prevent wasting a consumable.
-	if _, err := cons.Use(inn, p, 0, nil); !errors.Is(err, ErrResourceAlreadyFull) {
+	if _, _, err := cons.Use(inn, p, 0); !errors.Is(err, ErrResourceAlreadyFull) {
 		t.Fatalf("expected ErrResourceAlreadyFull at full HP, got %v", err)
 	}
 	if inv.Slots[0].Quantity != 2 {
@@ -83,7 +83,7 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	// Damage health by 15 -> Minor Healing Potion (+35) clamps to Maximum (healed=15), decrements stack, starts 5s cooldown.
 	health.Current = health.Maximum - 15
 	p.Health = *health
-	res, err := cons.Use(inn, p, 0, nil)
+	res, _, err := cons.Use(inn, p, 0)
 	if err != nil {
 		t.Fatalf("Use(potion) failed: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	stamina.Current = stamina.Maximum - 40
 	p.Stamina = *stamina
 	now = now.Add(4 * time.Second)
-	if _, err := cons.Use(inn, p, 2, nil); !errors.Is(err, ErrConsumableOnCooldown) {
+	if _, _, err := cons.Use(inn, p, 2); !errors.Is(err, ErrConsumableOnCooldown) {
 		t.Fatalf("expected ErrConsumableOnCooldown before 5s elapsed, got %v", err)
 	}
 
@@ -110,13 +110,13 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	stamina, _ = stage.Get[stage.StaminaComponent](inn.ECS, p.EntityID)
 	stamina.Current = stamina.Maximum - 40
 	p.Stamina = *stamina
-	if _, err := cons.Use(inn, p, 2, nil); !errors.Is(err, ErrConsumableOnCooldown) {
+	if _, _, err := cons.Use(inn, p, 2); !errors.Is(err, ErrConsumableOnCooldown) {
 		t.Fatalf("expected cooldown preserved across AddPlayer/RemovePlayer, got %v", err)
 	}
 
 	// Advance past cooldown -> Traveler's Tonic restores stamina and clears slot 2.
 	now = now.Add(2 * time.Second)
-	res, err = cons.Use(inn, p, 2, nil)
+	res, _, err = cons.Use(inn, p, 2)
 	if err != nil || res.StaminaRestored != 40 || !inv.Slots[2].IsEmpty() || stamina.Current != stamina.Maximum {
 		t.Fatalf("Use(tonic) = (%+v, %v), slot2=%+v stamina=%+v", res, err, inv.Slots[2], stamina)
 	}
@@ -125,7 +125,7 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	now = now.Add(5 * time.Second)
 	health.Current = health.Maximum - 10
 	p.Health = *health
-	res, err = cons.Use(inn, p, 1, nil)
+	res, _, err = cons.Use(inn, p, 1)
 	if err != nil || res.HealthRestored != 10 || res.StaminaRestored != 0 || !inv.Slots[1].IsEmpty() {
 		t.Fatalf("Use(bread with only HP missing) = (%+v, %v), slot1=%+v", res, err, inv.Slots[1])
 	}
@@ -133,12 +133,12 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	// Dead player cannot consume items.
 	now = now.Add(10 * time.Second)
 	stage.Set(inn.ECS, p.EntityID, stage.DeathComponent{KilledBy: uuid.New()})
-	if _, err := cons.Use(inn, p, 0, nil); !errors.Is(err, ErrActorDead) {
+	if _, _, err := cons.Use(inn, p, 0); !errors.Is(err, ErrActorDead) {
 		t.Fatalf("expected ErrActorDead when dead, got %v", err)
 	}
 }
 
-func TestConsumableUsePersistenceRollback(t *testing.T) {
+func TestConsumableUseUndoRollback(t *testing.T) {
 	_, itemCat, inn, p := setupConsumableTestPlayer(t)
 	breadDef, _ := itemCat.Get("/consumables/hearty_bread")
 
@@ -153,10 +153,11 @@ func TestConsumableUsePersistenceRollback(t *testing.T) {
 	p.Stamina = *stamina
 
 	cons := &Consumable{Now: func() time.Time { return time.Unix(2000, 0).UTC() }}
-	errBoom := errors.New("sqlite write failed")
-	if _, err := cons.Use(inn, p, 0, func() error { return errBoom }); !errors.Is(err, errBoom) {
-		t.Fatalf("expected persist error returned, got %v", err)
+	_, undo, err := cons.Use(inn, p, 0)
+	if err != nil {
+		t.Fatalf("expected Use to succeed before undo, got %v", err)
 	}
+	undo()
 
 	if inv.Slots[0].Quantity != 1 || p.Inventory.Slots[0].Quantity != 1 {
 		t.Fatalf("expected bread stack rolled back, slot0=%+v player=%+v", inv.Slots[0], p.Inventory.Slots[0])
@@ -168,6 +169,6 @@ func TestConsumableUsePersistenceRollback(t *testing.T) {
 		t.Fatalf("expected stamina rolled back, stamina=%+v player=%+v", stamina, p.Stamina)
 	}
 	if stage.Has[stage.ConsumableCooldownComponent](inn.ECS, p.EntityID) || !p.ConsumableReadyAt.IsZero() {
-		t.Fatal("expected cooldown cleared on persistence rollback")
+		t.Fatal("expected cooldown cleared on undo rollback")
 	}
 }

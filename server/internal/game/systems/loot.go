@@ -188,66 +188,65 @@ func (l *Loot) spawnLootBag(s *stage.Stage, bagName string, pos stage.Vec3, item
 	return bagID
 }
 
-// DropFromInventory removes qty (all items in the slot when qty == 0) from invSlot
-// and drops it into the nearest existing Loot Bag within lootBagGatherRadius, or spawns
-// a new Loot Bag at the player's position when none is nearby.
+// DropFromInventory removes qty (all items in the slot when qty == 0) from invSlot,
+// drops it into the nearest existing Loot Bag within lootBagGatherRadius or spawns a new
+// Loot Bag, and returns an undo closure to roll back both inventory and bag state.
 func (l *Loot) DropFromInventory(
 	s *stage.Stage,
 	p *stage.Player,
 	invSlot int,
 	qty int32,
-	persistFn func() error,
-) (DropResult, error) {
+) (DropResult, func(), error) {
 	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
-		return DropResult{}, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
+		return DropResult{}, nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
 	}
 	if p == nil || p.EntityID == uuid.Nil || !s.ECS.HasEntity(p.EntityID) {
-		return DropResult{}, stage.ErrEntityNotFound
+		return DropResult{}, nil, stage.ErrEntityNotFound
 	}
 	if stage.Has[stage.DeathComponent](s.ECS, p.EntityID) {
-		return DropResult{}, ErrActorDead
+		return DropResult{}, nil, ErrActorDead
 	}
 	if health, hasHealth := stage.Get[stage.HealthComponent](s.ECS, p.EntityID); hasHealth && health.IsDead() {
-		return DropResult{}, ErrActorDead
+		return DropResult{}, nil, ErrActorDead
 	}
 
 	tr, hasTr := stage.Get[stage.Transform](s.ECS, p.EntityID)
 	if !hasTr {
-		return DropResult{}, stage.ErrEntityNotFound
+		return DropResult{}, nil, stage.ErrEntityNotFound
 	}
 	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if !hasInv {
-		return DropResult{}, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
+		return DropResult{}, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
 	if invSlot < 0 || invSlot >= len(inv.Slots) {
-		return DropResult{}, stage.ErrInvalidSlot
+		return DropResult{}, nil, stage.ErrInvalidSlot
 	}
 	entry := inv.Slots[invSlot]
 	if entry.IsEmpty() {
-		return DropResult{}, stage.ErrItemNotFound
+		return DropResult{}, nil, stage.ErrItemNotFound
 	}
 	if qty == 0 {
 		qty = entry.Quantity
 	}
 	if qty < 0 {
-		return DropResult{}, stage.ErrInvalidQuantity
+		return DropResult{}, nil, stage.ErrInvalidQuantity
 	}
 	if qty > entry.Quantity {
-		return DropResult{}, stage.ErrInsufficientQuantity
+		return DropResult{}, nil, stage.ErrInsufficientQuantity
 	}
 	if !entry.InstanceID.IsNil() && qty != 1 {
-		return DropResult{}, stage.ErrInvalidQuantity
+		return DropResult{}, nil, stage.ErrInvalidQuantity
 	}
 
 	def, ok := s.ItemCatalog.Get(entry.DefinitionID)
 	if !ok {
-		return DropResult{}, stage.ErrInvalidItem
+		return DropResult{}, nil, stage.ErrInvalidItem
 	}
 
 	prevInv := inv.Clone()
 	dropped, err := inv.RemoveFromSlot(invSlot, qty)
 	if err != nil {
-		return DropResult{}, err
+		return DropResult{}, nil, err
 	}
 
 	dropPos := s.ClampPosition(tr.Position)
@@ -294,23 +293,20 @@ func (l *Loot) DropFromInventory(
 
 	p.Inventory = inv.Clone()
 
-	if persistFn != nil {
-		if persistErr := persistFn(); persistErr != nil {
-			*inv = prevInv
-			p.Inventory = prevInv.Clone()
-			if nearestLC != nil {
-				*nearestLC = prevLC
-			} else {
-				s.RemoveEntity(bagID)
-			}
-			return DropResult{}, persistErr
+	undo := func() {
+		*inv = prevInv
+		p.Inventory = prevInv.Clone()
+		if nearestLC != nil {
+			*nearestLC = prevLC
+		} else {
+			s.RemoveEntity(bagID)
 		}
 	}
 
 	return DropResult{
 		Entry: dropped,
 		BagID: bagID,
-	}, nil
+	}, undo, nil
 }
 
 func appendEntryToContainer(lc *stage.LootContainerComponent, dropped stage.ItemEntry, def item.ItemDefinition) {
@@ -357,55 +353,64 @@ func (l *Loot) Open(s *stage.Stage, actorID, targetID stage.EntityID) (string, [
 
 // Take transfers up to qty items (or the full slot when qty == 0) from slotIdx
 // in targetID's LootContainerComponent into actorID's InventoryComponent.
-// It preserves individual InstanceIDs and leaves partial remainders intact.
-func (l *Loot) Take(s *stage.Stage, actorID, targetID stage.EntityID, slotIdx int, qty int32) (stage.ItemEntry, []stage.ItemEntry, error) {
+// It returns an undo closure that restores inventory and container state (including
+// resurrecting despawned bags) on rollback.
+func (l *Loot) Take(s *stage.Stage, actorID, targetID stage.EntityID, slotIdx int, qty int32) (stage.ItemEntry, []stage.ItemEntry, func(), error) {
 	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
-		return stage.ItemEntry{}, nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
+		return stage.ItemEntry{}, nil, nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
 	}
 	if err := s.ResolveInteractable(actorID, targetID, stage.ActionContainerOpen); err != nil {
-		return stage.ItemEntry{}, nil, err
+		return stage.ItemEntry{}, nil, nil, err
 	}
 	lc, ok := stage.Get[stage.LootContainerComponent](s.ECS, targetID)
 	if !ok {
-		return stage.ItemEntry{}, nil, fmt.Errorf("%w: target has no loot container", stage.ErrNotInteractable)
+		return stage.ItemEntry{}, nil, nil, fmt.Errorf("%w: target has no loot container", stage.ErrNotInteractable)
 	}
 	if slotIdx < 0 || slotIdx >= len(lc.Items) {
-		return stage.ItemEntry{}, nil, stage.ErrInvalidSlot
+		return stage.ItemEntry{}, nil, nil, stage.ErrInvalidSlot
 	}
 	entry := lc.Items[slotIdx]
 	if entry.IsEmpty() {
-		return stage.ItemEntry{}, nil, stage.ErrItemNotFound
+		return stage.ItemEntry{}, nil, nil, stage.ErrItemNotFound
 	}
 	if err := entry.Validate(s.ItemCatalog); err != nil {
-		return stage.ItemEntry{}, nil, err
+		return stage.ItemEntry{}, nil, nil, err
 	}
 	if qty == 0 {
 		qty = entry.Quantity
 	}
 	if qty < 0 {
-		return stage.ItemEntry{}, nil, stage.ErrInvalidQuantity
+		return stage.ItemEntry{}, nil, nil, stage.ErrInvalidQuantity
 	}
 	if qty > entry.Quantity {
-		return stage.ItemEntry{}, nil, stage.ErrInsufficientQuantity
+		return stage.ItemEntry{}, nil, nil, stage.ErrInsufficientQuantity
 	}
 	def, ok := s.ItemCatalog.Get(entry.DefinitionID)
 	if !ok {
-		return stage.ItemEntry{}, nil, fmt.Errorf("%w: unknown item %q", stage.ErrInvalidItem, entry.DefinitionID)
+		return stage.ItemEntry{}, nil, nil, fmt.Errorf("%w: unknown item %q", stage.ErrInvalidItem, entry.DefinitionID)
 	}
 	if !def.IsStackable() && qty != 1 {
-		return stage.ItemEntry{}, nil, stage.ErrInvalidQuantity
+		return stage.ItemEntry{}, nil, nil, stage.ErrInvalidQuantity
 	}
 
 	inv, ok := stage.Get[stage.InventoryComponent](s.ECS, actorID)
 	if !ok {
-		return stage.ItemEntry{}, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
+		return stage.ItemEntry{}, nil, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
+
+	prevInv := inv.Clone()
+	prevLC := *lc
+	prevLC.Items = slices.Clone(lc.Items)
+	prevIdent, hadIdent := stage.Get[stage.IdentityComponent](s.ECS, targetID)
+	prevTr, hadTr := stage.Get[stage.Transform](s.ECS, targetID)
+	prevInteract, hadInteract := stage.Get[stage.InteractableComponent](s.ECS, targetID)
 
 	var transferred stage.ItemEntry
 	if def.IsStackable() {
 		added, _, err := inv.AddStack(def, qty)
 		if err != nil {
-			return stage.ItemEntry{}, nil, err
+			*inv = prevInv
+			return stage.ItemEntry{}, nil, nil, err
 		}
 		transferred = stage.ItemEntry{
 			DefinitionID: entry.DefinitionID,
@@ -423,16 +428,31 @@ func (l *Loot) Take(s *stage.Stage, actorID, targetID stage.EntityID, slotIdx in
 			DefinitionID: entry.DefinitionID,
 		}
 		if _, err := inv.AddInstance(inst, def); err != nil {
-			return stage.ItemEntry{}, nil, err
+			*inv = prevInv
+			return stage.ItemEntry{}, nil, nil, err
 		}
 		transferred = entry
 		lc.Items = slices.Delete(lc.Items, slotIdx, slotIdx+1)
 	}
 
 	remaining := slices.Clone(lc.Items)
-	if len(remaining) == 0 && lc.DespawnOnEmpty {
+	despawned := len(remaining) == 0 && lc.DespawnOnEmpty
+	if despawned {
 		s.RemoveEntity(targetID)
 	}
 
-	return transferred, remaining, nil
+	undo := func() {
+		*inv = prevInv
+		if despawned && !s.ECS.HasEntity(targetID) && hadIdent && hadTr {
+			s.SpawnEntity(targetID, prevIdent.Name, prevIdent.Kind, prevIdent.ArchetypeID, *prevTr)
+			if hadInteract {
+				stage.Set(s.ECS, targetID, *prevInteract)
+			}
+			stage.Set(s.ECS, targetID, prevLC)
+		} else {
+			*lc = prevLC
+		}
+	}
+
+	return transferred, remaining, undo, nil
 }

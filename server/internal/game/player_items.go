@@ -103,18 +103,23 @@ func formatInstanceID(id item.ItemID) string {
 	return id.String()
 }
 
+func syncPlayerStateFromECS(s *stage.Stage, p *stage.Player) {
+	if p == nil || s == nil || s.ECS == nil || p.EntityID == (stage.EntityID{}) {
+		return
+	}
+	if inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
+		p.Inventory = inv.Clone()
+	}
+	if eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, p.EntityID); ok {
+		p.Equipment = eq.Clone()
+	}
+}
+
 func (g *Game) syncAndPersistPlayerState(s *stage.Stage, p *stage.Player) error {
 	if p == nil {
 		return nil
 	}
-	if s != nil && s.ECS != nil && p.EntityID != (stage.EntityID{}) {
-		if inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
-			p.Inventory = inv.Clone()
-		}
-		if eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, p.EntityID); ok {
-			p.Equipment = eq.Clone()
-		}
-	}
+	syncPlayerStateFromECS(s, p)
 	if g.itemStore == nil {
 		return nil
 	}
