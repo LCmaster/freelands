@@ -642,6 +642,8 @@ func (r *router) rejectDomainErr(sessionID uuid.UUID, correlationID, action stri
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, err.Error())
 	case errors.Is(err, systems.ErrInsufficientGold):
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Not enough gold.")
+	case errors.Is(err, systems.ErrCannotSellCurrency):
+		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, "Cannot sell currency.")
 	case errors.Is(err, systems.ErrInsufficientStock):
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Merchant is out of stock.")
 	case errors.Is(err, systems.ErrOfferNotFound), errors.Is(err, systems.ErrNotMerchant):

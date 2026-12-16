@@ -1,6 +1,7 @@
 package item
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,8 @@ func TestLoadCatalog(t *testing.T) {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
 
-	if got := len(cat.ItemDefinitions); got != 9 {
-		t.Fatalf("ItemDefinitions count = %d, want 9", got)
+	if got := len(cat.ItemDefinitions); got != 10 {
+		t.Fatalf("ItemDefinitions count = %d, want 10", got)
 	}
 
 	dagger, ok := cat.Get("/weapons/rusty_dagger")
@@ -46,6 +47,14 @@ func TestLoadCatalog(t *testing.T) {
 	}
 	if !ratTail.IsStackable() || ratTail.IsEquippable() || ratTail.MaxStack != 20 || ratTail.Weight != 150 {
 		t.Fatalf("unexpected rat_tail definition: %+v", ratTail)
+	}
+
+	goldCoin, ok := cat.Get(GoldCoinDefinitionID)
+	if !ok {
+		t.Fatalf("expected %s in catalog", GoldCoinDefinitionID)
+	}
+	if !goldCoin.IsCurrency() || !goldCoin.IsStackable() || goldCoin.IsEquippable() || goldCoin.Weight != 0 || goldCoin.MaxStack != math.MaxInt32 || goldCoin.Value != 1 {
+		t.Fatalf("unexpected gold_coin definition: %+v", goldCoin)
 	}
 }
 

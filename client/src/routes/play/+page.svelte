@@ -14,7 +14,7 @@
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
 	import { loadSelectedCharacter } from '#lib/characters/selection.ts';
-	import { isMerchantEntity, totalInventoryCount } from '#lib/game/shop.ts';
+	import { isMerchantEntity, totalCurrencyGold, totalInventoryCount } from '#lib/game/shop.ts';
 	import { GameConnection } from '#lib/net/connection.ts';
 	import {
 		Action,
@@ -56,10 +56,10 @@
 	let lootName = $state('');
 	let lootItems = $state<InventorySlotSnapshot[]>([]);
 	let inventoryOpen = $state(false);
-	let playerGold = $state(0);
 	let inventoryCapacity = $state(20);
 	let inventorySlots = $state<InventorySlotSnapshot[]>([]);
 	let playerEquipment = $state<Record<string, ItemSummarySnapshot>>({});
+	let playerGold = $derived(totalCurrencyGold(inventorySlots));
 	let inventoryCount = $derived(totalInventoryCount(inventorySlots));
 
 	let nextMsgId = 1;
@@ -260,7 +260,6 @@
 
 				case Action.PlayerInventory:
 					if (!localEntityId || msg.payload.entity_id === localEntityId) {
-						playerGold = msg.payload.gold;
 						inventoryCapacity = msg.payload.capacity;
 						inventorySlots = msg.payload.slots;
 						playerEquipment = msg.payload.equipment;

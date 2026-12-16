@@ -539,6 +539,18 @@ describe('shared protocol fixtures', () => {
 			base_damage: 10
 		};
 
+		const goldCoin = {
+			definition_id: '/currency/gold_coin',
+			name: 'Gold Coin',
+			category: 'currency',
+			type: 'currency',
+			slot: 'none',
+			weight: 0,
+			max_stack: 2147483647,
+			value: 1,
+			quantity: 44
+		};
+
 		const invMsg = parseServerMessage(
 			JSON.stringify({
 				type: 'event',
@@ -546,9 +558,11 @@ describe('shared protocol fixtures', () => {
 				payload: {
 					stage_id: '55555555-5555-4555-8555-555555555555',
 					entity_id: 'bbbbbbbb-0000-4000-8000-000000000001',
-					gold: 44,
 					capacity: 20,
-					slots: [{ slot: 0, item: sampleItem }],
+					slots: [
+						{ slot: 0, item: sampleItem },
+						{ slot: 1, item: goldCoin }
+					],
 					equipment: {
 						head: {
 							...sampleItem,
@@ -562,8 +576,9 @@ describe('shared protocol fixtures', () => {
 		);
 		expect(invMsg?.action).toBe('player.inventory');
 		if (invMsg?.action === 'player.inventory') {
-			expect(invMsg.payload.gold).toBe(44);
 			expect(invMsg.payload.slots[0]?.item.name).toBe('Rusty Dagger');
+			expect(invMsg.payload.slots[1]?.item.type).toBe('currency');
+			expect(invMsg.payload.slots[1]?.item.quantity).toBe(44);
 			expect(invMsg.payload.equipment.head?.mitigation).toBe(6);
 		}
 

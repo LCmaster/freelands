@@ -327,7 +327,6 @@ type PlayerInventoryUpdated struct {
 	SessionID uuid.UUID
 	StageID   uuid.UUID
 	EntityID  uuid.UUID
-	Gold      int64
 	Capacity  int
 	Slots     []InventorySlotView
 	Equipment map[string]ItemSummaryView

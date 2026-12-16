@@ -11,29 +11,24 @@ import (
 	"github.com/LCmaster/freelands/server/internal/logger"
 )
 
-func loadPlayerItemState(store character.ItemStore, cat *item.Catalog, ch character.Character) (stage.InventoryComponent, stage.EquipmentComponent, int64, error) {
+func loadPlayerItemState(store character.ItemStore, cat *item.Catalog, ch character.Character) (stage.InventoryComponent, stage.EquipmentComponent, error) {
 	inv := stage.NewInventory(stage.DefaultInventoryCapacity)
 	eq := stage.NewEquipment()
-	gold := ch.Gold
-	if gold < 0 {
-		gold = 0
-	}
 	if store == nil {
-		return inv, eq, gold, nil
+		return inv, eq, nil
 	}
 
-	records, loadedGold, err := store.LoadCharacterItems(context.Background(), ch.ID)
+	records, err := store.LoadCharacterItems(context.Background(), ch.ID)
 	if err != nil {
-		return inv, eq, gold, err
+		return inv, eq, err
 	}
-	gold = loadedGold
 
 	for _, rec := range records {
 		var instID item.ItemID
 		if rec.InstanceID != "" {
 			parsed, err := item.ParseItemID(rec.InstanceID)
 			if err != nil || parsed.IsNil() {
-				return inv, eq, gold, fmt.Errorf("invalid persisted instance id %q: %w", rec.InstanceID, err)
+				return inv, eq, fmt.Errorf("invalid persisted instance id %q: %w", rec.InstanceID, err)
 			}
 			instID = parsed
 		}
@@ -48,28 +43,28 @@ func loadPlayerItemState(store character.ItemStore, cat *item.Catalog, ch charac
 		case character.ContainerInventory:
 			slotIdx, err := strconv.Atoi(rec.Slot)
 			if err != nil {
-				return inv, eq, gold, fmt.Errorf("invalid persisted inventory slot %q: %w", rec.Slot, err)
+				return inv, eq, fmt.Errorf("invalid persisted inventory slot %q: %w", rec.Slot, err)
 			}
 			if !entry.InstanceID.IsNil() && eq.HasInstance(entry.InstanceID) {
-				return inv, eq, gold, character.ErrDuplicateItemInstance
+				return inv, eq, character.ErrDuplicateItemInstance
 			}
 			if err := inv.SetEntryAt(slotIdx, entry, cat); err != nil {
-				return inv, eq, gold, fmt.Errorf("load inventory slot %d: %w", slotIdx, err)
+				return inv, eq, fmt.Errorf("load inventory slot %d: %w", slotIdx, err)
 			}
 		case character.ContainerEquipment:
 			eqSlot := item.EquipmentSlot(rec.Slot)
 			if !entry.InstanceID.IsNil() && inv.HasInstance(entry.InstanceID) {
-				return inv, eq, gold, character.ErrDuplicateItemInstance
+				return inv, eq, character.ErrDuplicateItemInstance
 			}
 			if err := eq.SetEntry(eqSlot, entry, cat); err != nil {
-				return inv, eq, gold, fmt.Errorf("load equipment slot %q: %w", eqSlot, err)
+				return inv, eq, fmt.Errorf("load equipment slot %q: %w", eqSlot, err)
 			}
 		default:
-			return inv, eq, gold, fmt.Errorf("unknown item container %q", rec.Container)
+			return inv, eq, fmt.Errorf("unknown item container %q", rec.Container)
 		}
 	}
 
-	return inv, eq, gold, nil
+	return inv, eq, nil
 }
 
 func encodePlayerItemRecords(inv stage.InventoryComponent, eq stage.EquipmentComponent) []character.ItemRecord {
@@ -124,7 +119,7 @@ func (g *Game) syncAndPersistPlayerState(s *stage.Stage, p *stage.Player) error 
 		return nil
 	}
 	records := encodePlayerItemRecords(p.Inventory, p.Equipment)
-	return g.itemStore.SaveCharacterState(context.Background(), p.ID, records, p.Gold)
+	return g.itemStore.SaveCharacterState(context.Background(), p.ID, records)
 }
 
 func (g *Game) bestEffortSavePlayer(s *stage.Stage, p *stage.Player) {

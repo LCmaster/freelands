@@ -274,7 +274,6 @@ func (a *gameAdapter) subscribe() []func() {
 			msg, err := protocol.NewEvent(protocol.ActionPlayerInventory, protocol.PlayerInventoryPayload{
 				StageID:   evt.StageID.String(),
 				EntityID:  evt.EntityID.String(),
-				Gold:      evt.Gold,
 				Capacity:  evt.Capacity,
 				Slots:     slots,
 				Equipment: eq,

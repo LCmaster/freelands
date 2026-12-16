@@ -91,7 +91,6 @@ func (s *MemoryCharacterStore) DeleteByIDAndAccount(_ context.Context, id Charac
 type MemoryItemStore struct {
 	mu    sync.RWMutex
 	items map[CharacterID][]ItemRecord
-	gold  map[CharacterID]int64
 }
 
 var _ ItemStore = (*MemoryItemStore)(nil)
@@ -99,24 +98,20 @@ var _ ItemStore = (*MemoryItemStore)(nil)
 func NewMemoryItemStore() *MemoryItemStore {
 	return &MemoryItemStore{
 		items: make(map[CharacterID][]ItemRecord),
-		gold:  make(map[CharacterID]int64),
 	}
 }
 
-func (s *MemoryItemStore) LoadCharacterItems(_ context.Context, characterID CharacterID) ([]ItemRecord, int64, error) {
+func (s *MemoryItemStore) LoadCharacterItems(_ context.Context, characterID CharacterID) ([]ItemRecord, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	src := s.items[characterID]
 	out := make([]ItemRecord, len(src))
 	copy(out, src)
-	return out, s.gold[characterID], nil
+	return out, nil
 }
 
-func (s *MemoryItemStore) SaveCharacterState(_ context.Context, characterID CharacterID, records []ItemRecord, gold int64) error {
-	if gold < 0 {
-		return ErrNegativeGold
-	}
+func (s *MemoryItemStore) SaveCharacterState(_ context.Context, characterID CharacterID, records []ItemRecord) error {
 
 	seenInstances := make(map[string]struct{})
 	type slotKey struct {
@@ -166,7 +161,6 @@ func (s *MemoryItemStore) SaveCharacterState(_ context.Context, characterID Char
 	cp := make([]ItemRecord, len(records))
 	copy(cp, records)
 	s.items[characterID] = cp
-	s.gold[characterID] = gold
 	return nil
 }
 
@@ -174,5 +168,4 @@ func (s *MemoryItemStore) DeleteCharacterItems(_ context.Context, characterID Ch
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.items, characterID)
-	delete(s.gold, characterID)
 }

@@ -53,7 +53,7 @@
 											{/if}
 										</div>
 										<div class="mt-0.5 flex flex-wrap gap-1.5 text-[10px] text-[#b8aa90]">
-											<span>{formatSlot(entry.item.slot)}</span>
+											<span>{formatSlot(entry.item.slot, entry.item.type)}</span>
 											<span>{formatWeightGrams(entry.item.weight * entry.item.quantity)}</span>
 										</div>
 									</div>

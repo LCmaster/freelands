@@ -62,6 +62,12 @@ func TestCharacterItemStoreSaveLoadConstraintsAndCascade(t *testing.T) {
 		},
 		{
 			Container:    character.ContainerInventory,
+			Slot:         "1",
+			DefinitionID: "/currency/gold_coin",
+			Quantity:     125,
+		},
+		{
+			Container:    character.ContainerInventory,
 			Slot:         "5",
 			DefinitionID: "/weapons/worn_shortsword",
 			InstanceID:   instSword,
@@ -76,7 +82,7 @@ func TestCharacterItemStoreSaveLoadConstraintsAndCascade(t *testing.T) {
 		},
 	}
 
-	if err := db.CharacterItems().SaveCharacterState(ctx, ch1, records, 125); err != nil {
+	if err := db.CharacterItems().SaveCharacterState(ctx, ch1, records); err != nil {
 		t.Fatalf("SaveCharacterState failed: %v", err)
 	}
 
@@ -89,11 +95,11 @@ func TestCharacterItemStoreSaveLoadConstraintsAndCascade(t *testing.T) {
 			InstanceID:   instSword,
 			Quantity:     1,
 		},
-	}, 50); !errors.Is(err, character.ErrDuplicateItemInstance) {
+	}); !errors.Is(err, character.ErrDuplicateItemInstance) {
 		t.Fatalf("expected ErrDuplicateItemInstance across characters, got %v", err)
 	}
 
-	// Failed save on ch1 leaves previous ch1 items and gold intact (atomic rollback).
+	// Failed save on ch1 leaves previous ch1 items (including currency stack) intact (atomic rollback).
 	badTransfer := []character.ItemRecord{
 		{
 			Container:    character.ContainerInventory,
@@ -103,7 +109,7 @@ func TestCharacterItemStoreSaveLoadConstraintsAndCascade(t *testing.T) {
 			Quantity:     2, // violates CHECK (instance_id IS NOT NULL AND quantity = 1)
 		},
 	}
-	if err := db.CharacterItems().SaveCharacterState(ctx, ch1, badTransfer, 999); err == nil {
+	if err := db.CharacterItems().SaveCharacterState(ctx, ch1, badTransfer); err == nil {
 		t.Fatal("expected CHECK constraint failure when saving instance with quantity=2")
 	}
 
@@ -117,12 +123,12 @@ func TestCharacterItemStoreSaveLoadConstraintsAndCascade(t *testing.T) {
 	}
 	defer db2.Close()
 
-	loaded, gold, err := db2.CharacterItems().LoadCharacterItems(ctx, ch1)
+	loaded, err := db2.CharacterItems().LoadCharacterItems(ctx, ch1)
 	if err != nil {
 		t.Fatalf("LoadCharacterItems failed: %v", err)
 	}
-	if gold != 125 || len(loaded) != 3 {
-		t.Fatalf("unexpected loaded state: gold=%d len=%d records=%+v", gold, len(loaded), loaded)
+	if len(loaded) != 4 {
+		t.Fatalf("unexpected loaded state: len=%d records=%+v", len(loaded), loaded)
 	}
 
 	gotMap := make(map[string]character.ItemRecord)
@@ -131,6 +137,9 @@ func TestCharacterItemStoreSaveLoadConstraintsAndCascade(t *testing.T) {
 	}
 	if gotMap["inventory:0"].Quantity != 7 || gotMap["inventory:0"].InstanceID != "" {
 		t.Fatalf("unexpected stack record: %+v", gotMap["inventory:0"])
+	}
+	if gotMap["inventory:1"].DefinitionID != "/currency/gold_coin" || gotMap["inventory:1"].Quantity != 125 || gotMap["inventory:1"].InstanceID != "" {
+		t.Fatalf("unexpected currency stack record: %+v", gotMap["inventory:1"])
 	}
 	if gotMap["inventory:5"].InstanceID != instSword || gotMap["inventory:5"].Quantity != 1 {
 		t.Fatalf("unexpected inventory instance record: %+v", gotMap["inventory:5"])
@@ -142,6 +151,7 @@ func TestCharacterItemStoreSaveLoadConstraintsAndCascade(t *testing.T) {
 	// Verify atomic equip transfer (move sword from inventory:5 to equipment:main_hand).
 	afterEquip := []character.ItemRecord{
 		gotMap["inventory:0"],
+		gotMap["inventory:1"],
 		gotMap["equipment:head"],
 		{
 			Container:    character.ContainerEquipment,
@@ -151,7 +161,7 @@ func TestCharacterItemStoreSaveLoadConstraintsAndCascade(t *testing.T) {
 			Quantity:     1,
 		},
 	}
-	if err := db2.CharacterItems().SaveCharacterState(ctx, ch1, afterEquip, 125); err != nil {
+	if err := db2.CharacterItems().SaveCharacterState(ctx, ch1, afterEquip); err != nil {
 		t.Fatalf("atomic equip save failed: %v", err)
 	}
 

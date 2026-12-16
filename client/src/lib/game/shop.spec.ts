@@ -8,6 +8,7 @@ import {
 	isMerchantEntity,
 	itemIcon,
 	sellUnitPrice,
+	totalCurrencyGold,
 	totalEquippedMitigation,
 	totalInventoryCount,
 	totalInventoryWeightGrams
@@ -48,6 +49,7 @@ describe('item, shop, and presentation helpers', () => {
 		expect(formatSlot('head')).toBe('Head');
 		expect(formatSlot('body')).toBe('Body');
 		expect(formatSlot('none')).toBe('Material');
+		expect(formatSlot('none', 'currency')).toBe('Currency');
 	});
 
 	it('computes authoritative inventory counts, gram weights, sell values, and armor mitigation', () => {
@@ -88,13 +90,26 @@ describe('item, shop, and presentation helpers', () => {
 			quantity: 1,
 			mitigation: 6
 		};
+		const goldCoins: ItemSummarySnapshot = {
+			definition_id: '/currency/gold_coin',
+			name: 'Gold Coin',
+			category: 'currency',
+			type: 'currency',
+			slot: 'none',
+			weight: 0,
+			max_stack: 2147483647,
+			value: 1,
+			quantity: 44
+		};
 
 		const slots: InventorySlotSnapshot[] = [
 			{ slot: 0, item: dagger },
-			{ slot: 1, item: ratTail }
+			{ slot: 1, item: ratTail },
+			{ slot: 2, item: goldCoins }
 		];
 
-		expect(totalInventoryCount(slots)).toBe(4);
+		expect(totalCurrencyGold(slots)).toBe(44);
+		expect(totalInventoryCount(slots)).toBe(48);
 		expect(totalInventoryWeightGrams(slots)).toBe(1450);
 		expect(formatWeightGrams(totalInventoryWeightGrams(slots))).toBe('1.45 kg');
 		expect(sellUnitPrice(dagger)).toBe(5);
@@ -102,6 +117,7 @@ describe('item, shop, and presentation helpers', () => {
 		expect(itemIcon(dagger)).toBe('⚔');
 		expect(itemIcon(cap)).toBe('🪖');
 		expect(itemIcon(ratTail)).toBe('🐾');
+		expect(itemIcon(goldCoins)).toBe('🪙');
 		expect(totalEquippedMitigation({ head: cap })).toBe(6);
 	});
 });

@@ -3,16 +3,18 @@ package systems
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 )
 
 var (
-	ErrNotMerchant       = errors.New("target is not a merchant")
-	ErrOfferNotFound     = errors.New("merchant does not sell this item")
-	ErrInsufficientStock = errors.New("merchant is out of stock")
-	ErrInsufficientGold  = errors.New("insufficient gold")
+	ErrNotMerchant        = errors.New("target is not a merchant")
+	ErrOfferNotFound      = errors.New("merchant does not sell this item")
+	ErrInsufficientStock  = errors.New("merchant is out of stock")
+	ErrInsufficientGold   = errors.New("insufficient gold")
+	ErrCannotSellCurrency = errors.New("cannot sell currency")
 )
 
 type MerchantOfferState struct {
@@ -142,30 +144,41 @@ func (m *Merchant) Buy(
 		return stage.ItemEntry{}, ErrInsufficientStock
 	}
 
-	totalCost := offer.Price * int64(qty)
-	if p.Gold < totalCost {
-		return stage.ItemEntry{}, ErrInsufficientGold
-	}
-
 	inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if !ok {
 		return stage.ItemEntry{}, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
-	if def.IsStackable() {
-		if !inv.CanAddStack(def, qty) {
-			return stage.ItemEntry{}, stage.ErrInventoryFull
+
+	totalCost := offer.Price * int64(qty)
+	var goldDef item.ItemDefinition
+	if totalCost > 0 {
+		goldDef, ok = s.ItemCatalog.Get(item.GoldCoinDefinitionID)
+		if !ok {
+			return stage.ItemEntry{}, stage.ErrInvalidItem
 		}
-	} else if inv.EmptySlotCount() < 1 {
-		return stage.ItemEntry{}, stage.ErrInventoryFull
+		if totalCost > math.MaxInt32 || inv.TotalQuantity64(goldDef.ID) < totalCost {
+			return stage.ItemEntry{}, ErrInsufficientGold
+		}
 	}
 
-	// Snapshot state for atomic rollback across inventory, gold, and stock.
+	// Snapshot state for atomic rollback across inventory, coin stack, and stock.
 	prevInv := inv.Clone()
-	prevGold := p.Gold
 	prevStock := offer.Stock
+
+	// Deduct coins first so spending the entire coin stack frees its slot for the purchased item.
+	if totalCost > 0 {
+		if err := inv.RemoveStack(goldDef.ID, int32(totalCost)); err != nil {
+			*inv = prevInv
+			return stage.ItemEntry{}, ErrInsufficientGold
+		}
+	}
 
 	var acquired stage.ItemEntry
 	if def.IsStackable() {
+		if !inv.CanAddStack(def, qty) {
+			*inv = prevInv
+			return stage.ItemEntry{}, stage.ErrInventoryFull
+		}
 		_, rem, addErr := inv.AddStack(def, qty)
 		if addErr != nil || rem != 0 {
 			*inv = prevInv
@@ -173,8 +186,13 @@ func (m *Merchant) Buy(
 		}
 		acquired = stage.ItemEntry{DefinitionID: def.ID, Quantity: qty}
 	} else {
+		if inv.EmptySlotCount() < 1 {
+			*inv = prevInv
+			return stage.ItemEntry{}, stage.ErrInventoryFull
+		}
 		inst, instErr := item.NewItemInstance(def)
 		if instErr != nil {
+			*inv = prevInv
 			return stage.ItemEntry{}, instErr
 		}
 		if _, addErr := inv.AddInstance(inst, def); addErr != nil {
@@ -184,7 +202,6 @@ func (m *Merchant) Buy(
 		acquired = stage.ItemEntry{DefinitionID: def.ID, InstanceID: inst.ID, Quantity: 1}
 	}
 
-	p.Gold -= totalCost
 	if offer.Stock >= 0 {
 		offer.Stock -= qty
 	}
@@ -194,7 +211,6 @@ func (m *Merchant) Buy(
 		if persistErr := persistFn(); persistErr != nil {
 			*inv = prevInv
 			p.Inventory = prevInv.Clone()
-			p.Gold = prevGold
 			offer.Stock = prevStock
 			return stage.ItemEntry{}, persistErr
 		}
@@ -243,23 +259,35 @@ func (m *Merchant) Sell(
 	if !ok {
 		return 0, stage.ErrInvalidItem
 	}
+	if def.IsCurrency() {
+		return 0, ErrCannotSellCurrency
+	}
+	goldDef, ok := s.ItemCatalog.Get(item.GoldCoinDefinitionID)
+	if !ok {
+		return 0, stage.ErrInvalidItem
+	}
 
 	earned := SellUnitPrice(def) * int64(qty)
+	if earned <= 0 || earned > math.MaxInt32 {
+		return 0, stage.ErrInvalidQuantity
+	}
 
 	prevInv := inv.Clone()
-	prevGold := p.Gold
 
+	// Remove sold items first so selling a whole slot/instance frees room for earned coins.
 	if _, err := inv.RemoveFromSlot(invSlot, qty); err != nil {
 		return 0, err
 	}
-	p.Gold += earned
+	if _, rem, addErr := inv.AddStack(goldDef, int32(earned)); addErr != nil || rem != 0 {
+		*inv = prevInv
+		return 0, stage.ErrInventoryFull
+	}
 	p.Inventory = inv.Clone()
 
 	if persistFn != nil {
 		if persistErr := persistFn(); persistErr != nil {
 			*inv = prevInv
 			p.Inventory = prevInv.Clone()
-			p.Gold = prevGold
 			return 0, persistErr
 		}
 	}

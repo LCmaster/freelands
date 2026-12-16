@@ -219,7 +219,6 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		SessionID: sid,
 		StageID:   stageID,
 		EntityID:  target,
-		Gold:      42,
 		Capacity:  20,
 		Slots: []gameevents.InventorySlotView{
 			{Slot: 0, Item: gameevents.ItemSummaryView{DefinitionID: "/weapons/rusty_dagger", InstanceID: target.String(), Name: "Rusty Dagger", Quantity: 1, Weight: 1000, MaxStack: 1, Slot: "main_hand", Type: "equipment"}},
@@ -231,7 +230,7 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		t.Fatalf("expected player.inventory event, got %+v", invMsg)
 	}
 	invPayload, err := protocol.DecodePayload[protocol.PlayerInventoryPayload](invMsg)
-	if err != nil || invPayload.Gold != 42 || len(invPayload.Slots) != 1 || invPayload.Slots[0].Item.Weight != 1000 {
+	if err != nil || len(invPayload.Slots) != 1 || invPayload.Slots[0].Item.Weight != 1000 {
 		t.Fatalf("unexpected player.inventory payload: %+v err=%v", invPayload, err)
 	}
 

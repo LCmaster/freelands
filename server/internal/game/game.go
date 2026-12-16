@@ -952,7 +952,6 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	var carriedHealth stage.HealthComponent
 	var carriedInv stage.InventoryComponent
 	var carriedEq stage.EquipmentComponent
-	var carriedGold int64
 	hasCarriedItems := false
 
 	if prev, hasPrev := g.sessions.getByPlayer(evt.Character.ID); hasPrev {
@@ -968,7 +967,6 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 				if prev.player != nil {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
-					carriedGold = prev.player.Gold
 					hasCarriedItems = true
 				}
 				if !wasDead && prev.player != nil && !prev.player.Health.IsDead() {
@@ -995,7 +993,6 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 				if prev.player != nil {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
-					carriedGold = prev.player.Gold
 					hasCarriedItems = true
 				}
 			}
@@ -1005,7 +1002,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	}
 
 	if !hasCarriedItems {
-		loadedInv, loadedEq, loadedGold, err := loadPlayerItemState(g.itemStore, g.items, evt.Character)
+		loadedInv, loadedEq, err := loadPlayerItemState(g.itemStore, g.items, evt.Character)
 		if err != nil {
 			g.logger.Error("Failed to load character items on session connect",
 				logger.String("character_id", evt.Character.ID.String()),
@@ -1013,21 +1010,16 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			)
 			carriedInv = stage.NewInventory(stage.DefaultInventoryCapacity)
 			carriedEq = stage.NewEquipment()
-			carriedGold = evt.Character.Gold
 		} else {
 			carriedInv = loadedInv
 			carriedEq = loadedEq
-			carriedGold = loadedGold
 		}
 	}
-
-	ch := evt.Character
-	ch.Gold = carriedGold
 
 	sess := &playerSession{
 		sessionID: evt.SessionID,
 		player: &stage.Player{
-			Character: ch,
+			Character: evt.Character,
 			Health:    carriedHealth,
 			Inventory: carriedInv,
 			Equipment: carriedEq,

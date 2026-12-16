@@ -1,4 +1,4 @@
-# ADR 006: Unified Character Item Ownership (`character_items`) and Integer Gold Currency
+# ADR 006: Unified Character Item Ownership (`character_items`) and Currency Item Representation
 
 **Status:** Implemented
 
@@ -7,7 +7,7 @@
 Supporting character inventories, equippable weapons and armor, world item pickups, loot bags, world containers, and merchant transactions raised two persistence design questions on top of [ADR 005](005-sqlite-storage-and-postgres-portability.md):
 
 1. How should character inventory slots and equipped slots be stored without duplicating individual UUID-backed item instances or splitting atomic transfers across tables?
-2. How should character currency (`gold`) be stored and replicated?
+2. How should currency (Gold Coins) be represented, stored, and replicated?
 
 ## Decisions
 
@@ -22,12 +22,13 @@ Persisted in [`0003_create_character_items.sql`](../../server/internal/storage/m
 * `ON DELETE CASCADE` on `character_id` deletes character-owned items cleanly when a character is deleted.
 * [`CharacterItemStore`](../../server/internal/storage/item_store.go) translates between `character.ItemRecord` rows and the ECS [`InventoryComponent`](../../server/internal/game/stage/inventory.go) / [`EquipmentComponent`](../../server/internal/game/stage/equipment.go) inside a single database transaction (`SaveCharacterState`), preserving atomic equip/unequip/buy/sell/pickup/loot transfers.
 
-### 2. Integer `characters.gold` Currency Column
+### 2. Currency as a Stackable Item (`/currency/gold_coin`)
 
-* Currency is modeled as a non-negative integer column (`gold INTEGER NOT NULL DEFAULT 0 CHECK (gold >= 0)`) on `characters` (and `Character.Gold int64`), updated inside the same transaction as `character_items`.
-* Currency is replicated privately to the owning session inside `player.inventory` (`PlayerInventoryUpdated`), never via public stage snapshots.
+* Currency is modeled as a real stackable item (`/currency/gold_coin` with `type: "currency"`, `slot: "none"`, `weight: 0`, `max_stack: 2147483647`, `value: 1`) living directly in regular `InventoryComponent` slots and persisted inside `character_items`.
+* Gold coins can be bought/earned from merchants, placed in loot bags and world containers, picked up in the world, and persisted cleanly without a parallel `characters.gold` column.
+* Because coin stacks occupy `slots[]` in `player.inventory`, currency balances stay private to the owning session and are summed client-side for HUD/shop display while the server enforces authoritative balances and slot rules on transactions.
 
 ## Trade-offs
 
-* **Pros:** Atomic multi-container moves (`inventory` <-> `equipment`) and currency+item merchant transactions run in one SQL transaction without cross-table joins or orphaned instance tables; `MaxStack == 1` vs `MaxStack > 1` invariants are backed directly by SQL `CHECK` and partial `UNIQUE` constraints.
+* **Pros:** Atomic multi-container moves (`inventory` <-> `equipment`), loot/pickup reuse, and currency+item merchant transactions run in one SQL transaction on a single `character_items` ownership table without cross-table joins or orphaned instance tables; `MaxStack == 1` vs `MaxStack > 1` invariants are backed directly by SQL `CHECK` and partial `UNIQUE` constraints.
 * **Trade-offs / Deferred:** Replacing a character's rows in `SaveCharacterState` is simple and atomic for a 20-slot bag + 10 equipment slots, though future shared guild banks or housing storage would merit dedicated tables. Persistent world-dropped items remain out of scope and stay decoupled from `character_items`.

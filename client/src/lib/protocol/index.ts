@@ -293,7 +293,6 @@ export interface InventorySlotSnapshot {
 export interface PlayerInventoryPayload {
 	stage_id: string;
 	entity_id: string;
-	gold: number;
 	capacity: number;
 	slots: InventorySlotSnapshot[];
 	equipment: Record<string, ItemSummarySnapshot>;
@@ -851,8 +850,6 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				parsed.type !== 'event' ||
 				!isNonEmptyString(p.stage_id) ||
 				!isNonEmptyString(p.entity_id) ||
-				!isFiniteNumber(p.gold) ||
-				p.gold < 0 ||
 				typeof p.capacity !== 'number' ||
 				!Number.isInteger(p.capacity) ||
 				p.capacity < 0 ||
@@ -870,7 +867,6 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				payload: {
 					stage_id: p.stage_id,
 					entity_id: p.entity_id,
-					gold: p.gold,
 					capacity: p.capacity,
 					slots: p.slots,
 					equipment: p.equipment as Record<string, ItemSummarySnapshot>

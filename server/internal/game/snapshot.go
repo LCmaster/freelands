@@ -96,7 +96,6 @@ func publishPlayerInventory(bus *events.Bus, s *stage.Stage, sess *playerSession
 		SessionID: sess.sessionID,
 		StageID:   uuid.UUID(s.ID),
 		EntityID:  uuid.UUID(sess.player.EntityID),
-		Gold:      sess.player.Gold,
 		Capacity:  capacity,
 		Slots:     slots,
 		Equipment: equipment,

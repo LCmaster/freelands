@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "category": "currency",
+  "items": [
+    {
+      "id": "gold_coin",
+      "name": "Gold Coin",
+      "type": "currency",
+      "category": "currency",
+      "slot": "none",
+      "weight": 0,
+      "max_stack": 2147483647,
+      "value": 1,
+      "description": "Standard stamped gold coinage accepted by merchants across Freelands."
+    }
+  ]
+}

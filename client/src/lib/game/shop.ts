@@ -38,7 +38,10 @@ export function formatWeightGrams(grams: number): string {
 	return `${formatted} kg`;
 }
 
-export function formatSlot(slot: string): string {
+export function formatSlot(slot: string, type?: string): string {
+	if (type === 'currency') {
+		return 'Currency';
+	}
 	switch (slot) {
 		case 'main_hand':
 			return 'Main Hand';
@@ -68,6 +71,7 @@ export function formatSlot(slot: string): string {
 }
 
 export function itemIcon(item: Pick<ItemSummarySnapshot, 'category' | 'slot' | 'type'>): string {
+	if (item.type === 'currency' || item.category === 'currency') return '🪙';
 	if (item.category === 'weapons' || item.slot === 'main_hand') return '⚔';
 	if (item.slot === 'head') return '🪖';
 	if (item.category === 'armor' || item.slot === 'body') return '🛡';
@@ -80,6 +84,17 @@ export function sellUnitPrice(item: Pick<ItemSummarySnapshot, 'value'>): number 
 		return 1;
 	}
 	return Math.max(1, Math.floor(item.value / 2));
+}
+
+export function totalCurrencyGold(slots: readonly InventorySlotSnapshot[]): number {
+	let total = 0;
+	for (const entry of slots) {
+		if (entry.item.type === 'currency') {
+			const unitValue = entry.item.value > 0 ? entry.item.value : 1;
+			total += unitValue * entry.item.quantity;
+		}
+	}
+	return total;
 }
 
 export function totalInventoryCount(slots: readonly InventorySlotSnapshot[]): number {

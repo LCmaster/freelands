@@ -138,6 +138,19 @@ func (inv *InventoryComponent) TotalQuantity(defID item.ItemDefinitionID) int32 
 	return total
 }
 
+func (inv *InventoryComponent) TotalQuantity64(defID item.ItemDefinitionID) int64 {
+	if inv == nil || defID == "" {
+		return 0
+	}
+	var total int64
+	for _, entry := range inv.Slots {
+		if !entry.IsEmpty() && entry.DefinitionID == defID {
+			total += int64(entry.Quantity)
+		}
+	}
+	return total
+}
+
 func (inv *InventoryComponent) CanAddStack(def item.ItemDefinition, qty int32) bool {
 	if inv == nil || !def.IsStackable() || qty <= 0 {
 		return false

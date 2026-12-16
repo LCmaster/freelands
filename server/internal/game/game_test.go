@@ -14,6 +14,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/storage"
@@ -1981,9 +1982,18 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCharacter failed: %v", err)
 	}
-	ch.Gold = 50
 	if err := db.Characters().Create(ctx, ch); err != nil {
 		t.Fatalf("Characters().Create failed: %v", err)
+	}
+	if err := db.CharacterItems().SaveCharacterState(ctx, ch.ID, []character.ItemRecord{
+		{
+			Container:    character.ContainerInventory,
+			Slot:         "5",
+			DefinitionID: string(item.GoldCoinDefinitionID),
+			Quantity:     50,
+		},
+	}); err != nil {
+		t.Fatalf("seed Gold Coins failed: %v", err)
 	}
 
 	bus := events.NewBus()
@@ -2118,8 +2128,8 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	outInv, _ := stage.Get[stage.InventoryComponent](outfitter.ECS, sess.player.EntityID)
 	outEq, _ := stage.Get[stage.EquipmentComponent](outfitter.ECS, sess.player.EntityID)
 	capEq, hasCap := outEq.Get("head")
-	if !hasCap || sess.player.Gold != 44 || outInv.Slots[1].DefinitionID != "/weapons/rusty_dagger" {
-		t.Fatalf("unexpected pre-restart state: gold=%d eqCap=%+v invSlot1=%+v", sess.player.Gold, capEq, outInv.Slots[1])
+	if !hasCap || outInv.TotalQuantity64(item.GoldCoinDefinitionID) != 44 || outInv.Slots[1].DefinitionID != "/weapons/rusty_dagger" {
+		t.Fatalf("unexpected pre-restart state: gold=%d eqCap=%+v invSlot1=%+v", outInv.TotalQuantity64(item.GoldCoinDefinitionID), capEq, outInv.Slots[1])
 	}
 
 	// Shut down first Game instance (simulating server restart).
@@ -2151,8 +2161,17 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 		t.Fatal("expected private PlayerInventoryUpdated emitted on login/stage load")
 	}
 	latestInv := rec2.inventories[len(rec2.inventories)-1]
-	if latestInv.SessionID != sid2 || latestInv.Gold != 44 || len(latestInv.Slots) != 1 || len(latestInv.Equipment) != 2 {
+	if latestInv.SessionID != sid2 || len(latestInv.Slots) != 2 || len(latestInv.Equipment) != 2 {
 		t.Fatalf("unexpected restored PlayerInventoryUpdated after restart: %+v", latestInv)
+	}
+	var restoredCoins int32
+	for _, slot := range latestInv.Slots {
+		if slot.Item.DefinitionID == string(item.GoldCoinDefinitionID) && slot.Slot == 5 {
+			restoredCoins = slot.Item.Quantity
+		}
+	}
+	if restoredCoins != 44 {
+		t.Fatalf("expected 44 Gold Coins in slot 5 after restart, got slots %+v", latestInv.Slots)
 	}
 	if latestInv.Equipment["main_hand"].InstanceID != daggerInstanceID.String() {
 		t.Fatalf("expected equipped dagger InstanceID %s preserved, got %+v", daggerInstanceID, latestInv.Equipment["main_hand"])

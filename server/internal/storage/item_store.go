@@ -16,19 +16,19 @@ type CharacterItemStore struct {
 
 var _ character.ItemStore = (*CharacterItemStore)(nil)
 
-func (s *CharacterItemStore) LoadCharacterItems(ctx context.Context, characterID character.CharacterID) ([]character.ItemRecord, int64, error) {
+func (s *CharacterItemStore) LoadCharacterItems(ctx context.Context, characterID character.CharacterID) ([]character.ItemRecord, error) {
 	if characterID.IsNil() {
-		return nil, 0, character.ErrInvalidCharacterId
+		return nil, character.ErrInvalidCharacterId
 	}
 
-	var gold int64
-	goldQuery := s.d.rebind(`SELECT gold FROM characters WHERE id = ?`)
-	err := s.db.QueryRowContext(ctx, goldQuery, characterID.String()).Scan(&gold)
+	var exists int
+	existsQuery := s.d.rebind(`SELECT 1 FROM characters WHERE id = ?`)
+	err := s.db.QueryRowContext(ctx, existsQuery, characterID.String()).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, 0, character.ErrNotFound
+		return nil, character.ErrNotFound
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("load character gold: %w", err)
+		return nil, fmt.Errorf("check character existence: %w", err)
 	}
 
 	itemsQuery := s.d.rebind(`
@@ -39,7 +39,7 @@ func (s *CharacterItemStore) LoadCharacterItems(ctx context.Context, characterID
 	`)
 	rows, err := s.db.QueryContext(ctx, itemsQuery, characterID.String())
 	if err != nil {
-		return nil, 0, fmt.Errorf("load character items: %w", err)
+		return nil, fmt.Errorf("load character items: %w", err)
 	}
 	defer rows.Close()
 
@@ -53,7 +53,7 @@ func (s *CharacterItemStore) LoadCharacterItems(ctx context.Context, characterID
 			qty       int32
 		)
 		if err := rows.Scan(&container, &slot, &defID, &instID, &qty); err != nil {
-			return nil, 0, fmt.Errorf("scan character item: %w", err)
+			return nil, fmt.Errorf("scan character item: %w", err)
 		}
 		rec := character.ItemRecord{
 			Container:    character.ItemContainer(container),
@@ -67,17 +67,14 @@ func (s *CharacterItemStore) LoadCharacterItems(ctx context.Context, characterID
 		records = append(records, rec)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("iterate character items: %w", err)
+		return nil, fmt.Errorf("iterate character items: %w", err)
 	}
-	return records, gold, nil
+	return records, nil
 }
 
-func (s *CharacterItemStore) SaveCharacterState(ctx context.Context, characterID character.CharacterID, records []character.ItemRecord, gold int64) error {
+func (s *CharacterItemStore) SaveCharacterState(ctx context.Context, characterID character.CharacterID, records []character.ItemRecord) error {
 	if characterID.IsNil() {
 		return character.ErrInvalidCharacterId
-	}
-	if gold < 0 {
-		return character.ErrNegativeGold
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -88,12 +85,13 @@ func (s *CharacterItemStore) SaveCharacterState(ctx context.Context, characterID
 		_ = tx.Rollback()
 	}()
 
-	res, err := tx.ExecContext(ctx, s.d.rebind(`UPDATE characters SET gold = ? WHERE id = ?`), gold, characterID.String())
-	if err != nil {
-		return fmt.Errorf("update character gold: %w", err)
-	}
-	if rowsAffected, err := res.RowsAffected(); err == nil && rowsAffected == 0 {
+	var exists int
+	err = tx.QueryRowContext(ctx, s.d.rebind(`SELECT 1 FROM characters WHERE id = ?`), characterID.String()).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
 		return character.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("check character existence: %w", err)
 	}
 
 	if _, err := tx.ExecContext(ctx, s.d.rebind(`DELETE FROM character_items WHERE character_id = ?`), characterID.String()); err != nil {

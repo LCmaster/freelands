@@ -1,5 +1,3 @@
-ALTER TABLE characters ADD COLUMN gold INTEGER NOT NULL DEFAULT 0 CHECK (gold >= 0);
-
 CREATE TABLE character_items (
     character_id  TEXT    NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     container     TEXT    NOT NULL CHECK (container IN ('inventory', 'equipment')),

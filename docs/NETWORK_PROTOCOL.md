@@ -131,7 +131,7 @@ Client                             Server
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
 | `event` | `player.respawned` | Reliable | `{ stage_id, character_id, entity_id, position, rotation }` |
 | `event` | `player.resources` | Reliable (join/respawn) / Latest-wins (tick) | `{ stage_id, entity_id, stamina? }` (private to owning session only) |
-| `event` | `player.inventory` | Reliable | `{ stage_id, entity_id, gold, capacity, slots[], equipment }` (private to owning session only) |
+| `event` | `player.inventory` | Reliable | `{ stage_id, entity_id, capacity, slots[], equipment }` (private to owning session only) |
 | `response` | `container.open` / `container.take` | Reliable | `{ target_id, name, items[] }` |
 | `event` | `merchant.catalog` | Reliable | `{ target_id, name, offers[] }` (sent to requesting session only) |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
@@ -176,7 +176,7 @@ Client                             Server
 * `interactable` is present only when the entity has an `InteractableComponent`.
 * `door` (`{ is_open: boolean }`) is present only when the entity has a `DoorComponent`.
 * `item_id` and `quantity` are present only when the entity represents a world item (`kind: "item"` with `ItemComponent`).
-* `LockComponent`, `PortalComponent`, `DialogueComponent`, `FocusComponent`, and internal `LootContainerComponent` contents stay server-only and are never broadcast in public snapshots. `StaminaComponent`, `InventoryComponent`, `EquipmentComponent`, and `Gold` are replicated only to their owning session via private `player.resources` and `player.inventory` events.
+* `LockComponent`, `PortalComponent`, `DialogueComponent`, `FocusComponent`, and internal `LootContainerComponent` contents stay server-only and are never broadcast in public snapshots. `StaminaComponent`, `InventoryComponent`, and `EquipmentComponent` are replicated only to their owning session via private `player.resources` and `player.inventory` events.
 
 ### Error Codes (`CSNN`)
 

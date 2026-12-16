@@ -12,10 +12,7 @@ const (
 	ContainerEquipment ItemContainer = "equipment"
 )
 
-var (
-	ErrDuplicateItemInstance = errors.New("character: duplicate item instance id")
-	ErrNegativeGold          = errors.New("character: gold cannot be negative")
-)
+var ErrDuplicateItemInstance = errors.New("character: duplicate item instance id")
 
 type ItemRecord struct {
 	Container    ItemContainer
@@ -33,6 +30,6 @@ type CharacterRepository interface {
 }
 
 type ItemStore interface {
-	LoadCharacterItems(ctx context.Context, characterID CharacterID) ([]ItemRecord, int64, error)
-	SaveCharacterState(ctx context.Context, characterID CharacterID, records []ItemRecord, gold int64) error
+	LoadCharacterItems(ctx context.Context, characterID CharacterID) ([]ItemRecord, error)
+	SaveCharacterState(ctx context.Context, characterID CharacterID, records []ItemRecord) error
 }

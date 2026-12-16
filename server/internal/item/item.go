@@ -18,11 +18,14 @@ const (
 	ItemTypeMaterial   ItemType = "material"
 	ItemTypeQuest      ItemType = "quest"
 	ItemTypeMisc       ItemType = "misc"
+	ItemTypeCurrency   ItemType = "currency"
 )
+
+const GoldCoinDefinitionID ItemDefinitionID = "/currency/gold_coin"
 
 func (t ItemType) IsValid() bool {
 	switch t {
-	case ItemTypeEquipment, ItemTypeConsumable, ItemTypeMaterial, ItemTypeQuest, ItemTypeMisc:
+	case ItemTypeEquipment, ItemTypeConsumable, ItemTypeMaterial, ItemTypeQuest, ItemTypeMisc, ItemTypeCurrency:
 		return true
 	default:
 		return false
@@ -133,6 +136,10 @@ func (d ItemDefinition) IsStackable() bool {
 
 func (d ItemDefinition) IsEquippable() bool {
 	return d.Type == ItemTypeEquipment && d.Slot.IsEquipSlot()
+}
+
+func (d ItemDefinition) IsCurrency() bool {
+	return d.Type == ItemTypeCurrency
 }
 
 func (d ItemDefinition) Validate() error {

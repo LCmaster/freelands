@@ -266,7 +266,6 @@ type InventorySlotSnapshot struct {
 type PlayerInventoryPayload struct {
 	StageID   string                         `json:"stage_id"`
 	EntityID  string                         `json:"entity_id"`
-	Gold      int64                          `json:"gold"`
 	Capacity  int                            `json:"capacity"`
 	Slots     []InventorySlotSnapshot        `json:"slots"`
 	Equipment map[string]ItemSummarySnapshot `json:"equipment"`

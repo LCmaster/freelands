@@ -171,7 +171,7 @@
 												<span
 													class="rounded-xs border border-[#565b64]/70 bg-[#1e2228]/80 px-1.5 py-0.5 uppercase"
 												>
-													{formatSlot(entry.item.slot)}
+													{formatSlot(entry.item.slot, entry.item.type)}
 												</span>
 												<span>{formatWeightGrams(entry.item.weight * entry.item.quantity)}</span>
 												{#if entry.item.base_damage}
@@ -204,14 +204,14 @@
 											{entry.item.description}
 										</p>
 									{/if}
-									{#if entry.item.type === 'equipment' || (merchantOpen && onSell)}
+									{#if entry.item.type === 'equipment' || (merchantOpen && onSell && entry.item.type !== 'currency')}
 										<div class="mt-2 flex items-center justify-end gap-1.5">
 											{#if entry.item.type === 'equipment'}
 												<MetalButton variant="brass" size="sm" onclick={() => onEquip(entry.slot)}>
 													Equip
 												</MetalButton>
 											{/if}
-											{#if merchantOpen && onSell}
+											{#if merchantOpen && onSell && entry.item.type !== 'currency'}
 												<MetalButton
 													variant="iron"
 													size="sm"
