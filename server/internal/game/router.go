@@ -25,6 +25,7 @@ type router struct {
 	pickup          *systems.Pickup
 	loot            *systems.Loot
 	merchant        *systems.Merchant
+	consumable      *systems.Consumable
 	persistPlayer   func(s *stage.Stage, p *stage.Player) error
 	onPlayerRemoved func(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID)
 	logger          *logger.Logger
@@ -395,6 +396,74 @@ func (r *router) handleInventoryUnequip(evt gameevents.InventoryUnequipRequested
 	publishPlayerInventory(r.bus, s, sess)
 }
 
+func (r *router) handleInventoryUse(evt gameevents.InventoryUseRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.consumable == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Consumable system unavailable.")
+		return
+	}
+	var persistFn func() error
+	if r.persistPlayer != nil {
+		persistFn = func() error {
+			return r.persistPlayer(s, sess.player)
+		}
+	}
+	res, err := r.consumable.Use(s, sess.player, evt.Slot, persistFn)
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "inventory.use", err)
+		return
+	}
+
+	r.bus.Publish(gameevents.InventoryUseResolved{
+		SessionID:       sess.sessionID,
+		CorrelationID:   evt.CorrelationID,
+		Slot:            evt.Slot,
+		ItemID:          string(res.Definition.ID),
+		HealthRestored:  res.HealthRestored,
+		StaminaRestored: res.StaminaRestored,
+		CooldownMs:      res.Cooldown.Milliseconds(),
+	})
+	publishPlayerInventory(r.bus, s, sess)
+	if res.StaminaRestored > 0 {
+		publishPlayerResources(r.bus, s, sess, true, true)
+	}
+}
+
+func (r *router) handleInventoryDrop(evt gameevents.InventoryDropRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.loot == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Loot system unavailable.")
+		return
+	}
+	var persistFn func() error
+	if r.persistPlayer != nil {
+		persistFn = func() error {
+			return r.persistPlayer(s, sess.player)
+		}
+	}
+	res, err := r.loot.DropFromInventory(s, sess.player, evt.Slot, evt.Quantity, persistFn)
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "inventory.drop", err)
+		return
+	}
+
+	r.bus.Publish(gameevents.InventoryDropResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Slot:          evt.Slot,
+		ItemID:        string(res.Entry.DefinitionID),
+		Quantity:      res.Entry.Quantity,
+		BagID:         uuid.UUID(res.BagID),
+	})
+	publishPlayerInventory(r.bus, s, sess)
+}
+
 func (r *router) handleContainerOpen(evt gameevents.ContainerOpenRequested) {
 	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
@@ -440,7 +509,7 @@ func (r *router) handleContainerTake(evt gameevents.ContainerTakeRequested) {
 		prevLC.Items = append([]stage.ItemEntry(nil), lc.Items...)
 	}
 
-	if _, remaining, err := r.loot.Take(s, sess.player.EntityID, evt.TargetID, evt.Slot); err != nil {
+	if _, remaining, err := r.loot.Take(s, sess.player.EntityID, evt.TargetID, evt.Slot, evt.Quantity); err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "container.take", err)
 		return
 	} else {
@@ -504,7 +573,7 @@ func (r *router) handleMerchantOpen(evt gameevents.MerchantOpenRequested) {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "merchant.open", err)
 		return
 	}
-	r.publishMerchantCatalog(sess.sessionID, evt.CorrelationID, evt.TargetID, name, offers)
+	r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionOpen, evt.TargetID, name, offers)
 }
 
 func (r *router) handleMerchantBuy(evt gameevents.MerchantBuyRequested) {
@@ -530,7 +599,7 @@ func (r *router) handleMerchantBuy(evt gameevents.MerchantBuyRequested) {
 
 	publishPlayerInventory(r.bus, s, sess)
 	if name, offers, openErr := r.merchant.Open(s, sess.player.EntityID, evt.TargetID); openErr == nil {
-		r.publishMerchantCatalog(sess.sessionID, evt.CorrelationID, evt.TargetID, name, offers)
+		r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionBuy, evt.TargetID, name, offers)
 	}
 }
 
@@ -558,7 +627,7 @@ func (r *router) handleMerchantSell(evt gameevents.MerchantSellRequested) {
 	publishPlayerInventory(r.bus, s, sess)
 }
 
-func (r *router) publishMerchantCatalog(sessionID uuid.UUID, correlationID string, targetID uuid.UUID, name string, offers []systems.MerchantOfferState) {
+func (r *router) publishMerchantResolved(sessionID uuid.UUID, correlationID string, action gameevents.MerchantAction, targetID uuid.UUID, name string, offers []systems.MerchantOfferState) {
 	views := make([]gameevents.MerchantOfferView, 0, len(offers))
 	for _, o := range offers {
 		summary := buildItemSummaryView(&item.Catalog{
@@ -573,9 +642,10 @@ func (r *router) publishMerchantCatalog(sessionID uuid.UUID, correlationID strin
 			Stock: o.Stock,
 		})
 	}
-	r.bus.Publish(gameevents.MerchantCatalogUpdated{
+	r.bus.Publish(gameevents.MerchantResolved{
 		SessionID:     sessionID,
 		CorrelationID: correlationID,
+		Action:        action,
 		TargetID:      targetID,
 		Name:          name,
 		Offers:        views,
@@ -648,6 +718,12 @@ func (r *router) rejectDomainErr(sessionID uuid.UUID, correlationID, action stri
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Merchant is out of stock.")
 	case errors.Is(err, systems.ErrOfferNotFound), errors.Is(err, systems.ErrNotMerchant):
 		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
+	case errors.Is(err, systems.ErrNotConsumable), errors.Is(err, systems.ErrActorDead):
+		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
+	case errors.Is(err, systems.ErrConsumableOnCooldown):
+		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Consumable is on cooldown.")
+	case errors.Is(err, systems.ErrResourceAlreadyFull):
+		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Already at full health and stamina.")
 	default:
 		r.logger.Error("Unexpected error handling gameplay request", logger.String("action", action), logger.Err(err))
 		r.reject(sessionID, correlationID, gameevents.RejectionInternal, "Request could not be processed.")

@@ -20,6 +20,10 @@ func TestLoadMerchantCatalog(t *testing.T) {
 	if !ok || len(def.Offers) != 6 {
 		t.Fatalf("expected 6 outfitter shop offers, got ok=%v len=%d", ok, len(def.Offers))
 	}
+	innDef, ok := shops.Get("/characters/humanoids/inn/innkeeper")
+	if !ok || len(innDef.Offers) != 3 {
+		t.Fatalf("expected 3 innkeeper shop offers, got ok=%v len=%d", ok, len(innDef.Offers))
+	}
 }
 
 func TestLoadMerchantCatalogValidationErrors(t *testing.T) {

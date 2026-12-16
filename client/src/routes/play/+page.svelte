@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { PUBLIC_WS_URL } from '$app/env/public';
+	import { PUBLIC_API_URL, PUBLIC_WS_URL } from '$app/env/public';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { authSession } from '#lib/auth/session.svelte.ts';
@@ -13,8 +13,9 @@
 	import StageChat, { type StageChatMessage } from '#lib/components/play/StageChat.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
-	import { loadSelectedCharacter } from '#lib/characters/selection.ts';
+	import { loadSelectedCharacter, saveSelectedCharacter } from '#lib/characters/selection.ts';
 	import { isMerchantEntity, totalCurrencyGold, totalInventoryCount } from '#lib/game/shop.ts';
+	import { fetchCharacters, type CharacterAttributes } from '#lib/net/characters.ts';
 	import { GameConnection } from '#lib/net/connection.ts';
 	import {
 		Action,
@@ -33,10 +34,12 @@
 	let status = $state<PlayConnectionStatus>('connecting');
 	const selectedCharacter = loadSelectedCharacter();
 	const characterId = selectedCharacter?.id ?? '';
+	let characterAttributes = $state<CharacterAttributes | undefined>(selectedCharacter?.attributes);
 	let localEntityId = $state('');
 	let stageName = $state('');
 	let tick = $state(0);
 	let entities = $state<EntitySnapshot[]>([]);
+	let localHealth = $derived(entities.find((e) => e.id === localEntityId)?.health);
 	let localStamina = $state<ResourceSnapshot | undefined>(undefined);
 	let messages = $state<StageChatMessage[]>([]);
 	let disconnectReason = $state('');
@@ -59,8 +62,39 @@
 	let inventoryCapacity = $state(20);
 	let inventorySlots = $state<InventorySlotSnapshot[]>([]);
 	let playerEquipment = $state<Record<string, ItemSummarySnapshot>>({});
+	let consumableCooldownUntil = $state(0);
+	let consumableCooldownSeconds = $state(0);
 	let playerGold = $derived(totalCurrencyGold(inventorySlots));
 	let inventoryCount = $derived(totalInventoryCount(inventorySlots));
+
+	let cooldownTimer: ReturnType<typeof setInterval> | null = null;
+
+	function stopCooldownTimer() {
+		if (cooldownTimer !== null) {
+			clearInterval(cooldownTimer);
+			cooldownTimer = null;
+		}
+	}
+
+	function syncCooldownSeconds() {
+		const remMs = consumableCooldownUntil - Date.now();
+		if (remMs <= 0) {
+			consumableCooldownSeconds = 0;
+			consumableCooldownUntil = 0;
+			stopCooldownTimer();
+			return;
+		}
+		consumableCooldownSeconds = Math.ceil(remMs / 1000);
+	}
+
+	function startConsumableCooldown(cooldownMs: number) {
+		if (cooldownMs <= 0) return;
+		consumableCooldownUntil = Date.now() + cooldownMs;
+		syncCooldownSeconds();
+		if (cooldownTimer === null) {
+			cooldownTimer = setInterval(syncCooldownSeconds, 250);
+		}
+	}
 
 	let nextMsgId = 1;
 	let nextHitSeq = 1;
@@ -275,7 +309,33 @@
 					shopOpen = false;
 					break;
 
-				case Action.MerchantCatalog:
+				case Action.InventoryUse: {
+					const gains: string[] = [];
+					if (msg.payload.health_restored) {
+						gains.push(`+${msg.payload.health_restored} HP`);
+					}
+					if (msg.payload.stamina_restored) {
+						gains.push(`+${msg.payload.stamina_restored} Stamina`);
+					}
+					if (gains.length > 0) {
+						addLog('system', 'Item', `Restored ${gains.join(', ')}.`);
+					}
+					if (msg.payload.cooldown_ms) {
+						startConsumableCooldown(msg.payload.cooldown_ms);
+					}
+					break;
+				}
+
+				case Action.InventoryDrop:
+					addLog(
+						'system',
+						'Item',
+						`Dropped ${msg.payload.quantity}× ${msg.payload.item_id.split('/').pop()?.replaceAll('_', ' ') ?? 'item'} into a Loot Bag.`
+					);
+					break;
+
+				case Action.MerchantOpen:
+				case Action.MerchantBuy:
 					merchantTargetId = msg.payload.target_id;
 					if (msg.payload.name) {
 						shopMerchantName = msg.payload.name;
@@ -365,6 +425,9 @@
 			shopOpen = false;
 			attackTargetId = '';
 			recentHits = {};
+			consumableCooldownUntil = 0;
+			consumableCooldownSeconds = 0;
+			stopCooldownTimer();
 			if (intentionalExit) return;
 			status = 'error';
 			disconnectReason = 'WebSocket connection error.';
@@ -376,6 +439,9 @@
 			shopOpen = false;
 			attackTargetId = '';
 			recentHits = {};
+			consumableCooldownUntil = 0;
+			consumableCooldownSeconds = 0;
+			stopCooldownTimer();
 			if (intentionalExit) return;
 			if (status !== 'error') {
 				status = 'disconnected';
@@ -407,14 +473,30 @@
 		connection.connect(PUBLIC_WS_URL);
 	}
 
+	async function hydrateCharacterAttributes() {
+		if (characterAttributes || !authSession.session?.token || !characterId) return;
+		try {
+			const list = await fetchCharacters(PUBLIC_API_URL, authSession.session.token);
+			const found = list.find((c) => c.id === characterId);
+			if (found) {
+				characterAttributes = found.attributes;
+				saveSelectedCharacter({ id: found.id, name: found.name, attributes: found.attributes });
+			}
+		} catch {
+			// Attribute fetch is best-effort for HUD display; never block stage connection.
+		}
+	}
+
 	onMount(() => {
 		if (authSession.isAuthenticated) {
+			void hydrateCharacterAttributes();
 			connectWorld();
 		}
 	});
 
 	onDestroy(() => {
 		intentionalExit = true;
+		stopCooldownTimer();
 		connection.destroy();
 	});
 
@@ -440,9 +522,9 @@
 		connection.sendMove(x, z);
 	}
 
-	function handleBuyOffer(offer: MerchantOfferSnapshot) {
+	function handleBuyOffer(offer: MerchantOfferSnapshot, quantity: number) {
 		if (status !== 'in_stage' || isDead || !merchantTargetId) return;
-		connection.sendMerchantBuy(merchantTargetId, offer.item.definition_id, 1);
+		connection.sendMerchantBuy(merchantTargetId, offer.item.definition_id, quantity);
 	}
 
 	function handleSellSlot(slot: number, quantity: number) {
@@ -460,9 +542,19 @@
 		connection.sendUnequip(slot);
 	}
 
-	function handleTakeLoot(slot: number) {
+	function handleUseSlot(slot: number) {
+		if (status !== 'in_stage' || isDead || consumableCooldownSeconds > 0) return;
+		connection.sendUse(slot);
+	}
+
+	function handleDropSlot(slot: number, quantity: number) {
+		if (status !== 'in_stage' || isDead) return;
+		connection.sendDrop(slot, quantity);
+	}
+
+	function handleTakeLoot(slot: number, quantity: number) {
 		if (status !== 'in_stage' || isDead || !lootTargetId) return;
-		connection.sendContainerTake(lootTargetId, slot);
+		connection.sendContainerTake(lootTargetId, slot, quantity);
 	}
 
 	function handleWindowKeyDown(event: KeyboardEvent) {
@@ -540,6 +632,7 @@
 				greeting={shopGreeting}
 				gold={playerGold}
 				offers={merchantOffers}
+				disabled={isDead}
 				onBuy={handleBuyOffer}
 				onClose={() => (shopOpen = false)}
 			/>
@@ -548,20 +641,29 @@
 				open={lootOpen}
 				containerName={lootName}
 				items={lootItems}
+				disabled={isDead}
 				onTake={handleTakeLoot}
 				onClose={() => (lootOpen = false)}
 			/>
 
 			<InventoryPanel
 				open={inventoryOpen}
+				characterName={selectedCharacter?.name ?? ''}
+				health={localHealth}
+				stamina={localStamina}
+				attributes={characterAttributes}
 				gold={playerGold}
 				capacity={inventoryCapacity}
 				slots={inventorySlots}
 				equipment={playerEquipment}
 				merchantOpen={shopOpen && Boolean(merchantTargetId)}
+				cooldownSeconds={consumableCooldownSeconds}
+				disabled={isDead}
+				onUse={handleUseSlot}
 				onEquip={handleEquipSlot}
 				onUnequip={handleUnequipSlot}
 				onSell={handleSellSlot}
+				onDrop={handleDropSlot}
 				onClose={() => (inventoryOpen = false)}
 			/>
 

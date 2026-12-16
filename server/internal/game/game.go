@@ -77,6 +77,7 @@ type Game struct {
 	damageSys      *systems.Damage
 	lootSys        *systems.Loot
 	merchantSys    *systems.Merchant
+	consumableSys  *systems.Consumable
 	inbox          *gameInbox
 
 	mu                   sync.Mutex
@@ -125,6 +126,7 @@ func New(opts Options, bus *events.Bus) *Game {
 	dialogueSys := systems.NewDialogue()
 	pickupSys := systems.NewPickup()
 	lootSys := systems.NewLoot()
+	consumableSys := systems.NewConsumable()
 	damageSys := systems.NewDamage()
 	respawnSys := systems.NewRespawn(log)
 	aiSys := systems.NewAI(attackSys)
@@ -147,6 +149,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		aiSys:         aiSys,
 		damageSys:     damageSys,
 		lootSys:       lootSys,
+		consumableSys: consumableSys,
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		stopCh:        make(chan struct{}),
 		runningCh:     make(chan struct{}),
@@ -165,6 +168,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		dialogue:        dialogueSys,
 		pickup:          pickupSys,
 		loot:            lootSys,
+		consumable:      consumableSys,
 		onPlayerRemoved: g.cleanupCombatForDepartedPlayer,
 		logger:          log,
 	}
@@ -363,6 +367,16 @@ func (g *Game) subscribeLocked() {
 		events.On(g.bus, func(evt gameevents.InventoryUnequipRequested) {
 			g.enqueueGameplay("inventory.unequip", evt.SessionID, evt.CorrelationID, func() {
 				g.router.handleInventoryUnequip(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.InventoryUseRequested) {
+			g.enqueueGameplay("inventory.use", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleInventoryUse(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.InventoryDropRequested) {
+			g.enqueueGameplay("inventory.drop", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleInventoryDrop(evt)
 			})
 		}),
 		events.On(g.bus, func(evt gameevents.ContainerOpenRequested) {
@@ -957,6 +971,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	var carriedHealth stage.HealthComponent
 	var carriedInv stage.InventoryComponent
 	var carriedEq stage.EquipmentComponent
+	var carriedConsumableReadyAt time.Time
 	hasCarriedItems := false
 
 	prev, hasPrev := g.sessions.getByPlayer(evt.Character.ID)
@@ -996,6 +1011,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 				if prev.player != nil {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
+					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
 				}
 				if !wasDead && prev.player != nil && !prev.player.Health.IsDead() {
@@ -1022,6 +1038,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 				if prev.player != nil {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
+					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
 				}
 			}
@@ -1038,10 +1055,11 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	sess := &playerSession{
 		sessionID: evt.SessionID,
 		player: &stage.Player{
-			Character: evt.Character,
-			Health:    carriedHealth,
-			Inventory: carriedInv,
-			Equipment: carriedEq,
+			Character:         evt.Character,
+			Health:            carriedHealth,
+			Inventory:         carriedInv,
+			Equipment:         carriedEq,
+			ConsumableReadyAt: carriedConsumableReadyAt,
 		},
 		pendingStageID: targetStage.ID,
 		pendingSpawn:   targetSpawn,

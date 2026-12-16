@@ -19,7 +19,7 @@ const (
 
 type Message struct {
 	Type      MessageType     `json:"type"`
-	Action    string          `json:"action"`
+	Action    Action          `json:"action"`
 	RequestID string          `json:"request_id,omitempty"`
 	Payload   json.RawMessage `json:"payload"`
 }
@@ -28,7 +28,7 @@ type Validator interface {
 	Validate() error
 }
 
-func newMessage(msgType MessageType, action, requestID string, payload any) (Message, error) {
+func newMessage(msgType MessageType, action Action, requestID string, payload any) (Message, error) {
 	var raw json.RawMessage
 	if payload == nil {
 		raw = json.RawMessage("{}")
@@ -47,11 +47,11 @@ func newMessage(msgType MessageType, action, requestID string, payload any) (Mes
 	}, nil
 }
 
-func NewResponse(action, requestID string, payload any) (Message, error) {
+func NewResponse(action Action, requestID string, payload any) (Message, error) {
 	return newMessage(MsgResponse, action, requestID, payload)
 }
 
-func NewEvent(action string, payload any) (Message, error) {
+func NewEvent(action Action, payload any) (Message, error) {
 	return newMessage(MsgEvent, action, "", payload)
 }
 

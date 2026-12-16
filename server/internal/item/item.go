@@ -113,6 +113,12 @@ type ArmorStats struct {
 	Mitigation int32 `json:"mitigation"`
 }
 
+type ConsumableStats struct {
+	RestoreHealth  int32    `json:"restore_health,omitempty"`
+	RestoreStamina int32    `json:"restore_stamina,omitempty"`
+	Cooldown       Duration `json:"cooldown,omitempty"`
+}
+
 type ItemDefinitionID string
 
 type ItemDefinition struct {
@@ -128,6 +134,7 @@ type ItemDefinition struct {
 	Slot        EquipmentSlot    `json:"slot"`
 	Weapon      *WeaponStats     `json:"weapon,omitempty"`
 	Armor       *ArmorStats      `json:"armor,omitempty"`
+	Consumable  *ConsumableStats `json:"consumable,omitempty"`
 }
 
 func (d ItemDefinition) IsStackable() bool {
@@ -140,6 +147,10 @@ func (d ItemDefinition) IsEquippable() bool {
 
 func (d ItemDefinition) IsCurrency() bool {
 	return d.Type == ItemTypeCurrency
+}
+
+func (d ItemDefinition) IsConsumable() bool {
+	return d.Type == ItemTypeConsumable && d.Consumable != nil
 }
 
 func (d ItemDefinition) Validate() error {
@@ -178,6 +189,25 @@ func (d ItemDefinition) Validate() error {
 		}
 		if d.Weapon != nil || d.Armor != nil {
 			return fmt.Errorf("non-equipment item %q cannot have weapon or armor stats", d.ID)
+		}
+	}
+
+	if d.Type == ItemTypeConsumable && d.Consumable == nil {
+		return fmt.Errorf("consumable item %q must define consumable stats", d.ID)
+	}
+	if d.Type != ItemTypeConsumable && d.Consumable != nil {
+		return fmt.Errorf("non-consumable item %q cannot have consumable stats", d.ID)
+	}
+
+	if d.Consumable != nil {
+		if d.Consumable.RestoreHealth < 0 || d.Consumable.RestoreStamina < 0 {
+			return fmt.Errorf("consumable item %q restoration values cannot be negative", d.ID)
+		}
+		if d.Consumable.RestoreHealth == 0 && d.Consumable.RestoreStamina == 0 {
+			return fmt.Errorf("consumable item %q must restore health or stamina", d.ID)
+		}
+		if time.Duration(d.Consumable.Cooldown) < 0 {
+			return fmt.Errorf("consumable item %q cooldown cannot be negative", d.ID)
 		}
 	}
 
@@ -220,6 +250,10 @@ func (d ItemDefinition) Validate() error {
 	case "armor":
 		if d.Armor == nil {
 			return fmt.Errorf("armor category item %q must define armor stats", d.ID)
+		}
+	case "consumables":
+		if d.Consumable == nil {
+			return fmt.Errorf("consumables category item %q must define consumable stats", d.ID)
 		}
 	}
 

@@ -137,7 +137,7 @@ type QuatPayload struct {
 }
 
 type InteractableSnapshot struct {
-	Action string  `json:"action"`
+	Action Action  `json:"action"`
 	Label  string  `json:"label"`
 	Range  float64 `json:"range"`
 }
@@ -243,19 +243,25 @@ type ErrorPayload struct {
 }
 
 type ItemSummarySnapshot struct {
-	DefinitionID string  `json:"definition_id"`
-	InstanceID   string  `json:"instance_id,omitempty"`
-	Name         string  `json:"name"`
-	Category     string  `json:"category,omitempty"`
-	Type         string  `json:"type"`
-	Slot         string  `json:"slot"`
-	Weight       int32   `json:"weight"`
-	MaxStack     int32   `json:"max_stack"`
-	Value        int64   `json:"value"`
-	Quantity     int32   `json:"quantity"`
-	Description  string  `json:"description,omitempty"`
-	BaseDamage   float64 `json:"base_damage,omitempty"`
-	Mitigation   int32   `json:"mitigation,omitempty"`
+	DefinitionID     string  `json:"definition_id"`
+	InstanceID       string  `json:"instance_id,omitempty"`
+	Name             string  `json:"name"`
+	Category         string  `json:"category,omitempty"`
+	Type             string  `json:"type"`
+	Slot             string  `json:"slot"`
+	Weight           int32   `json:"weight"`
+	MaxStack         int32   `json:"max_stack"`
+	Value            int64   `json:"value"`
+	Quantity         int32   `json:"quantity"`
+	Description      string  `json:"description,omitempty"`
+	BaseDamage       float64 `json:"base_damage,omitempty"`
+	MightScaling     float64 `json:"might_scaling,omitempty"`
+	AttackIntervalMs int64   `json:"attack_interval_ms,omitempty"`
+	Range            float64 `json:"range,omitempty"`
+	Mitigation       int32   `json:"mitigation,omitempty"`
+	RestoreHealth    int32   `json:"restore_health,omitempty"`
+	RestoreStamina   int32   `json:"restore_stamina,omitempty"`
+	CooldownMs       int64   `json:"cooldown_ms,omitempty"`
 }
 
 type InventorySlotSnapshot struct {
@@ -295,9 +301,51 @@ func (p *InventoryUnequipPayload) Validate() error {
 	return nil
 }
 
+type InventoryUsePayload struct {
+	Slot *int `json:"slot"`
+}
+
+func (p *InventoryUsePayload) Validate() error {
+	if p.Slot == nil || *p.Slot < 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "slot must be >= 0."}
+	}
+	return nil
+}
+
+type InventoryUseResponsePayload struct {
+	Slot            int    `json:"slot"`
+	ItemID          string `json:"item_id"`
+	HealthRestored  int32  `json:"health_restored,omitempty"`
+	StaminaRestored int32  `json:"stamina_restored,omitempty"`
+	CooldownMs      int64  `json:"cooldown_ms,omitempty"`
+}
+
+type InventoryDropPayload struct {
+	Slot     *int   `json:"slot"`
+	Quantity *int32 `json:"quantity,omitempty"`
+}
+
+func (p *InventoryDropPayload) Validate() error {
+	if p.Slot == nil || *p.Slot < 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "slot must be >= 0."}
+	}
+	if p.Quantity != nil && *p.Quantity <= 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "quantity must be > 0."}
+	}
+	return nil
+}
+
+type InventoryDropResponsePayload struct {
+	Slot     int    `json:"slot"`
+	ItemID   string `json:"item_id"`
+	Quantity int32  `json:"quantity"`
+	BagID    string `json:"bag_id"`
+}
+
 type ContainerTakePayload struct {
 	TargetID string `json:"target_id"`
 	Slot     *int   `json:"slot"`
+	Quantity *int32 `json:"quantity,omitempty"`
 }
 
 func (p *ContainerTakePayload) Validate() error {
@@ -307,6 +355,9 @@ func (p *ContainerTakePayload) Validate() error {
 	}
 	if p.Slot == nil || *p.Slot < 0 {
 		return &ProtocolError{Code: ErrInvalidPayload, Message: "slot must be >= 0."}
+	}
+	if p.Quantity != nil && *p.Quantity <= 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "quantity must be > 0."}
 	}
 	p.TargetID = id
 	return nil
@@ -362,7 +413,7 @@ type MerchantOfferSnapshot struct {
 	Stock int32               `json:"stock"`
 }
 
-type MerchantCatalogPayload struct {
+type MerchantResponsePayload struct {
 	TargetID string                  `json:"target_id"`
 	Name     string                  `json:"name"`
 	Offers   []MerchantOfferSnapshot `json:"offers"`

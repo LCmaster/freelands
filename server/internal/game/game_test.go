@@ -37,7 +37,9 @@ type gameTestRecorder struct {
 	resources      []gameevents.PlayerResourcesUpdated
 	inventories    []gameevents.PlayerInventoryUpdated
 	containers     []gameevents.ContainerResolved
-	merchants      []gameevents.MerchantCatalogUpdated
+	merchants      []gameevents.MerchantResolved
+	consumableUses []gameevents.InventoryUseResolved
+	drops          []gameevents.InventoryDropResolved
 }
 
 func newRecorder(bus *events.Bus) (*gameTestRecorder, func()) {
@@ -108,9 +110,19 @@ func newRecorder(bus *events.Bus) (*gameTestRecorder, func()) {
 			r.containers = append(r.containers, e)
 			r.mu.Unlock()
 		}),
-		events.On(bus, func(e gameevents.MerchantCatalogUpdated) {
+		events.On(bus, func(e gameevents.MerchantResolved) {
 			r.mu.Lock()
 			r.merchants = append(r.merchants, e)
+			r.mu.Unlock()
+		}),
+		events.On(bus, func(e gameevents.InventoryUseResolved) {
+			r.mu.Lock()
+			r.consumableUses = append(r.consumableUses, e)
+			r.mu.Unlock()
+		}),
+		events.On(bus, func(e gameevents.InventoryDropResolved) {
+			r.mu.Lock()
+			r.drops = append(r.drops, e)
 			r.mu.Unlock()
 		}),
 	}
@@ -2120,8 +2132,8 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	stage.Set(outfitter.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 6.5}))
 	bus.Publish(gameevents.MerchantOpenRequested{SessionID: sid, CorrelationID: "open-shop", TargetID: shopkeeperID})
 	g.step(0.05)
-	if len(rec.merchants) == 0 || len(rec.merchants[len(rec.merchants)-1].Offers) != 6 {
-		t.Fatalf("expected merchant.catalog with 6 offers, got %+v", rec.merchants)
+	if len(rec.merchants) == 0 || rec.merchants[len(rec.merchants)-1].Action != gameevents.MerchantActionOpen || len(rec.merchants[len(rec.merchants)-1].Offers) != 6 {
+		t.Fatalf("expected merchant.open with 6 offers, got %+v", rec.merchants)
 	}
 	bus.Publish(gameevents.MerchantSellRequested{SessionID: sid, CorrelationID: "sell-tails", TargetID: shopkeeperID, Slot: 0, Quantity: 3})
 	g.step(0.05)
@@ -2294,5 +2306,258 @@ func TestHandleConnectRejectsSessionWhenItemLoadFails(t *testing.T) {
 				t.Fatalf("expected 0 SaveCharacterState calls for rejected session, got %d", tc.store.saves)
 			}
 		})
+	}
+}
+
+func TestInnkeeperConsumablesBuyUseCooldownAndPersistence(t *testing.T) {
+	ctx := context.Background()
+	dsn := filepath.Join(t.TempDir(), "consumables-e2e.db")
+	db, err := storage.Open(ctx, storage.Options{Driver: storage.DriverSQLite, DSN: dsn, Logger: logger.Nop()})
+	if err != nil {
+		t.Fatalf("Open sqlite failed: %v", err)
+	}
+	defer db.Close()
+
+	accID := uuid.New()
+	if err := db.Accounts().Create(ctx, auth.Account{
+		ID:           auth.AccountID(accID),
+		Username:     "inn_hero",
+		PasswordHash: "$2a$04$dummyhash0000000000000000000000000000000000000000000",
+		CreatedAt:    time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("Accounts().Create failed: %v", err)
+	}
+	ch, err := character.NewCharacter(
+		character.AccountID(accID),
+		"InnPatron",
+		character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
+	)
+	if err != nil {
+		t.Fatalf("NewCharacter failed: %v", err)
+	}
+	if err := db.Characters().Create(ctx, ch); err != nil {
+		t.Fatalf("Characters().Create failed: %v", err)
+	}
+	if err := db.CharacterItems().SaveCharacterState(ctx, ch.ID, []character.ItemRecord{
+		{
+			Container:    character.ContainerInventory,
+			Slot:         "0",
+			DefinitionID: string(item.GoldCoinDefinitionID),
+			Quantity:     30,
+		},
+	}); err != nil {
+		t.Fatalf("seed Gold Coins failed: %v", err)
+	}
+
+	bus := events.NewBus()
+	rec, unsub := newRecorder(bus)
+	g := New(Options{
+		TickRateHz:   20,
+		DataDir:      "../../../data",
+		DefaultStage: "inn",
+		ItemStore:    db.CharacterItems(),
+		Logger:       logger.Nop(),
+	}, bus)
+	if err := g.Start(ctx); err != nil {
+		t.Fatalf("Game.Start failed: %v", err)
+	}
+	now := time.Unix(5000, 0).UTC()
+	g.consumableSys.Now = func() time.Time { return now }
+
+	sid := connectAndEnterStage(t, g, bus, rec, ch)
+	sess, _ := g.sessions.getBySession(sid)
+	inn := g.findStageBySlug("inn")
+
+	innkeeperID := uuid.MustParse("22222222-0000-4000-8000-000000000002")
+	stage.Set(inn.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 7.5}))
+
+	bus.Publish(gameevents.MerchantOpenRequested{SessionID: sid, CorrelationID: "open-inn", TargetID: innkeeperID})
+	g.step(0.05)
+	if len(rec.merchants) == 0 || len(rec.merchants[len(rec.merchants)-1].Offers) != 3 {
+		t.Fatalf("expected 3 Innkeeper consumable offers, got %+v", rec.merchants)
+	}
+
+	// Buy 2 Minor Healing Potions (24g -> 6g remaining in slot 0, 2 potions in slot 1).
+	bus.Publish(gameevents.MerchantBuyRequested{
+		SessionID:     sid,
+		CorrelationID: "buy-potions",
+		TargetID:      innkeeperID,
+		ItemID:        "/consumables/minor_healing_potion",
+		Quantity:      2,
+	})
+	g.step(0.05)
+
+	inv, _ := stage.Get[stage.InventoryComponent](inn.ECS, sess.player.EntityID)
+	if inv.Slots[1].DefinitionID != "/consumables/minor_healing_potion" || inv.Slots[1].Quantity != 2 || inv.TotalQuantity64(item.GoldCoinDefinitionID) != 6 {
+		t.Fatalf("unexpected inventory after buying potions: %+v", inv.Slots[:2])
+	}
+
+	// Using at full HP rejects cleanly without consuming a potion.
+	beforeRej := len(rec.rejected)
+	bus.Publish(gameevents.InventoryUseRequested{SessionID: sid, CorrelationID: "use-full", Slot: 1})
+	g.step(0.05)
+	if len(rec.rejected) != beforeRej+1 || inv.Slots[1].Quantity != 2 {
+		t.Fatalf("expected rejection at full HP without consuming potion, rejected=%+v qty=%d", rec.rejected, inv.Slots[1].Quantity)
+	}
+
+	// Apply 50 damage -> use 1 potion -> heals +35 HP, consumes 1 potion, sets 5s cooldown.
+	health, _ := stage.Get[stage.HealthComponent](inn.ECS, sess.player.EntityID)
+	startHP := health.Current - 50
+	health.Current = startHP
+	sess.player.Health = *health
+
+	bus.Publish(gameevents.InventoryUseRequested{SessionID: sid, CorrelationID: "use-heal", Slot: 1})
+	g.step(0.05)
+
+	if len(rec.consumableUses) != 1 || rec.consumableUses[0].HealthRestored != 35 || rec.consumableUses[0].CooldownMs != 5000 {
+		t.Fatalf("unexpected consumable use response: %+v", rec.consumableUses)
+	}
+	if health.Current != startHP+35 || inv.Slots[1].Quantity != 1 {
+		t.Fatalf("expected HP=%d and 1 potion left, got HP=%d qty=%d", startHP+35, health.Current, inv.Slots[1].Quantity)
+	}
+
+	// Immediate second use hits shared consumable cooldown.
+	beforeCDRej := len(rec.rejected)
+	bus.Publish(gameevents.InventoryUseRequested{SessionID: sid, CorrelationID: "use-cd", Slot: 1})
+	g.step(0.05)
+	if len(rec.rejected) != beforeCDRej+1 || inv.Slots[1].Quantity != 1 {
+		t.Fatalf("expected cooldown rejection without consuming 2nd potion, rejected=%+v qty=%d", rec.rejected, inv.Slots[1].Quantity)
+	}
+
+	// Reboot Game against same SQLite DB -> verify remaining 1 potion & 6 gold coins persisted.
+	_ = g.Stop(ctx)
+	unsub()
+	bus.Close()
+
+	bus2 := events.NewBus()
+	rec2, unsub2 := newRecorder(bus2)
+	g2 := New(Options{
+		TickRateHz:   20,
+		DataDir:      "../../../data",
+		DefaultStage: "inn",
+		ItemStore:    db.CharacterItems(),
+		Logger:       logger.Nop(),
+	}, bus2)
+	if err := g2.Start(ctx); err != nil {
+		t.Fatalf("Game2.Start failed: %v", err)
+	}
+	defer func() {
+		_ = g2.Stop(ctx)
+		unsub2()
+		bus2.Close()
+	}()
+
+	connectAndEnterStage(t, g2, bus2, rec2, ch)
+	if len(rec2.inventories) == 0 {
+		t.Fatal("expected restored PlayerInventoryUpdated after restart")
+	}
+	restored := rec2.inventories[len(rec2.inventories)-1]
+	var restoredPotions int32
+	for _, s := range restored.Slots {
+		if s.Item.DefinitionID == "/consumables/minor_healing_potion" {
+			restoredPotions += s.Item.Quantity
+		}
+	}
+	if restoredPotions != 1 {
+		t.Fatalf("expected 1 potion persisted across restart, got slots %+v", restored.Slots)
+	}
+}
+
+func TestInventoryDropGathersNearbySplitsFarAndReLoots(t *testing.T) {
+	ctx := context.Background()
+	dsn := filepath.Join(t.TempDir(), "drop-e2e.db")
+	db, err := storage.Open(ctx, storage.Options{Driver: storage.DriverSQLite, DSN: dsn, Logger: logger.Nop()})
+	if err != nil {
+		t.Fatalf("Open sqlite failed: %v", err)
+	}
+	defer db.Close()
+
+	accID := uuid.New()
+	if err := db.Accounts().Create(ctx, auth.Account{
+		ID:           auth.AccountID(accID),
+		Username:     "drop_hero",
+		PasswordHash: "$2a$04$dummyhash0000000000000000000000000000000000000000000",
+		CreatedAt:    time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("Accounts().Create failed: %v", err)
+	}
+	ch := makeTestCharacter(t, "DropHero", 15)
+	ch.OwnerID = character.AccountID(accID)
+	if err := db.Characters().Create(ctx, ch); err != nil {
+		t.Fatalf("Characters().Create failed: %v", err)
+	}
+	daggerInstID := item.NewItemID()
+	if err := db.CharacterItems().SaveCharacterState(ctx, ch.ID, []character.ItemRecord{
+		{
+			Container:    character.ContainerInventory,
+			Slot:         "0",
+			DefinitionID: "/weapons/rusty_dagger",
+			InstanceID:   daggerInstID.String(),
+			Quantity:     1,
+		},
+		{
+			Container:    character.ContainerInventory,
+			Slot:         "1",
+			DefinitionID: string(item.GoldCoinDefinitionID),
+			Quantity:     20,
+		},
+	}); err != nil {
+		t.Fatalf("SaveCharacterState failed: %v", err)
+	}
+
+	bus := events.NewBus()
+	rec, unsub := newRecorder(bus)
+	g := New(Options{
+		TickRateHz:   20,
+		DataDir:      "../../../data",
+		DefaultStage: "town_square",
+		ItemStore:    db.CharacterItems(),
+		Logger:       logger.Nop(),
+	}, bus)
+	if err := g.Start(ctx); err != nil {
+		t.Fatalf("Game.Start failed: %v", err)
+	}
+	defer func() {
+		_ = g.Stop(ctx)
+		unsub()
+		bus.Close()
+	}()
+
+	sid := connectAndEnterStage(t, g, bus, rec, ch)
+	sess, _ := g.sessions.getBySession(sid)
+	town := g.findStageBySlug("town_square")
+
+	// Drop dagger (slot 0) and 5 coins (slot 1) at (20, 20) -> gathers into 1 bag.
+	bus.Publish(gameevents.InventoryDropRequested{SessionID: sid, CorrelationID: "drop-1", Slot: 0})
+	bus.Publish(gameevents.InventoryDropRequested{SessionID: sid, CorrelationID: "drop-2", Slot: 1, Quantity: 5})
+	g.step(0.05)
+
+	if len(rec.drops) != 2 || rec.drops[0].BagID == uuid.Nil || rec.drops[0].BagID != rec.drops[1].BagID {
+		t.Fatalf("expected 2 drops gathered in same Loot Bag, got %+v", rec.drops)
+	}
+	bag1ID := rec.drops[0].BagID
+
+	// Move across square to (30, 30) and drop remaining 15 coins -> distinct 2nd bag.
+	stage.Set(town.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 30, Z: 30}))
+	bus.Publish(gameevents.InventoryDropRequested{SessionID: sid, CorrelationID: "drop-3", Slot: 1})
+	g.step(0.05)
+
+	if len(rec.drops) != 3 || rec.drops[2].BagID == uuid.Nil || rec.drops[2].BagID == bag1ID {
+		t.Fatalf("expected 3rd drop at far location to spawn new bag, got %+v", rec.drops)
+	}
+
+	// Walk back to bag 1 and re-loot dagger -> InstanceID preserved!
+	stage.Set(town.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 20, Z: 20}))
+	bus.Publish(gameevents.ContainerOpenRequested{SessionID: sid, CorrelationID: "open-drop-bag", TargetID: bag1ID})
+	bus.Publish(gameevents.ContainerTakeRequested{SessionID: sid, CorrelationID: "take-dagger", TargetID: bag1ID, Slot: 0})
+	g.step(0.05)
+
+	inv, _ := stage.Get[stage.InventoryComponent](town.ECS, sess.player.EntityID)
+	if !inv.HasInstance(daggerInstID) {
+		t.Fatalf("expected re-looted dagger InstanceID %s preserved in inventory, got %+v", daggerInstID, inv.Slots)
+	}
+	persisted, err := db.CharacterItems().LoadCharacterItems(ctx, ch.ID)
+	if err != nil || len(persisted) != 1 || persisted[0].InstanceID != daggerInstID.String() {
+		t.Fatalf("expected only re-looted dagger persisted in SQLite, got %+v err=%v", persisted, err)
 	}
 }

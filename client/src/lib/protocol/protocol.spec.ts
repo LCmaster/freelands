@@ -524,7 +524,7 @@ describe('shared protocol fixtures', () => {
 		}
 	});
 
-	it('parses player.inventory, container.open/container.take responses, and merchant.catalog events and encodes item requests', () => {
+	it('parses player.inventory, container, inventory.use/drop, and merchant responses and encodes item requests', () => {
 		const sampleItem = {
 			definition_id: '/weapons/rusty_dagger',
 			instance_id: 'aaaaaaaa-0000-4000-8000-000000000001',
@@ -536,7 +536,10 @@ describe('shared protocol fixtures', () => {
 			max_stack: 1,
 			value: 10,
 			quantity: 1,
-			base_damage: 10
+			base_damage: 10,
+			might_scaling: 0.5,
+			attack_interval_ms: 1100,
+			range: 2.2
 		};
 
 		const goldCoin = {
@@ -577,6 +580,9 @@ describe('shared protocol fixtures', () => {
 		expect(invMsg?.action).toBe('player.inventory');
 		if (invMsg?.action === 'player.inventory') {
 			expect(invMsg.payload.slots[0]?.item.name).toBe('Rusty Dagger');
+			expect(invMsg.payload.slots[0]?.item.might_scaling).toBe(0.5);
+			expect(invMsg.payload.slots[0]?.item.attack_interval_ms).toBe(1100);
+			expect(invMsg.payload.slots[0]?.item.range).toBe(2.2);
 			expect(invMsg.payload.slots[1]?.item.type).toBe('currency');
 			expect(invMsg.payload.slots[1]?.item.quantity).toBe(44);
 			expect(invMsg.payload.equipment.head?.mitigation).toBe(6);
@@ -632,8 +638,9 @@ describe('shared protocol fixtures', () => {
 
 		const shopMsg = parseServerMessage(
 			JSON.stringify({
-				type: 'event',
-				action: 'merchant.catalog',
+				type: 'response',
+				action: 'merchant.open',
+				request_id: 'req-mopen-1',
 				payload: {
 					target_id: '55555555-0000-4000-8000-000000000002',
 					name: 'Shop Keeper',
@@ -641,7 +648,46 @@ describe('shared protocol fixtures', () => {
 				}
 			})
 		);
-		expect(shopMsg?.action).toBe('merchant.catalog');
+		expect(shopMsg?.type).toBe('response');
+		expect(shopMsg?.action).toBe('merchant.open');
+
+		const shopBuyMsg = parseServerMessage(
+			JSON.stringify({
+				type: 'response',
+				action: 'merchant.buy',
+				request_id: 'req-mbuy-1',
+				payload: {
+					target_id: '55555555-0000-4000-8000-000000000002',
+					name: 'Shop Keeper',
+					offers: [{ item: sampleItem, price: 10, stock: 2 }]
+				}
+			})
+		);
+		expect(shopBuyMsg?.type).toBe('response');
+		expect(shopBuyMsg?.action).toBe('merchant.buy');
+
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'merchant.catalog',
+					payload: {
+						target_id: '55555555-0000-4000-8000-000000000002',
+						name: 'Shop Keeper',
+						offers: []
+					}
+				})
+			)
+		).toBeNull();
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'server.broadcast',
+					payload: { message: 'hi' }
+				})
+			)
+		).toBeNull();
 
 		const encodedEquip = encodeClientRequest({
 			type: 'request',
@@ -653,5 +699,69 @@ describe('shared protocol fixtures', () => {
 			action: 'inventory.equip',
 			payload: { slot: 0 }
 		});
+
+		const encodedUse = encodeClientRequest({
+			type: 'request',
+			action: Action.InventoryUse,
+			request_id: 'req-use-1',
+			payload: { slot: 2 }
+		});
+		expect(JSON.parse(encodedUse)).toMatchObject({
+			action: 'inventory.use',
+			payload: { slot: 2 }
+		});
+
+		const useResp = parseServerMessage(
+			JSON.stringify({
+				type: 'response',
+				action: 'inventory.use',
+				request_id: 'req-use-1',
+				payload: {
+					slot: 2,
+					item_id: '/consumables/hearty_bread',
+					health_restored: 20,
+					stamina_restored: 25,
+					cooldown_ms: 3000
+				}
+			})
+		);
+		expect(useResp?.type).toBe('response');
+		expect(useResp?.action).toBe('inventory.use');
+		if (useResp?.action === 'inventory.use') {
+			expect(useResp.payload.health_restored).toBe(20);
+			expect(useResp.payload.stamina_restored).toBe(25);
+			expect(useResp.payload.cooldown_ms).toBe(3000);
+		}
+
+		const encodedDrop = encodeClientRequest({
+			type: 'request',
+			action: Action.InventoryDrop,
+			request_id: 'req-drop-1',
+			payload: { slot: 1, quantity: 3 }
+		});
+		expect(JSON.parse(encodedDrop)).toMatchObject({
+			action: 'inventory.drop',
+			payload: { slot: 1, quantity: 3 }
+		});
+
+		const dropResp = parseServerMessage(
+			JSON.stringify({
+				type: 'response',
+				action: 'inventory.drop',
+				request_id: 'req-drop-1',
+				payload: {
+					slot: 1,
+					item_id: '/materials/rat_tail',
+					quantity: 3,
+					bag_id: 'cccccccc-0000-4000-8000-000000000001'
+				}
+			})
+		);
+		expect(dropResp?.type).toBe('response');
+		expect(dropResp?.action).toBe('inventory.drop');
+		if (dropResp?.action === 'inventory.drop') {
+			expect(dropResp.payload.quantity).toBe(3);
+			expect(dropResp.payload.bag_id).toBe('cccccccc-0000-4000-8000-000000000001');
+		}
 	});
 });

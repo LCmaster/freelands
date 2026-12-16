@@ -166,7 +166,7 @@ func (a *gameAdapter) subscribe() []func() {
 				Message:  evt.Message,
 			})
 			if err != nil {
-				a.logger.Error("Failed to encode interact response", logger.String("action", action), logger.Err(err))
+				a.logger.Error("Failed to encode interact response", logger.String("action", action.String()), logger.Err(err))
 				return
 			}
 			a.hub.Send(evt.SessionID, msg)
@@ -318,12 +318,50 @@ func (a *gameAdapter) subscribe() []func() {
 				Items:    items,
 			})
 			if err != nil {
-				a.logger.Error("Failed to encode container response", logger.String("action", action), logger.Err(err))
+				a.logger.Error("Failed to encode container response", logger.String("action", action.String()), logger.Err(err))
 				return
 			}
 			a.hub.Send(evt.SessionID, msg)
 		}),
-		events.On(a.bus, func(evt gameevents.MerchantCatalogUpdated) {
+		events.On(a.bus, func(evt gameevents.InventoryUseResolved) {
+			msg, err := protocol.NewResponse(protocol.ActionInventoryUse, evt.CorrelationID, protocol.InventoryUseResponsePayload{
+				Slot:            evt.Slot,
+				ItemID:          evt.ItemID,
+				HealthRestored:  evt.HealthRestored,
+				StaminaRestored: evt.StaminaRestored,
+				CooldownMs:      evt.CooldownMs,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode inventory.use response", logger.Err(err))
+				return
+			}
+			a.hub.Send(evt.SessionID, msg)
+		}),
+		events.On(a.bus, func(evt gameevents.InventoryDropResolved) {
+			msg, err := protocol.NewResponse(protocol.ActionInventoryDrop, evt.CorrelationID, protocol.InventoryDropResponsePayload{
+				Slot:     evt.Slot,
+				ItemID:   evt.ItemID,
+				Quantity: evt.Quantity,
+				BagID:    evt.BagID.String(),
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode inventory.drop response", logger.Err(err))
+				return
+			}
+			a.hub.Send(evt.SessionID, msg)
+		}),
+		events.On(a.bus, func(evt gameevents.MerchantResolved) {
+			action, ok := mapMerchantAction(evt.Action)
+			if !ok {
+				a.logger.Warn("Ignoring unsupported merchant action",
+					logger.String("action", evt.Action.String()),
+					logger.String("correlation_id", evt.CorrelationID),
+				)
+				if evt.CorrelationID != "" {
+					a.hub.Send(evt.SessionID, protocol.NewError(evt.CorrelationID, protocol.ErrInternal, "Merchant response could not be encoded."))
+				}
+				return
+			}
 			offers := make([]protocol.MerchantOfferSnapshot, 0, len(evt.Offers))
 			for _, o := range evt.Offers {
 				offers = append(offers, protocol.MerchantOfferSnapshot{
@@ -332,13 +370,13 @@ func (a *gameAdapter) subscribe() []func() {
 					Stock: o.Stock,
 				})
 			}
-			msg, err := protocol.NewEvent(protocol.ActionMerchantCatalog, protocol.MerchantCatalogPayload{
+			msg, err := protocol.NewResponse(action, evt.CorrelationID, protocol.MerchantResponsePayload{
 				TargetID: evt.TargetID.String(),
 				Name:     evt.Name,
 				Offers:   offers,
 			})
 			if err != nil {
-				a.logger.Error("Failed to encode merchant.catalog event", logger.Err(err))
+				a.logger.Error("Failed to encode merchant response", logger.String("action", action.String()), logger.Err(err))
 				return
 			}
 			a.hub.Send(evt.SessionID, msg)
@@ -450,6 +488,35 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			Slot:          req.Slot,
 		})
 
+	case protocol.ActionInventoryUse:
+		req, err := protocol.DecodePayload[protocol.InventoryUsePayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		a.bus.Publish(gameevents.InventoryUseRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			Slot:          *req.Slot,
+		})
+
+	case protocol.ActionInventoryDrop:
+		req, err := protocol.DecodePayload[protocol.InventoryDropPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		var qty int32
+		if req.Quantity != nil {
+			qty = *req.Quantity
+		}
+		a.bus.Publish(gameevents.InventoryDropRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			Slot:          *req.Slot,
+			Quantity:      qty,
+		})
+
 	case protocol.ActionContainerTake:
 		req, err := protocol.DecodePayload[protocol.ContainerTakePayload](msg)
 		if err != nil {
@@ -461,11 +528,16 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
 			return
 		}
+		var qty int32
+		if req.Quantity != nil {
+			qty = *req.Quantity
+		}
 		a.bus.Publish(gameevents.ContainerTakeRequested{
 			SessionID:     sessionID,
 			CorrelationID: msg.RequestID,
 			TargetID:      targetID,
 			Slot:          *req.Slot,
+			Quantity:      qty,
 		})
 
 	case protocol.ActionMerchantBuy:
@@ -576,7 +648,7 @@ func (a *gameAdapter) encodeEntityView(v gameevents.EntityView) protocol.EntityS
 	return snap
 }
 
-func mapInteractionAction(action gameevents.InteractionAction) (string, bool) {
+func mapInteractionAction(action gameevents.InteractionAction) (protocol.Action, bool) {
 	switch action {
 	case gameevents.InteractionDoorOpen:
 		return protocol.ActionDoorOpen, true
@@ -595,12 +667,23 @@ func mapInteractionAction(action gameevents.InteractionAction) (string, bool) {
 	}
 }
 
-func mapContainerAction(action gameevents.ContainerAction) (string, bool) {
+func mapContainerAction(action gameevents.ContainerAction) (protocol.Action, bool) {
 	switch action {
 	case gameevents.ContainerActionOpen:
 		return protocol.ActionContainerOpen, true
 	case gameevents.ContainerActionTake:
 		return protocol.ActionContainerTake, true
+	default:
+		return "", false
+	}
+}
+
+func mapMerchantAction(action gameevents.MerchantAction) (protocol.Action, bool) {
+	switch action {
+	case gameevents.MerchantActionOpen:
+		return protocol.ActionMerchantOpen, true
+	case gameevents.MerchantActionBuy:
+		return protocol.ActionMerchantBuy, true
 	default:
 		return "", false
 	}
@@ -631,18 +714,24 @@ func mapRejectionCode(code gameevents.RejectionCode) protocol.ErrorCode {
 
 func encodeItemSummary(v gameevents.ItemSummaryView) protocol.ItemSummarySnapshot {
 	return protocol.ItemSummarySnapshot{
-		DefinitionID: v.DefinitionID,
-		InstanceID:   v.InstanceID,
-		Name:         v.Name,
-		Category:     v.Category,
-		Type:         v.Type,
-		Slot:         v.Slot,
-		Weight:       v.Weight,
-		MaxStack:     v.MaxStack,
-		Value:        v.Value,
-		Quantity:     v.Quantity,
-		Description:  v.Description,
-		BaseDamage:   v.BaseDamage,
-		Mitigation:   v.Mitigation,
+		DefinitionID:     v.DefinitionID,
+		InstanceID:       v.InstanceID,
+		Name:             v.Name,
+		Category:         v.Category,
+		Type:             v.Type,
+		Slot:             v.Slot,
+		Weight:           v.Weight,
+		MaxStack:         v.MaxStack,
+		Value:            v.Value,
+		Quantity:         v.Quantity,
+		Description:      v.Description,
+		BaseDamage:       v.BaseDamage,
+		MightScaling:     v.MightScaling,
+		AttackIntervalMs: v.AttackIntervalMs,
+		Range:            v.Range,
+		Mitigation:       v.Mitigation,
+		RestoreHealth:    v.RestoreHealth,
+		RestoreStamina:   v.RestoreStamina,
+		CooldownMs:       v.CooldownMs,
 	}
 }

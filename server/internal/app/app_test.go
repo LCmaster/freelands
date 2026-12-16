@@ -388,7 +388,7 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 		t.Fatalf("unexpected initial player.inventory payload: %+v err=%v", invPayload, err)
 	}
 
-	readNonSnapshot := func(action string) protocol.Message {
+	readNonSnapshot := func(action protocol.Action) protocol.Message {
 		t.Helper()
 		for {
 			_, raw, readErr := conn.Read(reqCtx)

@@ -158,6 +158,19 @@ type InventoryUnequipRequested struct {
 	Slot          string
 }
 
+type InventoryUseRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Slot          int
+}
+
+type InventoryDropRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Slot          int
+	Quantity      int32
+}
+
 type ContainerOpenRequested struct {
 	SessionID     uuid.UUID
 	CorrelationID string
@@ -169,6 +182,7 @@ type ContainerTakeRequested struct {
 	CorrelationID string
 	TargetID      uuid.UUID
 	Slot          int
+	Quantity      int32
 }
 
 type MerchantOpenRequested struct {
@@ -309,19 +323,25 @@ type PlayerResourcesUpdated struct {
 }
 
 type ItemSummaryView struct {
-	DefinitionID string
-	InstanceID   string
-	Name         string
-	Category     string
-	Type         string
-	Slot         string
-	Weight       int32
-	MaxStack     int32
-	Value        int64
-	Quantity     int32
-	Description  string
-	BaseDamage   float64
-	Mitigation   int32
+	DefinitionID     string
+	InstanceID       string
+	Name             string
+	Category         string
+	Type             string
+	Slot             string
+	Weight           int32
+	MaxStack         int32
+	Value            int64
+	Quantity         int32
+	Description      string
+	BaseDamage       float64
+	MightScaling     float64
+	AttackIntervalMs int64
+	Range            float64
+	Mitigation       int32
+	RestoreHealth    int32
+	RestoreStamina   int32
+	CooldownMs       int64
 }
 
 type InventorySlotView struct {
@@ -365,15 +385,53 @@ type ContainerResolved struct {
 	Items         []InventorySlotView
 }
 
+type InventoryUseResolved struct {
+	SessionID       uuid.UUID
+	CorrelationID   string
+	Slot            int
+	ItemID          string
+	HealthRestored  int32
+	StaminaRestored int32
+	CooldownMs      int64
+}
+
+type InventoryDropResolved struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Slot          int
+	ItemID        string
+	Quantity      int32
+	BagID         uuid.UUID
+}
+
+type MerchantAction uint8
+
+const (
+	MerchantActionOpen MerchantAction = iota + 1
+	MerchantActionBuy
+)
+
+func (a MerchantAction) String() string {
+	switch a {
+	case MerchantActionOpen:
+		return "merchant.open"
+	case MerchantActionBuy:
+		return "merchant.buy"
+	default:
+		return "unknown"
+	}
+}
+
 type MerchantOfferView struct {
 	Item  ItemSummaryView
 	Price int64
 	Stock int32
 }
 
-type MerchantCatalogUpdated struct {
+type MerchantResolved struct {
 	SessionID     uuid.UUID
 	CorrelationID string
+	Action        MerchantAction
 	TargetID      uuid.UUID
 	Name          string
 	Offers        []MerchantOfferView

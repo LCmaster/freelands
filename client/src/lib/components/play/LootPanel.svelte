@@ -1,4 +1,5 @@
 <script lang="ts">
+	import QuantityModal from '#lib/components/play/QuantityModal.svelte';
 	import LeatherWell from '#lib/components/ui/LeatherWell.svelte';
 	import MetalButton from '#lib/components/ui/MetalButton.svelte';
 	import OrnamentDivider from '#lib/components/ui/OrnamentDivider.svelte';
@@ -10,11 +11,41 @@
 		open: boolean;
 		containerName: string;
 		items: InventorySlotSnapshot[];
-		onTake: (slot: number) => void;
+		disabled?: boolean;
+		onTake: (slot: number, quantity: number) => void;
 		onClose: () => void;
 	}
 
-	let { open, containerName, items, onTake, onClose }: Props = $props();
+	let { open, containerName, items, disabled = false, onTake, onClose }: Props = $props();
+
+	let pendingTakeSlot = $state<number | null>(null);
+
+	let activeTakeEntry = $derived.by(() => {
+		if (pendingTakeSlot === null) return null;
+		return (
+			items.find((entry) => entry.slot === pendingTakeSlot && entry.item.quantity >= 2) ?? null
+		);
+	});
+
+	$effect(() => {
+		if (!open) {
+			pendingTakeSlot = null;
+		}
+	});
+
+	function requestTake(entry: InventorySlotSnapshot) {
+		if (disabled) return;
+		if (entry.item.quantity <= 1) {
+			onTake(entry.slot, 1);
+			return;
+		}
+		pendingTakeSlot = entry.slot;
+	}
+
+	function handleClose() {
+		pendingTakeSlot = null;
+		onClose();
+	}
 </script>
 
 {#if open}
@@ -27,7 +58,7 @@
 				<div class="flex max-h-[calc(100vh-14rem)] flex-col gap-2.5">
 					<div class="flex items-center justify-between gap-2">
 						<OrnamentDivider label={containerName || 'Loot'} as="h2" />
-						<MetalButton variant="iron" size="sm" onclick={onClose}>Close</MetalButton>
+						<MetalButton variant="iron" size="sm" onclick={handleClose}>Close</MetalButton>
 					</div>
 
 					<div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
@@ -57,7 +88,12 @@
 											<span>{formatWeightGrams(entry.item.weight * entry.item.quantity)}</span>
 										</div>
 									</div>
-									<MetalButton variant="brass" size="sm" onclick={() => onTake(entry.slot)}>
+									<MetalButton
+										variant="brass"
+										size="sm"
+										{disabled}
+										onclick={() => requestTake(entry)}
+									>
 										Take
 									</MetalButton>
 								</div>
@@ -68,4 +104,22 @@
 			</LeatherWell>
 		</TimberPanel>
 	</aside>
+
+	<QuantityModal
+		open={Boolean(activeTakeEntry)}
+		title="TAKE ITEMS"
+		prompt="How many would you like to take?"
+		item={activeTakeEntry?.item ?? null}
+		maxQuantity={activeTakeEntry?.item.quantity ?? 1}
+		subtitle={activeTakeEntry ? `In bag: ×${activeTakeEntry.item.quantity}` : ''}
+		confirmVerb="Take"
+		confirmVariant="brass"
+		{disabled}
+		onConfirm={(quantity) => {
+			if (!activeTakeEntry) return;
+			onTake(activeTakeEntry.slot, quantity);
+			pendingTakeSlot = null;
+		}}
+		onCancel={() => (pendingTakeSlot = null)}
+	/>
 {/if}

@@ -6,10 +6,13 @@ export const MAX_CHAT_TEXT_LENGTH = 256;
 export type MessageType = 'request' | 'response' | 'event';
 
 export const Action = {
+	// Session & Stage (C->S / S->C)
 	Handshake: 'session.handshake',
 	StageLoad: 'stage.load',
 	StageLoaded: 'stage.loaded',
 	Snapshot: 'snapshot',
+
+	// Player & World State (C->S / S->C)
 	PlayerMove: 'player.move',
 	PlayerJoined: 'player.joined',
 	PlayerLeft: 'player.left',
@@ -17,24 +20,38 @@ export const Action = {
 	PlayerResources: 'player.resources',
 	PlayerInventory: 'player.inventory',
 	EntityDied: 'entity.died',
+
+	// Chat (C->S / S->C)
 	ChatMessage: 'chat.message',
+
+	// World Interactions (C->S requests & responses)
 	DoorOpen: 'door.open',
 	DoorClose: 'door.close',
 	NPCTalk: 'npc.talk',
 	TargetAttack: 'target.attack',
 	ItemPickup: 'item.pickup',
+
+	// Inventory (C->S requests & responses)
 	InventoryEquip: 'inventory.equip',
 	InventoryUnequip: 'inventory.unequip',
+	InventoryUse: 'inventory.use',
+	InventoryDrop: 'inventory.drop',
+
+	// Containers & Loot Bags (C->S requests & responses)
 	ContainerOpen: 'container.open',
 	ContainerTake: 'container.take',
+
+	// Merchants (C->S requests & responses)
 	MerchantOpen: 'merchant.open',
 	MerchantBuy: 'merchant.buy',
 	MerchantSell: 'merchant.sell',
-	MerchantCatalog: 'merchant.catalog',
+
+	// Combat Events (S->C broadcasts)
 	AttackStarted: 'attack.started',
 	AttackExecuted: 'attack.executed',
 	AttackStopped: 'attack.stopped',
-	ServerBroadcast: 'server.broadcast',
+
+	// System (S->C errors)
 	Error: 'error'
 } as const;
 
@@ -282,7 +299,13 @@ export interface ItemSummarySnapshot {
 	quantity: number;
 	description?: string;
 	base_damage?: number;
+	might_scaling?: number;
+	attack_interval_ms?: number;
+	range?: number;
 	mitigation?: number;
+	restore_health?: number;
+	restore_stamina?: number;
+	cooldown_ms?: number;
 }
 
 export interface InventorySlotSnapshot {
@@ -306,9 +329,34 @@ export interface InventoryUnequipPayload {
 	slot: string;
 }
 
+export interface InventoryUsePayload {
+	slot: number;
+}
+
+export interface InventoryUseResponsePayload {
+	slot: number;
+	item_id: string;
+	health_restored?: number;
+	stamina_restored?: number;
+	cooldown_ms?: number;
+}
+
+export interface InventoryDropPayload {
+	slot: number;
+	quantity?: number;
+}
+
+export interface InventoryDropResponsePayload {
+	slot: number;
+	item_id: string;
+	quantity: number;
+	bag_id: string;
+}
+
 export interface ContainerTakePayload {
 	target_id: string;
 	slot: number;
+	quantity?: number;
 }
 
 export interface ContainerResponsePayload {
@@ -335,7 +383,7 @@ export interface MerchantOfferSnapshot {
 	stock: number;
 }
 
-export interface MerchantCatalogPayload {
+export interface MerchantResponsePayload {
 	target_id: string;
 	name: string;
 	offers: MerchantOfferSnapshot[];
@@ -385,6 +433,18 @@ export type ClientRequest =
 			action: typeof Action.InventoryUnequip;
 			request_id?: string;
 			payload: InventoryUnequipPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.InventoryUse;
+			request_id?: string;
+			payload: InventoryUsePayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.InventoryDrop;
+			request_id?: string;
+			payload: InventoryDropPayload;
 	  }
 	| {
 			type: 'request';
@@ -479,10 +539,22 @@ export type ServerMessage =
 			payload: ContainerResponsePayload;
 	  }
 	| {
-			type: 'event';
-			action: typeof Action.MerchantCatalog;
+			type: 'response';
+			action: typeof Action.InventoryUse;
 			request_id?: string;
-			payload: MerchantCatalogPayload;
+			payload: InventoryUseResponsePayload;
+	  }
+	| {
+			type: 'response';
+			action: typeof Action.InventoryDrop;
+			request_id?: string;
+			payload: InventoryDropResponsePayload;
+	  }
+	| {
+			type: 'response';
+			action: typeof Action.MerchantOpen | typeof Action.MerchantBuy;
+			request_id?: string;
+			payload: MerchantResponsePayload;
 	  }
 	| {
 			type: 'event';
@@ -606,7 +678,13 @@ function isItemSummarySnapshot(value: unknown): value is ItemSummarySnapshot {
 		value.quantity >= 1 &&
 		(value.description === undefined || typeof value.description === 'string') &&
 		(value.base_damage === undefined || isFiniteNumber(value.base_damage)) &&
-		(value.mitigation === undefined || isFiniteNumber(value.mitigation))
+		(value.might_scaling === undefined || isFiniteNumber(value.might_scaling)) &&
+		(value.attack_interval_ms === undefined || isFiniteNumber(value.attack_interval_ms)) &&
+		(value.range === undefined || isFiniteNumber(value.range)) &&
+		(value.mitigation === undefined || isFiniteNumber(value.mitigation)) &&
+		(value.restore_health === undefined || isFiniteNumber(value.restore_health)) &&
+		(value.restore_stamina === undefined || isFiniteNumber(value.restore_stamina)) &&
+		(value.cooldown_ms === undefined || isFiniteNumber(value.cooldown_ms))
 	);
 }
 
@@ -895,9 +973,62 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				}
 			};
 
-		case Action.MerchantCatalog:
+		case Action.InventoryUse:
 			if (
-				parsed.type !== 'event' ||
+				parsed.type !== 'response' ||
+				typeof p.slot !== 'number' ||
+				!Number.isInteger(p.slot) ||
+				p.slot < 0 ||
+				!isNonEmptyString(p.item_id) ||
+				(p.health_restored !== undefined && !isFiniteNumber(p.health_restored)) ||
+				(p.stamina_restored !== undefined && !isFiniteNumber(p.stamina_restored)) ||
+				(p.cooldown_ms !== undefined && !isFiniteNumber(p.cooldown_ms))
+			) {
+				return null;
+			}
+			return {
+				type: 'response',
+				action: Action.InventoryUse,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					slot: p.slot,
+					item_id: p.item_id,
+					...(p.health_restored !== undefined ? { health_restored: p.health_restored } : {}),
+					...(p.stamina_restored !== undefined ? { stamina_restored: p.stamina_restored } : {}),
+					...(p.cooldown_ms !== undefined ? { cooldown_ms: p.cooldown_ms } : {})
+				}
+			};
+
+		case Action.InventoryDrop:
+			if (
+				parsed.type !== 'response' ||
+				typeof p.slot !== 'number' ||
+				!Number.isInteger(p.slot) ||
+				p.slot < 0 ||
+				!isNonEmptyString(p.item_id) ||
+				typeof p.quantity !== 'number' ||
+				!Number.isInteger(p.quantity) ||
+				p.quantity <= 0 ||
+				!isNonEmptyString(p.bag_id)
+			) {
+				return null;
+			}
+			return {
+				type: 'response',
+				action: Action.InventoryDrop,
+				...(reqId !== undefined ? { request_id: reqId } : {}),
+				payload: {
+					slot: p.slot,
+					item_id: p.item_id,
+					quantity: p.quantity,
+					bag_id: p.bag_id
+				}
+			};
+
+		case Action.MerchantOpen:
+		case Action.MerchantBuy:
+			if (
+				parsed.type !== 'response' ||
 				!isNonEmptyString(p.target_id) ||
 				typeof p.name !== 'string' ||
 				!Array.isArray(p.offers) ||
@@ -906,8 +1037,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				return null;
 			}
 			return {
-				type: 'event',
-				action: Action.MerchantCatalog,
+				type: 'response',
+				action: parsed.action,
 				...(reqId !== undefined ? { request_id: reqId } : {}),
 				payload: {
 					target_id: p.target_id,

@@ -1,8 +1,28 @@
+import type { CharacterAttributes } from '#lib/net/characters.ts';
+
 export const SELECTED_CHARACTER_KEY = 'freelands.selectedCharacter.v1';
 
 export interface SelectedCharacter {
 	id: string;
 	name: string;
+	attributes?: CharacterAttributes;
+}
+
+function isValidAttributes(value: unknown): value is CharacterAttributes {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+	const attrs = value as Record<string, unknown>;
+	return (
+		typeof attrs.vigor === 'number' &&
+		Number.isFinite(attrs.vigor) &&
+		typeof attrs.might === 'number' &&
+		Number.isFinite(attrs.might) &&
+		typeof attrs.quickness === 'number' &&
+		Number.isFinite(attrs.quickness) &&
+		typeof attrs.acuity === 'number' &&
+		Number.isFinite(attrs.acuity) &&
+		typeof attrs.resolve === 'number' &&
+		Number.isFinite(attrs.resolve)
+	);
 }
 
 function storage(): Storage | null {
@@ -15,7 +35,11 @@ export function loadSelectedCharacter(store: Storage | null = storage()): Select
 	try {
 		const data = JSON.parse(raw) as Partial<SelectedCharacter> | null;
 		if (typeof data?.id === 'string' && data.id && typeof data.name === 'string') {
-			return { id: data.id, name: data.name };
+			return {
+				id: data.id,
+				name: data.name,
+				...(isValidAttributes(data.attributes) ? { attributes: data.attributes } : {})
+			};
 		}
 	} catch {
 		// Corrupt entry; treat as no selection.

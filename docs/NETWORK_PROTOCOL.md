@@ -14,7 +14,7 @@ Client and server communicate over HTTP REST for account authentication/discover
 * **`request` (Client → Server):** Carries a namespaced `action`, optional `request_id`, and `payload`. The server validates the request and replies using a `response` with the same `request_id` (or processes the action and emits stage events).
 * **`response` (Server → Client only):** Direct reply to a client `request`, echoing `request_id`. Delivered on the connection's **reliable** channel.
 * **`event` (Server → Client):** Server-pushed notifications and state updates, split into two delivery classes:
-  * **Reliable events** (`stage.load`, `player.joined`, `player.left`, `player.respawned`, `entity.died`, `attack.started`, `attack.executed`, `attack.stopped`, `chat.message`, `server.broadcast`) — queued on the `Reliable` channel and prioritized over snapshots.
+  * **Reliable events** (`stage.load`, `player.joined`, `player.left`, `player.respawned`, `entity.died`, `attack.started`, `attack.executed`, `attack.stopped`, `chat.message`) — queued on the `Reliable` channel and prioritized over snapshots.
   * **Droppable / latest-wins events** (`snapshot`) — queued on a 1-slot `Snapshots` channel where newer snapshots evict unread stale ones.
 
 Both the Go server ([server/internal/protocol](../server/internal/protocol/protocol.go)) and TypeScript client ([client/src/lib/protocol](../client/src/lib/protocol/index.ts)) implement this specification and are verified against shared golden fixtures in [docs/protocol-fixtures/](protocol-fixtures/valid.json).
@@ -112,6 +112,8 @@ Client                             Server
 | `item.pickup` | `{ target_id }` | Requests collecting a pickup-interactable world item entity within range into inventory |
 | `inventory.equip` | `{ slot }` | Requests equipping an equippable item instance from inventory `slot` |
 | `inventory.unequip` | `{ slot }` | Requests unequipping the item from named equipment `slot` back into inventory |
+| `inventory.use` | `{ slot }` | Requests consuming 1 unit of a consumable item from inventory `slot` |
+| `inventory.drop` | `{ slot, quantity? }` | Drops `quantity` (or full slot when omitted) into a nearby or new Loot Bag |
 | `container.open` | `{ target_id }` | Requests opening a loot bag or world container within range |
 | `container.take` | `{ target_id, slot }` | Requests transferring the entry at `slot` from an open container into inventory |
 | `merchant.open` | `{ target_id }` | Requests the current merchant catalog/stock from an in-range merchant NPC |
@@ -124,6 +126,8 @@ Client                             Server
 |---|---|---|---|
 | `response` | `session.handshake` | Reliable | `{ success, protocol_version, tick_rate_hz }` |
 | `response` | `player.move` | Reliable | `{ success }` |
+| `response` | `inventory.use` | Reliable | `{ slot, item_id, health_restored?, stamina_restored?, cooldown_ms? }` |
+| `response` | `inventory.drop` | Reliable | `{ slot, item_id, quantity, bag_id }` |
 | `response` | `door.open` / `door.close` / `npc.talk` / `target.attack` / `item.pickup` | Reliable | `{ target_id, success, message? }` |
 | `event` | `stage.load` | Reliable | `{ stage_id, stage_name }` |
 | `event` | `snapshot` | Reliable (initial) / Latest-wins (tick) | `{ stage_id, tick, entities[], local_entity_id? }` |
@@ -133,13 +137,12 @@ Client                             Server
 | `event` | `player.resources` | Reliable (join/respawn) / Latest-wins (tick) | `{ stage_id, entity_id, stamina? }` (private to owning session only) |
 | `event` | `player.inventory` | Reliable | `{ stage_id, entity_id, capacity, slots[], equipment }` (private to owning session only) |
 | `response` | `container.open` / `container.take` | Reliable | `{ target_id, name, items[] }` |
-| `event` | `merchant.catalog` | Reliable | `{ target_id, name, offers[] }` (sent to requesting session only) |
+| `response` | `merchant.open` / `merchant.buy` | Reliable | `{ target_id, name, offers[] }` |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
 | `event` | `attack.started` | Reliable | `{ stage_id, attacker_id, target_id }` |
 | `event` | `attack.executed` | Reliable | `{ stage_id, attacker_id, target_id, damage }` |
 | `event` | `attack.stopped` | Reliable | `{ stage_id, attacker_id, target_id }` |
 | `event` | `chat.message` | Reliable | `{ stage_id, character_id, player_name, text }` |
-| `event` | `server.broadcast` | Reliable | Server-wide announcement |
 | `response \| event` | `error` | Reliable | `{ code, message }` |
 
 * **`local_entity_id` on `snapshot`:**

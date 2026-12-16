@@ -198,6 +198,12 @@ type AttackCooldownComponent struct {
 
 func (AttackCooldownComponent) ComponentName() string { return "attack_cooldown" }
 
+type ConsumableCooldownComponent struct {
+	ReadyAt time.Time
+}
+
+func (ConsumableCooldownComponent) ComponentName() string { return "consumable_cooldown" }
+
 type AttackStatsComponent struct {
 	Damage   float64  `json:"damage,omitempty"`
 	Range    float64  `json:"range,omitempty"`

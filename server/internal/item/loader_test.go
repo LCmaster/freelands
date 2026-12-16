@@ -15,8 +15,8 @@ func TestLoadCatalog(t *testing.T) {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
 
-	if got := len(cat.ItemDefinitions); got != 10 {
-		t.Fatalf("ItemDefinitions count = %d, want 10", got)
+	if got := len(cat.ItemDefinitions); got != 13 {
+		t.Fatalf("ItemDefinitions count = %d, want 13", got)
 	}
 
 	dagger, ok := cat.Get("/weapons/rusty_dagger")
@@ -55,6 +55,22 @@ func TestLoadCatalog(t *testing.T) {
 	}
 	if !goldCoin.IsCurrency() || !goldCoin.IsStackable() || goldCoin.IsEquippable() || goldCoin.Weight != 0 || goldCoin.MaxStack != math.MaxInt32 || goldCoin.Value != 1 {
 		t.Fatalf("unexpected gold_coin definition: %+v", goldCoin)
+	}
+
+	potion, ok := cat.Get("/consumables/minor_healing_potion")
+	if !ok {
+		t.Fatal("expected /consumables/minor_healing_potion in catalog")
+	}
+	if !potion.IsConsumable() || !potion.IsStackable() || potion.IsEquippable() || potion.Consumable.RestoreHealth != 35 || time.Duration(potion.Consumable.Cooldown) != 5*time.Second {
+		t.Fatalf("unexpected minor_healing_potion definition: %+v", potion)
+	}
+
+	bread, ok := cat.Get("/consumables/hearty_bread")
+	if !ok {
+		t.Fatal("expected /consumables/hearty_bread in catalog")
+	}
+	if !bread.IsConsumable() || bread.Consumable.RestoreHealth != 20 || bread.Consumable.RestoreStamina != 25 || time.Duration(bread.Consumable.Cooldown) != 3*time.Second {
+		t.Fatalf("unexpected hearty_bread definition: %+v", bread)
 	}
 }
 
@@ -283,6 +299,26 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 			name:    "unknown json field",
 			content: `{"version":1,"category":"materials","items":[{"id":"odd","name":"Odd","type":"material","weight":10,"max_stack":1,"slot":"none","mystery":true}]}`,
 			wantErr: "unknown field",
+		},
+		{
+			name:    "consumable missing stats",
+			content: `{"version":1,"category":"consumables","items":[{"id":"water","name":"Water","type":"consumable","category":"consumables","weight":100,"max_stack":5,"slot":"none"}]}`,
+			wantErr: "must define consumable stats",
+		},
+		{
+			name:    "consumable zero restoration",
+			content: `{"version":1,"category":"consumables","items":[{"id":"empty_vial","name":"Empty Vial","type":"consumable","category":"consumables","weight":100,"max_stack":5,"slot":"none","consumable":{"cooldown":"3s"}}]}`,
+			wantErr: "must restore health or stamina",
+		},
+		{
+			name:    "consumable negative cooldown",
+			content: `{"version":1,"category":"consumables","items":[{"id":"tonic","name":"Tonic","type":"consumable","category":"consumables","weight":100,"max_stack":5,"slot":"none","consumable":{"restore_stamina":20,"cooldown":"-1s"}}]}`,
+			wantErr: "cooldown cannot be negative",
+		},
+		{
+			name:    "non-consumable with consumable stats",
+			content: `{"version":1,"category":"materials","items":[{"id":"weird","name":"Weird","type":"material","weight":100,"max_stack":5,"slot":"none","consumable":{"restore_health":10}}]}`,
+			wantErr: "cannot have consumable stats",
 		},
 	}
 

@@ -150,6 +150,22 @@ export class GameConnection {
 		});
 	}
 
+	sendUse(slot: number): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.InventoryUse,
+			payload: { slot }
+		});
+	}
+
+	sendDrop(slot: number, quantity?: number): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.InventoryDrop,
+			payload: quantity !== undefined ? { slot, quantity } : { slot }
+		});
+	}
+
 	sendContainerOpen(targetId: string): string | null {
 		return this.send({
 			type: 'request',
@@ -158,11 +174,14 @@ export class GameConnection {
 		});
 	}
 
-	sendContainerTake(targetId: string, slot: number): string | null {
+	sendContainerTake(targetId: string, slot: number, quantity?: number): string | null {
 		return this.send({
 			type: 'request',
 			action: Action.ContainerTake,
-			payload: { target_id: targetId, slot }
+			payload:
+				quantity !== undefined
+					? { target_id: targetId, slot, quantity }
+					: { target_id: targetId, slot }
 		});
 	}
 

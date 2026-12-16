@@ -228,7 +228,7 @@ func (c *client) writePump(ctx context.Context) {
 		}
 
 		if err := c.write(ctx, msg); err != nil {
-			c.logger.Warn("WebSocket write failed", logger.String("action", msg.Action), logger.Err(err))
+			c.logger.Warn("WebSocket write failed", logger.String("action", msg.Action.String()), logger.Err(err))
 			return
 		}
 	}
@@ -237,7 +237,7 @@ func (c *client) writePump(ctx context.Context) {
 func (c *client) write(ctx context.Context, msg protocol.Message) error {
 	data, err := msg.Marshal()
 	if err != nil {
-		c.logger.Error("Failed to marshal outbound message", logger.String("action", msg.Action), logger.Err(err))
+		c.logger.Error("Failed to marshal outbound message", logger.String("action", msg.Action.String()), logger.Err(err))
 		return nil
 	}
 
@@ -252,7 +252,7 @@ func (c *client) send(msg protocol.Message) bool {
 	case c.reliable <- msg:
 		return true
 	default:
-		c.logger.Warn("Reliable send buffer full, disconnecting slow client", logger.String("action", msg.Action))
+		c.logger.Warn("Reliable send buffer full, disconnecting slow client", logger.String("action", msg.Action.String()))
 		c.close()
 		return false
 	}

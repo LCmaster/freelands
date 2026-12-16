@@ -1,34 +1,56 @@
 package protocol
 
+// Action identifies the wire command or event name on a protocol Message.
+type Action string
+
+func (a Action) String() string { return string(a) }
+
 const (
-	ActionHandshake        = "session.handshake"
-	ActionStageLoad        = "stage.load"
-	ActionStageLoaded      = "stage.loaded"
-	ActionSnapshot         = "snapshot"
-	ActionPlayerMove       = "player.move"
-	ActionPlayerJoined     = "player.joined"
-	ActionPlayerLeft       = "player.left"
-	ActionPlayerRespawned  = "player.respawned"
-	ActionPlayerResources  = "player.resources"
-	ActionPlayerInventory  = "player.inventory"
-	ActionEntityDied       = "entity.died"
-	ActionChatMessage      = "chat.message"
-	ActionDoorOpen         = "door.open"
-	ActionDoorClose        = "door.close"
-	ActionNPCTalk          = "npc.talk"
-	ActionTargetAttack     = "target.attack"
-	ActionItemPickup       = "item.pickup"
-	ActionInventoryEquip   = "inventory.equip"
-	ActionInventoryUnequip = "inventory.unequip"
-	ActionContainerOpen    = "container.open"
-	ActionContainerTake    = "container.take"
-	ActionMerchantOpen     = "merchant.open"
-	ActionMerchantBuy      = "merchant.buy"
-	ActionMerchantSell     = "merchant.sell"
-	ActionMerchantCatalog  = "merchant.catalog"
-	ActionAttackStarted    = "attack.started"
-	ActionAttackExecuted   = "attack.executed"
-	ActionAttackStopped    = "attack.stopped"
-	ActionServerBroadcast  = "server.broadcast"
-	ActionError            = "error"
+	// Session & Stage (C->S / S->C)
+	ActionHandshake   Action = "session.handshake"
+	ActionStageLoad   Action = "stage.load"
+	ActionStageLoaded Action = "stage.loaded"
+	ActionSnapshot    Action = "snapshot"
+
+	// Player & World State (C->S / S->C)
+	ActionPlayerMove      Action = "player.move"
+	ActionPlayerJoined    Action = "player.joined"
+	ActionPlayerLeft      Action = "player.left"
+	ActionPlayerRespawned Action = "player.respawned"
+	ActionPlayerResources Action = "player.resources"
+	ActionPlayerInventory Action = "player.inventory"
+	ActionEntityDied      Action = "entity.died"
+
+	// Chat (C->S / S->C)
+	ActionChatMessage Action = "chat.message"
+
+	// World Interactions (C->S requests & responses)
+	ActionDoorOpen     Action = "door.open"
+	ActionDoorClose    Action = "door.close"
+	ActionNPCTalk      Action = "npc.talk"
+	ActionTargetAttack Action = "target.attack"
+	ActionItemPickup   Action = "item.pickup"
+
+	// Inventory (C->S requests & responses)
+	ActionInventoryEquip   Action = "inventory.equip"
+	ActionInventoryUnequip Action = "inventory.unequip"
+	ActionInventoryUse     Action = "inventory.use"
+	ActionInventoryDrop    Action = "inventory.drop"
+
+	// Containers & Loot Bags (C->S requests & responses)
+	ActionContainerOpen Action = "container.open"
+	ActionContainerTake Action = "container.take"
+
+	// Merchants (C->S requests & responses)
+	ActionMerchantOpen Action = "merchant.open"
+	ActionMerchantBuy  Action = "merchant.buy"
+	ActionMerchantSell Action = "merchant.sell"
+
+	// Combat Events (S->C broadcasts)
+	ActionAttackStarted  Action = "attack.started"
+	ActionAttackExecuted Action = "attack.executed"
+	ActionAttackStopped  Action = "attack.stopped"
+
+	// System (S->C errors)
+	ActionError Action = "error"
 )

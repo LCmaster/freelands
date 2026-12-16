@@ -77,12 +77,13 @@ type SpawnSource struct {
 // its ephemeral in-world ECS entity representation (EntityID) inside a Stage.
 type Player struct {
 	character.Character
-	EntityID  EntityID
-	Health    HealthComponent
-	Stamina   StaminaComponent
-	Focus     FocusComponent
-	Inventory InventoryComponent
-	Equipment EquipmentComponent
+	EntityID          EntityID
+	Health            HealthComponent
+	Stamina           StaminaComponent
+	Focus             FocusComponent
+	Inventory         InventoryComponent
+	Equipment         EquipmentComponent
+	ConsumableReadyAt time.Time
 }
 
 type NPCID uuid.UUID
@@ -421,6 +422,10 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	}
 	Set(s.ECS, entityID, p.Equipment.Clone())
 
+	if !p.ConsumableReadyAt.IsZero() {
+		Set(s.ECS, entityID, ConsumableCooldownComponent{ReadyAt: p.ConsumableReadyAt})
+	}
+
 	p.EntityID = entityID
 	s.Players[p.ID] = p
 	return entityID
@@ -505,6 +510,11 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 		}
 		if eq, ok := Get[EquipmentComponent](s.ECS, p.EntityID); ok {
 			p.Equipment = eq.Clone()
+		}
+		if cd, ok := Get[ConsumableCooldownComponent](s.ECS, p.EntityID); ok {
+			p.ConsumableReadyAt = cd.ReadyAt
+		} else {
+			p.ConsumableReadyAt = time.Time{}
 		}
 		s.RemoveEntity(p.EntityID)
 		p.EntityID = uuid.Nil

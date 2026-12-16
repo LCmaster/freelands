@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "merchant_archetype_id": "/characters/humanoids/inn/innkeeper",
+  "items": [
+    {
+      "item_id": "/consumables/hearty_bread",
+      "price": 6,
+      "stock": -1
+    },
+    {
+      "item_id": "/consumables/minor_healing_potion",
+      "price": 12,
+      "stock": -1
+    },
+    {
+      "item_id": "/consumables/travelers_tonic",
+      "price": 10,
+      "stock": -1
+    }
+  ]
+}

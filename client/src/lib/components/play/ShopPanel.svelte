@@ -1,13 +1,16 @@
 <script lang="ts">
+	import QuantityModal from '#lib/components/play/QuantityModal.svelte';
 	import LeatherWell from '#lib/components/ui/LeatherWell.svelte';
 	import MetalButton from '#lib/components/ui/MetalButton.svelte';
 	import OrnamentDivider from '#lib/components/ui/OrnamentDivider.svelte';
 	import TimberPanel from '#lib/components/ui/TimberPanel.svelte';
 	import {
+		formatCooldownMs,
 		formatPrice,
 		formatSlot,
 		formatWeightGrams,
 		itemIcon,
+		maxBuyableQuantity,
 		type ItemCategoryFilter
 	} from '#lib/game/shop.ts';
 	import type { MerchantOfferSnapshot } from '#lib/protocol/index.ts';
@@ -18,13 +21,73 @@
 		greeting: string;
 		gold: number;
 		offers: MerchantOfferSnapshot[];
-		onBuy: (offer: MerchantOfferSnapshot) => void;
+		disabled?: boolean;
+		onBuy: (offer: MerchantOfferSnapshot, quantity: number) => void;
 		onClose: () => void;
 	}
 
-	let { open, merchantName, greeting, gold, offers, onBuy, onClose }: Props = $props();
+	let {
+		open,
+		merchantName,
+		greeting,
+		gold,
+		offers,
+		disabled = false,
+		onBuy,
+		onClose
+	}: Props = $props();
+
+	const CATEGORY_TABS: ReadonlyArray<{ id: ItemCategoryFilter; label: string }> = [
+		{ id: 'all', label: 'All' },
+		{ id: 'weapons', label: 'Weapons' },
+		{ id: 'armor', label: 'Armor' },
+		{ id: 'consumables', label: 'Consumables' },
+		{ id: 'materials', label: 'Materials' }
+	];
 
 	let selectedCategory = $state<ItemCategoryFilter>('all');
+	let pendingBuyDefId = $state<string | null>(null);
+
+	let activeBuyOffer = $derived.by(() => {
+		if (!pendingBuyDefId) return null;
+		const offer = offers.find((entry) => entry.item.definition_id === pendingBuyDefId) ?? null;
+		if (!offer || maxBuyableQuantity(offer, gold) < 2) return null;
+		return offer;
+	});
+	let activeMaxBuy = $derived(activeBuyOffer ? maxBuyableQuantity(activeBuyOffer, gold) : 1);
+
+	$effect(() => {
+		if (!open) {
+			pendingBuyDefId = null;
+		}
+	});
+
+	function requestBuy(offer: MerchantOfferSnapshot) {
+		if (disabled) return;
+		const maxQty = maxBuyableQuantity(offer, gold);
+		if (maxQty <= 0) return;
+		if (maxQty === 1) {
+			onBuy(offer, 1);
+			return;
+		}
+		pendingBuyDefId = offer.item.definition_id;
+	}
+
+	function handleClose() {
+		pendingBuyDefId = null;
+		onClose();
+	}
+
+	let visibleTabs = $derived.by(() => {
+		const present = new Set(offers.map((offer) => offer.item.category).filter(Boolean));
+		return CATEGORY_TABS.filter((tab) => tab.id === 'all' || present.has(tab.id));
+	});
+
+	$effect(() => {
+		if (!visibleTabs.some((tab) => tab.id === selectedCategory)) {
+			selectedCategory = 'all';
+		}
+	});
 
 	let filteredOffers = $derived(
 		selectedCategory === 'all'
@@ -47,7 +110,7 @@
 							<span class="font-display text-[11px] font-semibold text-[#f4d793]">
 								{gold}g
 							</span>
-							<MetalButton variant="iron" size="sm" onclick={onClose}>Close</MetalButton>
+							<MetalButton variant="iron" size="sm" onclick={handleClose}>Close</MetalButton>
 						</div>
 					</div>
 
@@ -60,7 +123,7 @@
 					{/if}
 
 					<div class="flex gap-1" role="tablist" aria-label="Shop item categories">
-						{#each [{ id: 'all', label: 'All' }, { id: 'weapons', label: 'Weapons' }, { id: 'armor', label: 'Armor' }] as tab (tab.id)}
+						{#each visibleTabs as tab (tab.id)}
 							<button
 								type="button"
 								role="tab"
@@ -102,7 +165,7 @@
 												<span
 													class="rounded-xs border border-[#565b64]/70 bg-[#1e2228]/80 px-1.5 py-0.5 uppercase"
 												>
-													{formatSlot(offer.item.slot)}
+													{formatSlot(offer.item.slot, offer.item.type)}
 												</span>
 												<span>{formatWeightGrams(offer.item.weight)}</span>
 												{#if offer.item.base_damage}
@@ -110,6 +173,17 @@
 												{/if}
 												{#if offer.item.mitigation}
 													<span class="text-sky-300">ARM +{offer.item.mitigation}</span>
+												{/if}
+												{#if offer.item.restore_health}
+													<span class="text-emerald-300">HP +{offer.item.restore_health}</span>
+												{/if}
+												{#if offer.item.restore_stamina}
+													<span class="text-yellow-300">STA +{offer.item.restore_stamina}</span>
+												{/if}
+												{#if offer.item.cooldown_ms}
+													<span class="text-[#9e9079]"
+														>CD {formatCooldownMs(offer.item.cooldown_ms)}</span
+													>
 												{/if}
 												<span>
 													{offer.stock < 0
@@ -132,8 +206,8 @@
 											<MetalButton
 												variant="brass"
 												size="sm"
-												disabled={outOfStock || cannotAfford}
-												onclick={() => onBuy(offer)}
+												disabled={disabled || outOfStock || cannotAfford}
+												onclick={() => requestBuy(offer)}
 											>
 												Buy
 											</MetalButton>
@@ -153,4 +227,28 @@
 			</LeatherWell>
 		</TimberPanel>
 	</aside>
+
+	<QuantityModal
+		open={Boolean(activeBuyOffer)}
+		title="BUY ITEMS"
+		prompt="How many would you like to buy?"
+		item={activeBuyOffer?.item ?? null}
+		maxQuantity={activeMaxBuy}
+		subtitle={activeBuyOffer
+			? activeBuyOffer.stock < 0
+				? 'Stock: ∞'
+				: `In stock: ${activeBuyOffer.stock}`
+			: ''}
+		unitGoldPrice={activeBuyOffer?.price}
+		goldSummaryLabel="Total cost"
+		confirmVerb="Buy"
+		confirmVariant="brass"
+		{disabled}
+		onConfirm={(quantity) => {
+			if (!activeBuyOffer) return;
+			onBuy(activeBuyOffer, quantity);
+			pendingBuyDefId = null;
+		}}
+		onCancel={() => (pendingBuyDefId = null)}
+	/>
 {/if}

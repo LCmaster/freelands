@@ -24,7 +24,7 @@ import (
 func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 	supported := []struct {
 		domain gameevents.InteractionAction
-		wire   string
+		wire   protocol.Action
 	}{
 		{domain: gameevents.InteractionDoorOpen, wire: protocol.ActionDoorOpen},
 		{domain: gameevents.InteractionDoorClose, wire: protocol.ActionDoorClose},
@@ -74,14 +74,14 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 	for _, tc := range supported {
 		bus.Publish(gameevents.InteractionResolved{
 			SessionID:     sid,
-			CorrelationID: "req-" + tc.wire,
+			CorrelationID: "req-" + tc.wire.String(),
 			Action:        tc.domain,
 			TargetID:      target,
 			Success:       true,
 			Message:       "ok",
 		})
 		msg := <-c.reliable
-		if msg.Type != protocol.MsgResponse || msg.Action != tc.wire || msg.RequestID != "req-"+tc.wire {
+		if msg.Type != protocol.MsgResponse || msg.Action != tc.wire || msg.RequestID != "req-"+tc.wire.String() {
 			t.Fatalf("unexpected wire interaction message for %v: %+v", tc.domain, msg)
 		}
 	}
@@ -556,7 +556,7 @@ func TestContainerResolvedTranslation(t *testing.T) {
 	target := uuid.New()
 	cases := []struct {
 		domain gameevents.ContainerAction
-		wire   string
+		wire   protocol.Action
 		reqID  string
 	}{
 		{domain: gameevents.ContainerActionOpen, wire: protocol.ActionContainerOpen, reqID: "req-open"},
@@ -645,5 +645,140 @@ func TestSessionRejectedClosesClientWithError(t *testing.T) {
 	errPayload, err := protocol.DecodePayload[protocol.ErrorPayload](*finalMsg)
 	if err != nil || errPayload.Code != protocol.ErrInternal || errPayload.Message != "Failed to load character inventory." {
 		t.Fatalf("unexpected error payload: %+v err=%v", errPayload, err)
+	}
+}
+
+func TestInventoryUseResolvedTranslation(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	h := newHub()
+	adapter := newGameAdapter(h, bus, logger.Nop())
+	unsubs := adapter.subscribe()
+	defer func() {
+		for _, u := range unsubs {
+			u()
+		}
+	}()
+
+	sid := netevents.NewSessionID()
+	c := &client{
+		id:        sid,
+		identity:  auth.Identity{AccountID: auth.AccountID(uuid.New()), Username: "Aldric"},
+		logger:    logger.Nop(),
+		reliable:  make(chan protocol.Message, 8),
+		snapshots: make(chan protocol.Message, 1),
+	}
+	if !h.Add(c) {
+		t.Fatal("hub.Add failed")
+	}
+
+	bus.Publish(gameevents.InventoryUseResolved{
+		SessionID:       sid,
+		CorrelationID:   "req-use-1",
+		Slot:            2,
+		ItemID:          "/consumables/hearty_bread",
+		HealthRestored:  20,
+		StaminaRestored: 25,
+		CooldownMs:      3000,
+	})
+
+	msg := <-c.reliable
+	if msg.Type != protocol.MsgResponse || msg.Action != protocol.ActionInventoryUse || msg.RequestID != "req-use-1" {
+		t.Fatalf("unexpected inventory.use response frame: %+v", msg)
+	}
+	payload, err := protocol.DecodePayload[protocol.InventoryUseResponsePayload](msg)
+	if err != nil {
+		t.Fatalf("DecodePayload[InventoryUseResponsePayload] failed: %v", err)
+	}
+	if payload.Slot != 2 || payload.ItemID != "/consumables/hearty_bread" || payload.HealthRestored != 20 || payload.StaminaRestored != 25 || payload.CooldownMs != 3000 {
+		t.Fatalf("unexpected InventoryUseResponsePayload: %+v", payload)
+	}
+}
+
+func TestMerchantAndInventoryDropTranslation(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	h := newHub()
+	adapter := newGameAdapter(h, bus, logger.Nop())
+	unsubs := adapter.subscribe()
+	defer func() {
+		for _, u := range unsubs {
+			u()
+		}
+	}()
+
+	sid := netevents.NewSessionID()
+	c := &client{
+		id:        sid,
+		identity:  auth.Identity{AccountID: auth.AccountID(uuid.New()), Username: "Aldric"},
+		logger:    logger.Nop(),
+		reliable:  make(chan protocol.Message, 8),
+		snapshots: make(chan protocol.Message, 1),
+	}
+	if !h.Add(c) {
+		t.Fatal("hub.Add failed")
+	}
+
+	merchantID := uuid.New()
+	for _, tc := range []struct {
+		action gameevents.MerchantAction
+		wire   protocol.Action
+		reqID  string
+	}{
+		{action: gameevents.MerchantActionOpen, wire: protocol.ActionMerchantOpen, reqID: "req-mopen"},
+		{action: gameevents.MerchantActionBuy, wire: protocol.ActionMerchantBuy, reqID: "req-mbuy"},
+	} {
+		bus.Publish(gameevents.MerchantResolved{
+			SessionID:     sid,
+			CorrelationID: tc.reqID,
+			Action:        tc.action,
+			TargetID:      merchantID,
+			Name:          "Shop Keeper",
+			Offers: []gameevents.MerchantOfferView{
+				{
+					Item: gameevents.ItemSummaryView{
+						DefinitionID: "/weapons/rusty_dagger",
+						Name:         "Rusty Dagger",
+						Category:     "weapons",
+						Type:         "equipment",
+						Slot:         "main_hand",
+						Weight:       1000,
+						MaxStack:     1,
+						Value:        10,
+						Quantity:     1,
+					},
+					Price: 10,
+					Stock: -1,
+				},
+			},
+		})
+		msg := <-c.reliable
+		if msg.Type != protocol.MsgResponse || msg.Action != tc.wire || msg.RequestID != tc.reqID {
+			t.Fatalf("unexpected merchant response frame for %v: %+v", tc.action, msg)
+		}
+		payload, err := protocol.DecodePayload[protocol.MerchantResponsePayload](msg)
+		if err != nil || payload.TargetID != merchantID.String() || len(payload.Offers) != 1 {
+			t.Fatalf("unexpected MerchantResponsePayload: %+v err=%v", payload, err)
+		}
+	}
+
+	bagID := uuid.New()
+	bus.Publish(gameevents.InventoryDropResolved{
+		SessionID:     sid,
+		CorrelationID: "req-drop-1",
+		Slot:          3,
+		ItemID:        "/materials/rat_tail",
+		Quantity:      2,
+		BagID:         bagID,
+	})
+	dropMsg := <-c.reliable
+	if dropMsg.Type != protocol.MsgResponse || dropMsg.Action != protocol.ActionInventoryDrop || dropMsg.RequestID != "req-drop-1" {
+		t.Fatalf("unexpected inventory.drop response frame: %+v", dropMsg)
+	}
+	dropPayload, err := protocol.DecodePayload[protocol.InventoryDropResponsePayload](dropMsg)
+	if err != nil || dropPayload.Slot != 3 || dropPayload.Quantity != 2 || dropPayload.BagID != bagID.String() {
+		t.Fatalf("unexpected InventoryDropResponsePayload: %+v err=%v", dropPayload, err)
 	}
 }

@@ -36,7 +36,7 @@
 	async function enterWorld() {
 		const chosen = characters.find((c) => c.id === selectedCharacterId);
 		if (!chosen) return;
-		saveSelectedCharacter({ id: chosen.id, name: chosen.name });
+		saveSelectedCharacter({ id: chosen.id, name: chosen.name, attributes: chosen.attributes });
 		await goto(resolve('/play'));
 	}
 

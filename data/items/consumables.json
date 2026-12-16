@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "category": "consumables",
+  "items": [
+    {
+      "id": "hearty_bread",
+      "name": "Hearty Bread",
+      "type": "consumable",
+      "category": "consumables",
+      "slot": "none",
+      "weight": 300,
+      "max_stack": 10,
+      "value": 6,
+      "description": "A warm loaf of crusty inn bread that restores health and stamina.",
+      "consumable": {
+        "restore_health": 20,
+        "restore_stamina": 25,
+        "cooldown": "3s"
+      }
+    },
+    {
+      "id": "minor_healing_potion",
+      "name": "Minor Healing Potion",
+      "type": "consumable",
+      "category": "consumables",
+      "slot": "none",
+      "weight": 250,
+      "max_stack": 10,
+      "value": 12,
+      "description": "A simple herbal tonic that mends minor wounds on the spot.",
+      "consumable": {
+        "restore_health": 35,
+        "cooldown": "5s"
+      }
+    },
+    {
+      "id": "travelers_tonic",
+      "name": "Traveler's Tonic",
+      "type": "consumable",
+      "category": "consumables",
+      "slot": "none",
+      "weight": 250,
+      "max_stack": 10,
+      "value": 10,
+      "description": "A brisk spiced draught that quickly restores spent stamina.",
+      "consumable": {
+        "restore_stamina": 50,
+        "cooldown": "4s"
+      }
+    }
+  ]
+}

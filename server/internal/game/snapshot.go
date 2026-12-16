@@ -1,6 +1,8 @@
 package game
 
 import (
+	"time"
+
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
@@ -52,9 +54,17 @@ func buildItemSummaryView(cat *item.Catalog, entry stage.ItemEntry) gameevents.I
 		view.Description = def.Description
 		if def.Weapon != nil {
 			view.BaseDamage = def.Weapon.BaseDamage
+			view.MightScaling = def.Weapon.MightScaling
+			view.AttackIntervalMs = time.Duration(def.Weapon.AttackInterval).Milliseconds()
+			view.Range = def.Weapon.Range
 		}
 		if def.Armor != nil {
 			view.Mitigation = def.Armor.Mitigation
+		}
+		if def.Consumable != nil {
+			view.RestoreHealth = def.Consumable.RestoreHealth
+			view.RestoreStamina = def.Consumable.RestoreStamina
+			view.CooldownMs = time.Duration(def.Consumable.Cooldown).Milliseconds()
 		}
 	}
 	return view
