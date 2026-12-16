@@ -5,25 +5,52 @@
     {
       "id": "rusty_dagger",
       "name": "Rusty Dagger",
+      "type": "equipment",
       "category": "weapons",
       "slot": "main_hand",
       "weight": 1000,
+      "max_stack": 1,
+      "value": 10,
+      "weapon": {
+        "base_damage": 10,
+        "might_scaling": 0.5,
+        "attack_interval": "1.1s",
+        "range": 2.2
+      },
       "description": "A pitted iron dagger with a worn leather grip, quick in close quarters."
     },
     {
       "id": "worn_shortsword",
       "name": "Worn Shortsword",
+      "type": "equipment",
       "category": "weapons",
       "slot": "main_hand",
       "weight": 2500,
+      "max_stack": 1,
+      "value": 25,
+      "weapon": {
+        "base_damage": 14,
+        "might_scaling": 1.0,
+        "attack_interval": "1.4s",
+        "range": 2.4
+      },
       "description": "A balanced steel blade bearing nicks from past skirmishes."
     },
     {
       "id": "woodcutters_axe",
       "name": "Woodcutter's Axe",
+      "type": "equipment",
       "category": "weapons",
       "slot": "main_hand",
       "weight": 4000,
+      "max_stack": 1,
+      "value": 45,
+      "weapon": {
+        "base_damage": 18,
+        "might_scaling": 1.5,
+        "attack_interval": "1.8s",
+        "range": 2.5
+      },
       "description": "A heavy felling axe that trades speed for raw chopping force."
     }
   ]

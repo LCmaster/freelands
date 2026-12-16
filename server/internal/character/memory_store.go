@@ -87,3 +87,92 @@ func (s *MemoryCharacterStore) DeleteByIDAndAccount(_ context.Context, id Charac
 	}
 	return nil
 }
+
+type MemoryItemStore struct {
+	mu    sync.RWMutex
+	items map[CharacterID][]ItemRecord
+	gold  map[CharacterID]int64
+}
+
+var _ ItemStore = (*MemoryItemStore)(nil)
+
+func NewMemoryItemStore() *MemoryItemStore {
+	return &MemoryItemStore{
+		items: make(map[CharacterID][]ItemRecord),
+		gold:  make(map[CharacterID]int64),
+	}
+}
+
+func (s *MemoryItemStore) LoadCharacterItems(_ context.Context, characterID CharacterID) ([]ItemRecord, int64, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	src := s.items[characterID]
+	out := make([]ItemRecord, len(src))
+	copy(out, src)
+	return out, s.gold[characterID], nil
+}
+
+func (s *MemoryItemStore) SaveCharacterState(_ context.Context, characterID CharacterID, records []ItemRecord, gold int64) error {
+	if gold < 0 {
+		return ErrNegativeGold
+	}
+
+	seenInstances := make(map[string]struct{})
+	type slotKey struct {
+		container ItemContainer
+		slot      string
+	}
+	seenSlots := make(map[slotKey]struct{}, len(records))
+	for _, rec := range records {
+		if rec.Container != ContainerInventory && rec.Container != ContainerEquipment {
+			return ErrInvalidCharacterId
+		}
+		if rec.InstanceID == "" && rec.Quantity < 1 {
+			return ErrInvalidAttributes
+		}
+		if rec.InstanceID != "" {
+			if rec.Quantity != 1 {
+				return ErrInvalidAttributes
+			}
+			if _, dup := seenInstances[rec.InstanceID]; dup {
+				return ErrDuplicateItemInstance
+			}
+			seenInstances[rec.InstanceID] = struct{}{}
+		}
+		k := slotKey{container: rec.Container, slot: rec.Slot}
+		if _, dup := seenSlots[k]; dup {
+			return ErrDuplicateItemInstance
+		}
+		seenSlots[k] = struct{}{}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for otherCharID, otherRecs := range s.items {
+		if otherCharID == characterID {
+			continue
+		}
+		for _, rec := range otherRecs {
+			if rec.InstanceID != "" {
+				if _, dup := seenInstances[rec.InstanceID]; dup {
+					return ErrDuplicateItemInstance
+				}
+			}
+		}
+	}
+
+	cp := make([]ItemRecord, len(records))
+	copy(cp, records)
+	s.items[characterID] = cp
+	s.gold[characterID] = gold
+	return nil
+}
+
+func (s *MemoryItemStore) DeleteCharacterItems(_ context.Context, characterID CharacterID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.items, characterID)
+	delete(s.gold, characterID)
+}

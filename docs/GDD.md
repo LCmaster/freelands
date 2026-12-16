@@ -292,7 +292,7 @@ To keep each attribute focused and prevent stat bloat, specific boundaries apply
 - No attribute should become the sole determinant of a major gameplay outcome.
 - Attributes are intended to support specialization and meaningful trade-offs; an attribute may act as a soft-dump stat for certain playstyles without needing to be equally valuable to every character.
 - **Artisanry proficiency**, rather than Acuity, determines crafting quality. Attributes may influence specific crafting activities in the future, but those interactions are not yet defined.
-- Derived statistic formulas (such as HP, stamina, Focus/Mana, combat damage, and mitigation) remain outside the scope of this design milestone and are not yet finalized.
+- Derived statistic formulas (such as HP, stamina, Focus/Mana, combat damage, and mitigation) remain outside the scope of this design document and are not yet finalized.
 
 ## 5.3 Attribute Respecialization
 
@@ -1023,7 +1023,7 @@ After the multiplayer foundation is stable, development can expand into:
 - Exploration and world content.
 - Housing and social systems.
 
-The order and scope of these milestones will evolve as the prototype is tested.
+The order and scope of these features will evolve as the prototype is tested.
 
 ---
 

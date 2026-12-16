@@ -3,28 +3,34 @@
   "merchant_archetype_id": "/characters/humanoids/merchants/shopkeeper",
   "items": [
     {
-      "item_id": "rusty_dagger",
-      "price": 0
+      "item_id": "/weapons/rusty_dagger",
+      "price": 10,
+      "stock": -1
     },
     {
-      "item_id": "worn_shortsword",
-      "price": 0
+      "item_id": "/weapons/worn_shortsword",
+      "price": 25,
+      "stock": 3
     },
     {
-      "item_id": "woodcutters_axe",
-      "price": 0
+      "item_id": "/weapons/woodcutters_axe",
+      "price": 45,
+      "stock": 2
     },
     {
-      "item_id": "padded_tunic",
-      "price": 0
+      "item_id": "/armor/padded_tunic",
+      "price": 20,
+      "stock": 3
     },
     {
-      "item_id": "leather_cap",
-      "price": 0
+      "item_id": "/armor/leather_cap",
+      "price": 15,
+      "stock": -1
     },
     {
-      "item_id": "boiled_leather_jerkin",
-      "price": 0
+      "item_id": "/armor/boiled_leather_jerkin",
+      "price": 40,
+      "stock": 2
     }
   ]
 }

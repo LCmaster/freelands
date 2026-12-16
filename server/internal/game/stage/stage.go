@@ -23,11 +23,14 @@ const (
 	DefaultSpawnPoint      SpawnPointID = "default"
 	interactRangeTolerance              = 0.15
 
-	ActionDoorOpen     = "door.open"
-	ActionDoorClose    = "door.close"
-	ActionNPCTalk      = "npc.talk"
-	ActionTargetAttack = "target.attack"
-	ActionItemPickup   = "item.pickup"
+	ActionDoorOpen      = "door.open"
+	ActionDoorClose     = "door.close"
+	ActionNPCTalk       = "npc.talk"
+	ActionTargetAttack  = "target.attack"
+	ActionItemPickup    = "item.pickup"
+	ActionContainerOpen = "container.open"
+
+	ArchetypeLootBag = "/objects/containers/loot_bag"
 )
 
 func NewStageID() StageID {
@@ -74,10 +77,12 @@ type SpawnSource struct {
 // its ephemeral in-world ECS entity representation (EntityID) inside a Stage.
 type Player struct {
 	character.Character
-	EntityID EntityID
-	Health   HealthComponent
-	Stamina  StaminaComponent
-	Focus    FocusComponent
+	EntityID  EntityID
+	Health    HealthComponent
+	Stamina   StaminaComponent
+	Focus     FocusComponent
+	Inventory InventoryComponent
+	Equipment EquipmentComponent
 }
 
 type NPCID uuid.UUID
@@ -104,10 +109,11 @@ type Stage struct {
 	SpawnPoints  map[SpawnPointID]Transform
 	SpawnSources []*SpawnSource
 
-	ECS        *Store
-	Events     *EventBus
-	Archetypes map[string]ArchetypeDef
-	Appliers   map[string]componentApplier
+	ECS         *Store
+	Events      *EventBus
+	Archetypes  map[string]ArchetypeDef
+	ItemCatalog *item.Catalog
+	Appliers    map[string]componentApplier
 }
 
 func New(id StageID, slug, name string, width, height float32, archetypes map[string]ArchetypeDef, appliers map[string]componentApplier) *Stage {
@@ -235,13 +241,24 @@ func (s *Stage) SpawnItem(id EntityID, name string, def item.ItemDefinition, qua
 	if name == "" {
 		name = def.Name
 	}
-	if quantity <= 0 {
+	var instID item.ItemID
+	if def.IsStackable() {
+		if quantity <= 0 {
+			quantity = 1
+		} else if quantity > def.MaxStack {
+			quantity = def.MaxStack
+		}
+	} else {
 		quantity = 1
+		instID = item.NewItemID()
 	}
 	id = s.SpawnEntity(id, name, EntityItem, "", tr)
 	Set(s.ECS, id, ItemComponent{
-		Item:     item.NewItem(def.ID),
-		Quantity: quantity,
+		Entry: ItemEntry{
+			DefinitionID: def.ID,
+			InstanceID:   instID,
+			Quantity:     quantity,
+		},
 	})
 	return id
 }
@@ -394,6 +411,16 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
 	Set(s.ECS, entityID, AttackableComponent{})
 
+	if len(p.Inventory.Slots) == 0 {
+		p.Inventory = NewInventory(DefaultInventoryCapacity)
+	}
+	Set(s.ECS, entityID, p.Inventory.Clone())
+
+	if p.Equipment.Slots == nil {
+		p.Equipment = NewEquipment()
+	}
+	Set(s.ECS, entityID, p.Equipment.Clone())
+
 	p.EntityID = entityID
 	s.Players[p.ID] = p
 	return entityID
@@ -472,6 +499,12 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 		}
 		if focus, ok := Get[FocusComponent](s.ECS, p.EntityID); ok {
 			p.Focus = *focus
+		}
+		if inv, ok := Get[InventoryComponent](s.ECS, p.EntityID); ok {
+			p.Inventory = inv.Clone()
+		}
+		if eq, ok := Get[EquipmentComponent](s.ECS, p.EntityID); ok {
+			p.Equipment = eq.Clone()
 		}
 		s.RemoveEntity(p.EntityID)
 		p.EntityID = uuid.Nil

@@ -1,0 +1,104 @@
+package systems
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/google/uuid"
+)
+
+func TestPickupWorldItems(t *testing.T) {
+	itemCat, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	catalog, err := stage.LoadCatalog("../../../../data", itemCat)
+	if err != nil {
+		t.Fatalf("stage.LoadCatalog failed: %v", err)
+	}
+	outfitter, err := catalog.ResolveStage("outfitter")
+	if err != nil {
+		t.Fatalf("ResolveStage(outfitter) failed: %v", err)
+	}
+
+	pickup := NewPickup()
+
+	actorID := outfitter.SpawnEntity(uuid.New(), "Collector", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
+	stage.Set(outfitter.ECS, actorID, stage.InventoryComponent{Slots: make([]stage.ItemEntry, 2)})
+
+	daggerID := uuid.MustParse("55555555-0000-4000-8000-000000000007")
+	daggerBefore, _ := stage.Get[stage.ItemComponent](outfitter.ECS, daggerID)
+	expectedInstanceID := daggerBefore.Entry.InstanceID
+
+	// Non-interactable display leather cap cannot be collected.
+	capID := uuid.MustParse("55555555-0000-4000-8000-000000000008")
+	if _, err := pickup.Pickup(outfitter, actorID, capID); !errors.Is(err, stage.ErrNotInteractable) {
+		t.Fatalf("expected ErrNotInteractable for display cap, got %v", err)
+	}
+	if !outfitter.ECS.HasEntity(capID) {
+		t.Fatal("non-interactable cap must remain in world")
+	}
+
+	// Out-of-range pickup fails without removing item.
+	stage.Set(outfitter.ECS, actorID, stage.NewTransform(stage.Vec3{X: 1, Z: 1}))
+	if _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrOutOfRange) {
+		t.Fatalf("expected ErrOutOfRange, got %v", err)
+	}
+	if !outfitter.ECS.HasEntity(daggerID) {
+		t.Fatal("out-of-range item must remain in world")
+	}
+
+	// Move in range, but dead actor cannot pick up.
+	stage.Set(outfitter.ECS, actorID, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
+	stage.Set(outfitter.ECS, actorID, stage.DeathComponent{})
+	if _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrNotInteractable) {
+		t.Fatalf("expected ErrNotInteractable for dead actor, got %v", err)
+	}
+	stage.Remove[stage.DeathComponent](outfitter.ECS, actorID)
+
+	// Full inventory rejects pickup and keeps world entity untouched.
+	ratTailDef, _ := itemCat.Get("/materials/rat_tail")
+	invPtr, _ := stage.Get[stage.InventoryComponent](outfitter.ECS, actorID)
+	invPtr.Slots[0] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 20}
+	invPtr.Slots[1] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 20}
+	if _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrInventoryFull) {
+		t.Fatalf("expected ErrInventoryFull, got %v", err)
+	}
+	if !outfitter.ECS.HasEntity(daggerID) {
+		t.Fatal("world dagger must remain when inventory is full")
+	}
+
+	// Free slot 1 and pick up dagger -> removes world entity and preserves InstanceID.
+	invPtr.Slots[1] = stage.ItemEntry{}
+	entry, err := pickup.Pickup(outfitter, actorID, daggerID)
+	if err != nil {
+		t.Fatalf("Pickup(dagger) failed: %v", err)
+	}
+	if entry.InstanceID != expectedInstanceID || entry.DefinitionID != "/weapons/rusty_dagger" || entry.Quantity != 1 {
+		t.Fatalf("unexpected transferred entry: %+v", entry)
+	}
+	if outfitter.ECS.HasEntity(daggerID) {
+		t.Fatal("expected world dagger entity removed after pickup")
+	}
+	if !invPtr.HasInstance(expectedInstanceID) {
+		t.Fatalf("expected dagger instance %s in player inventory", expectedInstanceID)
+	}
+
+	// Stackable world item merges into slot 0 (which has room for more? Replace slot 0 with qty 5 and test merge!).
+	invPtr.Slots[0] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 5}
+	tailWorldID := outfitter.SpawnItem(uuid.Nil, "", ratTailDef, 4, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
+	stage.Set(outfitter.ECS, tailWorldID, stage.InteractableComponent{Action: stage.ActionItemPickup, Label: "Pick up Rat Tail", Range: 2.5})
+
+	tailEntry, err := pickup.Pickup(outfitter, actorID, tailWorldID)
+	if err != nil {
+		t.Fatalf("Pickup(rat_tail) failed: %v", err)
+	}
+	if tailEntry.Quantity != 4 || !tailEntry.InstanceID.IsNil() || invPtr.Slots[0].Quantity != 9 {
+		t.Fatalf("expected merged stack qty 9, got entry=%+v slot0=%+v", tailEntry, invPtr.Slots[0])
+	}
+	if outfitter.ECS.HasEntity(tailWorldID) {
+		t.Fatal("expected stackable world item removed after pickup")
+	}
+}

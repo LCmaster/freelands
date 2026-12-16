@@ -56,13 +56,17 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 * **Responsible for:** Enforcing username/password rules and delegating persistence through narrow store interfaces (`AccountStore`, `TokenStore`, `PasswordHasher`).
 * **Should NOT do:** Know HTTP status codes, JSON envelopes, WebSockets, SQL, or `events.Bus`.
 
+### [`internal/item`](../../server/internal/item/item.go)
+* **Owns:** Static item catalog definitions (`ItemDefinition`, `WeaponStats`, `ArmorStats`, `MaxStack`), UUID-backed individual instance identifiers (`ItemID`), merchant shop definitions (`MerchantCatalog`), JSON catalog loading/validation (`LoadCatalog`, `LoadMerchantCatalog`), and item-level helpers (`IsStackable`, `IsEquippable`, `NewItemInstance`).
+* **Should NOT do:** Know ECS entities, HTTP/WebSockets, inventory containers, or SQL storage.
+
 ### [`internal/character`](../../server/internal/character/character.go)
-* **Owns:** Persistent, account-owned `Character` domain records (`CharacterID`, `OwnerID`, `Name`, attributes, respecialization cooldown), attribute validation, and `character.Service` / `character.Repository`.
+* **Owns:** Persistent, account-owned `Character` domain records (`CharacterID`, `OwnerID`, `Name`, attributes, `Gold`, respecialization cooldown), attribute validation, `ItemRecord`/`ItemStore` persistence contracts (`MemoryItemStore`), and `character.Service` / `character.Repository`.
 * **Should NOT do:** Know HTTP status codes, JSON envelopes, WebSockets, SQL, or ECS world entities.
 
 ### [`internal/storage`](../../server/internal/storage/db.go)
-* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`, `CharacterStore`), embedded forward-only checksum-verified SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
-* **Responsible for:** Opening and migrating the configured database (`sqlite`, verifying migration SHA-256 checksums and rejecting unknown future versions), pruning expired auth sessions on startup, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`, `character.ErrNameTaken`), and allowing a future `postgres` dialect without changing store code.
+* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`, `CharacterStore`, `CharacterItemStore`), embedded forward-only checksum-verified SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
+* **Responsible for:** Opening and migrating the configured database (`sqlite`, verifying migration SHA-256 checksums and rejecting unknown future versions), pruning expired auth sessions on startup, persisting unified `character_items` rows alongside `characters.gold` transactionally, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`, `character.ErrNameTaken`, `character.ErrDuplicateItemInstance`), and allowing a future `postgres` dialect without changing store code.
 * **Should NOT do:** Know HTTP/WebSockets, game simulation ticks, or business validation rules (owned by `auth` / `character` / `game`).
 
 ### [`internal/protocol`](../../server/internal/protocol/protocol.go)
@@ -81,8 +85,8 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 * **Should NOT do:** Parse JSON envelopes, touch HTTP/WebSockets, read `config`, or import `internal/protocol` or `internal/auth`.
 
 ### [`internal/game/stage`](../../server/internal/game/stage/stage.go) & [`internal/game/systems`](../../server/internal/game/systems/)
-* **Owns (`stage`):** Stage containers (`Stage`), `stage.Player` (the runtime glue binding persistent `character.Character` data to its ephemeral ECS `EntityID` representation in a `Stage`), the generic ECS (`Store`, `Query`, `Component`), `Transform` math, world JSON loading (`LoadCatalog`), and the tick-deferred `stage.EventBus`.
-* **Owns (`systems`):** Focused gameplay rules (`Movement`, `Door`, `Dialogue`) operating directly on `*stage.Stage` and emitting internal stage events onto `s.Events`.
+* **Owns (`stage`):** Stage containers (`Stage`), `stage.Player` (binding persistent `character.Character` data, `Inventory`, `Equipment`, and `Gold` to the ephemeral ECS `EntityID`), the generic ECS (`Store`, `Query`, `Component`), `InventoryComponent` and `EquipmentComponent` transfer invariants, `LootContainerComponent`, `Transform` math, world JSON loading (`LoadCatalog`), and the tick-deferred `stage.EventBus`.
+* **Owns (`systems`):** Focused gameplay rules (`Movement`, `Door`, `Dialogue`, `Attack`, `AI`, `Damage`, `Respawn`, `Pickup`, `Loot`, `Merchant`) operating directly on `*stage.Stage` and emitting internal stage events onto `s.Events`.
 * **Should NOT do:** Manage goroutines, locks across stages, WebSockets, or `internal/events.Bus`.
 
 ---

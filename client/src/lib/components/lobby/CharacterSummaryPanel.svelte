@@ -51,10 +51,10 @@
 
 		<ParchmentNote title="Attributes &amp; 300-Cap Skills">
 			<p>
-				Persistent characters, static starting attributes (<strong>Vigor</strong>,
+				Persistent characters, starting attributes (<strong>Vigor</strong>,
 				<strong>Might</strong>, <strong>Quickness</strong>, <strong>Acuity</strong>,
 				<strong>Resolve</strong>), and skill progression under the
-				<strong>300.0 Global Skill Cap</strong> will appear here in the next milestone.
+				<strong>300.0 Global Skill Cap</strong>.
 			</p>
 		</ParchmentNote>
 	</LeatherWell>

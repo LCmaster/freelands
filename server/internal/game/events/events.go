@@ -73,6 +73,7 @@ const (
 	InteractionNPCTalk
 	InteractionTargetAttack
 	InteractionItemPickup
+	InteractionContainerOpen
 )
 
 func (a InteractionAction) String() string {
@@ -87,6 +88,8 @@ func (a InteractionAction) String() string {
 		return "target.attack"
 	case InteractionItemPickup:
 		return "item.pickup"
+	case InteractionContainerOpen:
+		return "container.open"
 	default:
 		return "unknown"
 	}
@@ -135,6 +138,59 @@ type TargetAttackRequested struct {
 	SessionID     uuid.UUID
 	CorrelationID string
 	TargetID      uuid.UUID
+}
+
+type ItemPickupRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+}
+
+type InventoryEquipRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Slot          int
+}
+
+type InventoryUnequipRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Slot          string
+}
+
+type ContainerOpenRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+}
+
+type ContainerTakeRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+	Slot          int
+}
+
+type MerchantOpenRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+}
+
+type MerchantBuyRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+	ItemID        string
+	Quantity      int32
+}
+
+type MerchantSellRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+	Slot          int
+	Quantity      int32
 }
 
 // Outbound gameplay facts.
@@ -244,4 +300,76 @@ type PlayerResourcesUpdated struct {
 	EntityID  uuid.UUID
 	Stamina   *ResourceView
 	Reliable  bool
+}
+
+type ItemSummaryView struct {
+	DefinitionID string
+	InstanceID   string
+	Name         string
+	Category     string
+	Type         string
+	Slot         string
+	Weight       int32
+	MaxStack     int32
+	Value        int64
+	Quantity     int32
+	Description  string
+	BaseDamage   float64
+	Mitigation   int32
+}
+
+type InventorySlotView struct {
+	Slot int
+	Item ItemSummaryView
+}
+
+type PlayerInventoryUpdated struct {
+	SessionID uuid.UUID
+	StageID   uuid.UUID
+	EntityID  uuid.UUID
+	Gold      int64
+	Capacity  int
+	Slots     []InventorySlotView
+	Equipment map[string]ItemSummaryView
+}
+
+type ContainerAction uint8
+
+const (
+	ContainerActionOpen ContainerAction = iota + 1
+	ContainerActionTake
+)
+
+func (a ContainerAction) String() string {
+	switch a {
+	case ContainerActionOpen:
+		return "container.open"
+	case ContainerActionTake:
+		return "container.take"
+	default:
+		return "unknown"
+	}
+}
+
+type ContainerResolved struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Action        ContainerAction
+	TargetID      uuid.UUID
+	Name          string
+	Items         []InventorySlotView
+}
+
+type MerchantOfferView struct {
+	Item  ItemSummaryView
+	Price int64
+	Stock int32
+}
+
+type MerchantCatalogUpdated struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+	Name          string
+	Offers        []MerchantOfferView
 }

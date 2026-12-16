@@ -133,4 +133,60 @@ export class GameConnection {
 			payload: { target_id: targetId }
 		});
 	}
+
+	sendEquip(slot: number): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.InventoryEquip,
+			payload: { slot }
+		});
+	}
+
+	sendUnequip(slot: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.InventoryUnequip,
+			payload: { slot }
+		});
+	}
+
+	sendContainerOpen(targetId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.ContainerOpen,
+			payload: { target_id: targetId }
+		});
+	}
+
+	sendContainerTake(targetId: string, slot: number): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.ContainerTake,
+			payload: { target_id: targetId, slot }
+		});
+	}
+
+	sendMerchantOpen(targetId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.MerchantOpen,
+			payload: { target_id: targetId }
+		});
+	}
+
+	sendMerchantBuy(targetId: string, itemId: string, quantity: number): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.MerchantBuy,
+			payload: { target_id: targetId, item_id: itemId, quantity }
+		});
+	}
+
+	sendMerchantSell(targetId: string, slot: number, quantity: number): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.MerchantSell,
+			payload: { target_id: targetId, slot, quantity }
+		});
+	}
 }

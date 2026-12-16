@@ -109,6 +109,14 @@ Client                             Server
 | `door.close` | `{ target_id }` | Requests closing an open in-stage door entity within range |
 | `npc.talk` | `{ target_id }` | Requests talking to an interactable NPC entity within range |
 | `target.attack` | `{ target_id }` | Requests initiating continuous melee attacks on an attackable entity within range |
+| `item.pickup` | `{ target_id }` | Requests collecting a pickup-interactable world item entity within range into inventory |
+| `inventory.equip` | `{ slot }` | Requests equipping an equippable item instance from inventory `slot` |
+| `inventory.unequip` | `{ slot }` | Requests unequipping the item from named equipment `slot` back into inventory |
+| `container.open` | `{ target_id }` | Requests opening a loot bag or world container within range |
+| `container.take` | `{ target_id, slot }` | Requests transferring the entry at `slot` from an open container into inventory |
+| `merchant.open` | `{ target_id }` | Requests the current merchant catalog/stock from an in-range merchant NPC |
+| `merchant.buy` | `{ target_id, item_id, quantity }` | Requests purchasing `quantity` of `item_id` from a merchant NPC |
+| `merchant.sell` | `{ target_id, slot, quantity }` | Requests selling `quantity` from inventory `slot` to a merchant NPC |
 
 ### 5.2 Server → Client (`type: "response"` / `"event"`)
 
@@ -116,13 +124,16 @@ Client                             Server
 |---|---|---|---|
 | `response` | `session.handshake` | Reliable | `{ success, protocol_version, tick_rate_hz }` |
 | `response` | `player.move` | Reliable | `{ success }` |
-| `response` | `door.open` / `door.close` / `npc.talk` / `target.attack` | Reliable | `{ target_id, success, message? }` |
+| `response` | `door.open` / `door.close` / `npc.talk` / `target.attack` / `item.pickup` | Reliable | `{ target_id, success, message? }` |
 | `event` | `stage.load` | Reliable | `{ stage_id, stage_name }` |
 | `event` | `snapshot` | Reliable (initial) / Latest-wins (tick) | `{ stage_id, tick, entities[], local_entity_id? }` |
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
 | `event` | `player.respawned` | Reliable | `{ stage_id, character_id, entity_id, position, rotation }` |
 | `event` | `player.resources` | Reliable (join/respawn) / Latest-wins (tick) | `{ stage_id, entity_id, stamina? }` (private to owning session only) |
+| `event` | `player.inventory` | Reliable | `{ stage_id, entity_id, gold, capacity, slots[], equipment }` (private to owning session only) |
+| `response` | `container.open` / `container.take` | Reliable | `{ target_id, name, items[] }` |
+| `event` | `merchant.catalog` | Reliable | `{ target_id, name, offers[] }` (sent to requesting session only) |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
 | `event` | `attack.started` | Reliable | `{ stage_id, attacker_id, target_id }` |
 | `event` | `attack.executed` | Reliable | `{ stage_id, attacker_id, target_id, damage }` |
@@ -149,6 +160,8 @@ Client                             Server
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "kind": "npc",
   "archetype_id": "town_guard",
+  "item_id": "/weapons/rusty_dagger",
+  "quantity": 1,
   "name": "Aldric",
   "position": { "x": 20, "y": 0, "z": 20 },
   "rotation": { "x": 0, "y": 0, "z": 0, "w": 1 },
@@ -162,7 +175,8 @@ Client                             Server
 * `health` (`{ current: number, maximum: number }`) is present only when the entity has a `HealthComponent`.
 * `interactable` is present only when the entity has an `InteractableComponent`.
 * `door` (`{ is_open: boolean }`) is present only when the entity has a `DoorComponent`.
-* `LockComponent`, `PortalComponent`, `DialogueComponent`, and `FocusComponent` stay server-only and are never included in public snapshots. `StaminaComponent` is sent only to its owning session via private `player.resources` events and is never included in public `snapshot` or `player.joined` payloads.
+* `item_id` and `quantity` are present only when the entity represents a world item (`kind: "item"` with `ItemComponent`).
+* `LockComponent`, `PortalComponent`, `DialogueComponent`, `FocusComponent`, and internal `LootContainerComponent` contents stay server-only and are never broadcast in public snapshots. `StaminaComponent`, `InventoryComponent`, `EquipmentComponent`, and `Gold` are replicated only to their owning session via private `player.resources` and `player.inventory` events.
 
 ### Error Codes (`CSNN`)
 

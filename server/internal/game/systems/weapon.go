@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/item"
 )
 
 type WeaponProfile struct {
@@ -20,6 +21,26 @@ var unarmedProfile = WeaponProfile{
 	AttackRange:    2.0,
 }
 
-func resolveWeaponProfile(_ *stage.Stage, _ stage.EntityID) WeaponProfile {
-	return unarmedProfile
+func resolveWeaponProfile(s *stage.Stage, attackerID stage.EntityID) WeaponProfile {
+	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
+		return unarmedProfile
+	}
+	eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, attackerID)
+	if !ok {
+		return unarmedProfile
+	}
+	entry, ok := eq.Get(item.EquipmentMainHandSlot)
+	if !ok {
+		return unarmedProfile
+	}
+	def, ok := s.ItemCatalog.Get(entry.DefinitionID)
+	if !ok || def.Weapon == nil {
+		return unarmedProfile
+	}
+	return WeaponProfile{
+		BaseDamage:     def.Weapon.BaseDamage,
+		MightScaling:   def.Weapon.MightScaling,
+		AttackInterval: time.Duration(def.Weapon.AttackInterval),
+		AttackRange:    def.Weapon.Range,
+	}
 }

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const dataSchemaVersion = 1
@@ -105,14 +104,17 @@ func loadItemDefinitions(root string) (map[ItemDefinitionID]ItemDefinition, erro
 				if itemDef.ID == "" {
 					return fmt.Errorf("item %q: item id cannot be empty", path)
 				}
-				if itemDef.Weight < 0 {
-					return fmt.Errorf("item %q: item %q weight cannot be negative", path, itemDef.ID)
-				}
 				fullID := ItemDefinitionID(namespace + "/" + string(itemDef.ID))
 				if _, dup := out[fullID]; dup {
 					return fmt.Errorf("item %q: duplicate item id %q", path, fullID)
 				}
+				if itemDef.Slot == "" {
+					itemDef.Slot = EquipmentNoSlot
+				}
 				itemDef.ID = fullID
+				if err := itemDef.Validate(); err != nil {
+					return fmt.Errorf("item %q: %w", path, err)
+				}
 				out[fullID] = itemDef
 			}
 		}
@@ -142,33 +144,4 @@ func decodeStrictJSON(data []byte, dst any) error {
 		return errors.New("unexpected trailing JSON data")
 	}
 	return nil
-}
-
-type Duration time.Duration
-
-func (d Duration) MarshalJSON() ([]byte, error) {
-	return json.Marshal(time.Duration(d).String())
-}
-
-func (d *Duration) UnmarshalJSON(b []byte) error {
-	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
-		return err
-	}
-	switch value := v.(type) {
-	case float64:
-		// Handle standard numeric nanoseconds
-		*d = Duration(time.Duration(value))
-		return nil
-	case string:
-		// Handle human-readable strings like "5s", "2m30s"
-		tmp, err := time.ParseDuration(value)
-		if err != nil {
-			return err
-		}
-		*d = Duration(tmp)
-		return nil
-	default:
-		return errors.New("invalid duration")
-	}
 }

@@ -693,7 +693,7 @@ func TestOutfitterStageLoadsWorldItems(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected dagger entity %s to have ItemComponent", daggerEntityID)
 	}
-	if uuid.UUID(daggerItem.Item.ID) == uuid.Nil || daggerItem.Item.DefinitionID != "/weapons/rusty_dagger" || daggerItem.Quantity != 1 {
+	if daggerItem.Entry.InstanceID.IsNil() || daggerItem.Entry.DefinitionID != "/weapons/rusty_dagger" || daggerItem.Entry.Quantity != 1 {
 		t.Fatalf("unexpected dagger ItemComponent: %+v", daggerItem)
 	}
 	daggerInteract, ok := stage.Get[stage.InteractableComponent](outfitter.ECS, daggerEntityID)
@@ -710,7 +710,7 @@ func TestOutfitterStageLoadsWorldItems(t *testing.T) {
 		t.Fatalf("unexpected cap IdentityComponent: %+v", capIdent)
 	}
 	capItem, ok := stage.Get[stage.ItemComponent](outfitter.ECS, capEntityID)
-	if !ok || uuid.UUID(capItem.Item.ID) == uuid.Nil || capItem.Item.DefinitionID != "/armor/leather_cap" || capItem.Quantity != 1 {
+	if !ok || capItem.Entry.InstanceID.IsNil() || capItem.Entry.DefinitionID != "/armor/leather_cap" || capItem.Entry.Quantity != 1 {
 		t.Fatalf("unexpected cap ItemComponent: %+v ok=%v", capItem, ok)
 	}
 	if stage.Has[stage.InteractableComponent](outfitter.ECS, capEntityID) {
@@ -748,11 +748,13 @@ func writeStageFixture(t *testing.T, entitiesJSON string) string {
 func TestStageLoadItemOverridesAndParenting(t *testing.T) {
 	items := &item.Catalog{
 		ItemDefinitions: map[item.ItemDefinitionID]item.ItemDefinition{
-			"/weapons/dagger": {
-				ID:     "/weapons/dagger",
-				Name:   "Catalog Dagger",
-				Weight: 1000,
-				Slot:   item.EquipmentMainHandSlot,
+			"/materials/bundle": {
+				ID:       "/materials/bundle",
+				Name:     "Catalog Bundle",
+				Type:     item.ItemTypeMaterial,
+				Weight:   100,
+				MaxStack: 10,
+				Slot:     item.EquipmentNoSlot,
 			},
 		},
 	}
@@ -766,8 +768,8 @@ func TestStageLoadItemOverridesAndParenting(t *testing.T) {
 		},
 		{
 			"id": "22222222-2222-4222-8222-222222222222",
-			"item_id": "/weapons/dagger",
-			"name": "Shiny Dagger",
+			"item_id": "/materials/bundle",
+			"name": "Herb Bundle",
 			"quantity": 3,
 			"parent_id": "11111111-1111-4111-8111-111111111111",
 			"transform": {"position": {"x": 1, "y": 1, "z": 0}}
@@ -785,11 +787,11 @@ func TestStageLoadItemOverridesAndParenting(t *testing.T) {
 
 	itemID := uuid.MustParse("22222222-2222-4222-8222-222222222222")
 	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, itemID)
-	if !ok || ident.Kind != stage.EntityItem || ident.Name != "Shiny Dagger" {
+	if !ok || ident.Kind != stage.EntityItem || ident.Name != "Herb Bundle" {
 		t.Fatalf("unexpected item IdentityComponent: %+v ok=%v", ident, ok)
 	}
 	comp, ok := stage.Get[stage.ItemComponent](s.ECS, itemID)
-	if !ok || comp.Item.DefinitionID != "/weapons/dagger" || comp.Quantity != 3 {
+	if !ok || comp.Entry.DefinitionID != "/materials/bundle" || comp.Entry.Quantity != 3 || !comp.Entry.InstanceID.IsNil() {
 		t.Fatalf("unexpected ItemComponent: %+v ok=%v", comp, ok)
 	}
 	tr, ok := s.WorldTransform(itemID)
@@ -851,6 +853,12 @@ func TestStageLoadItemValidationErrors(t *testing.T) {
 			catalog:  items,
 			entities: `[{"id":"22222222-2222-4222-8222-222222222222","item_id":"/weapons/dagger","quantity":-2,"transform":{"position":{"x":1,"y":0,"z":1}}}]`,
 			wantErr:  "quantity cannot be negative",
+		},
+		{
+			name:     "non-stackable quantity greater than 1",
+			catalog:  items,
+			entities: `[{"id":"22222222-2222-4222-8222-222222222222","item_id":"/weapons/dagger","quantity":2,"transform":{"position":{"x":1,"y":0,"z":1}}}]`,
+			wantErr:  "cannot have quantity 2",
 		},
 		{
 			name:     "quantity without item_id",

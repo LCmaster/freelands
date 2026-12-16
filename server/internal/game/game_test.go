@@ -3,17 +3,20 @@ package game
 import (
 	"context"
 	"math"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
+	"github.com/LCmaster/freelands/server/internal/storage"
 	"github.com/google/uuid"
 )
 
@@ -29,6 +32,9 @@ type gameTestRecorder struct {
 	interactRes []gameevents.InteractionResolved
 	rejected    []gameevents.ActionRejected
 	resources   []gameevents.PlayerResourcesUpdated
+	inventories []gameevents.PlayerInventoryUpdated
+	containers  []gameevents.ContainerResolved
+	merchants   []gameevents.MerchantCatalogUpdated
 }
 
 func newRecorder(bus *events.Bus) (*gameTestRecorder, func()) {
@@ -82,6 +88,21 @@ func newRecorder(bus *events.Bus) (*gameTestRecorder, func()) {
 		events.On(bus, func(e gameevents.PlayerResourcesUpdated) {
 			r.mu.Lock()
 			r.resources = append(r.resources, e)
+			r.mu.Unlock()
+		}),
+		events.On(bus, func(e gameevents.PlayerInventoryUpdated) {
+			r.mu.Lock()
+			r.inventories = append(r.inventories, e)
+			r.mu.Unlock()
+		}),
+		events.On(bus, func(e gameevents.ContainerResolved) {
+			r.mu.Lock()
+			r.containers = append(r.containers, e)
+			r.mu.Unlock()
+		}),
+		events.On(bus, func(e gameevents.MerchantCatalogUpdated) {
+			r.mu.Lock()
+			r.merchants = append(r.merchants, e)
 			r.mu.Unlock()
 		}),
 	}
@@ -1931,5 +1952,212 @@ func TestWorldItemsAppearInStageSnapshot(t *testing.T) {
 	}
 	if capView.Interactable != nil {
 		t.Fatalf("expected non-interactable display cap Interactable == nil, got %+v", capView.Interactable)
+	}
+}
+
+func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
+	ctx := context.Background()
+	dsn := filepath.Join(t.TempDir(), "inventory_e2e.db")
+	db, err := storage.Open(ctx, storage.Options{Driver: storage.DriverSQLite, DSN: dsn, Logger: logger.Nop()})
+	if err != nil {
+		t.Fatalf("storage.Open failed: %v", err)
+	}
+	defer db.Close()
+
+	accID := uuid.New()
+	if err := db.Accounts().Create(ctx, auth.Account{
+		ID:           auth.AccountID(accID),
+		Username:     "inventoryhero",
+		PasswordHash: "$2a$04$dummyhash0000000000000000000000000000000000000000000",
+		CreatedAt:    time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("Accounts().Create failed: %v", err)
+	}
+	ch, err := character.NewCharacter(
+		character.AccountID(accID),
+		"InventoryHero",
+		character.CharacterAttributes{Vigor: 15, Might: 20, Quickness: 15, Acuity: 10, Resolve: 15},
+	)
+	if err != nil {
+		t.Fatalf("NewCharacter failed: %v", err)
+	}
+	ch.Gold = 50
+	if err := db.Characters().Create(ctx, ch); err != nil {
+		t.Fatalf("Characters().Create failed: %v", err)
+	}
+
+	bus := events.NewBus()
+	rec, unsub := newRecorder(bus)
+	g := New(Options{
+		TickRateHz:   20,
+		DataDir:      "../../../data",
+		DefaultStage: "inn_cellar",
+		ItemStore:    db.CharacterItems(),
+		Logger:       logger.Nop(),
+	}, bus)
+	if err := g.Start(ctx); err != nil {
+		t.Fatalf("Game.Start failed: %v", err)
+	}
+
+	// Deterministic 100% loot drops for test reliability.
+	g.lootSys.RandFloat = func() float64 { return 0.0 }
+	g.lootSys.RandIntN = func(int) int { return 0 }
+
+	sid := connectAndEnterStage(t, g, bus, rec, ch)
+	sess, _ := g.sessions.getBySession(sid)
+	cellar := g.findStageBySlug("inn_cellar")
+
+	// Find a living rat, kill it, locate its spawned loot bag, open it, and take rat_tail.
+	var ratID stage.EntityID
+	for id := range cellar.ECS.Entities() {
+		if ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
+			ratID = id
+			break
+		}
+	}
+	if ratID == uuid.Nil {
+		t.Fatal("expected cellar rat")
+	}
+	ratTr, _ := stage.Get[stage.Transform](cellar.ECS, ratID)
+	stage.Set(cellar.ECS, sess.player.EntityID, stage.NewTransform(ratTr.Position))
+
+	g.events.Emit(stage.DamageEvent{StageID: cellar.ID, Target: ratID, Source: sess.player.EntityID, RawAmount: 50, FromAttack: true})
+	g.step(0.05)
+
+	var lootBagID stage.EntityID
+	for id := range cellar.ECS.Entities() {
+		if ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == stage.ArchetypeLootBag {
+			lootBagID = id
+			break
+		}
+	}
+	if lootBagID == uuid.Nil {
+		t.Fatal("expected loot bag spawned near defeated rat")
+	}
+
+	bus.Publish(gameevents.ContainerOpenRequested{SessionID: sid, CorrelationID: "open-bag", TargetID: lootBagID})
+	g.step(0.05)
+	if len(rec.containers) == 0 || rec.containers[len(rec.containers)-1].Action != gameevents.ContainerActionOpen || len(rec.containers[len(rec.containers)-1].Items) == 0 {
+		t.Fatalf("expected container.open contents for loot bag, got %+v", rec.containers)
+	}
+
+	bus.Publish(gameevents.ContainerTakeRequested{SessionID: sid, CorrelationID: "take-tail", TargetID: lootBagID, Slot: 0})
+	g.step(0.05)
+	if rec.containers[len(rec.containers)-1].Action != gameevents.ContainerActionTake {
+		t.Fatalf("expected container.take action on take response, got %+v", rec.containers[len(rec.containers)-1])
+	}
+	if cellar.ECS.HasEntity(lootBagID) {
+		t.Fatal("expected loot bag despawned once empty")
+	}
+
+	// Open static Supply Crate (slot 1 has rusty_dagger) and take both rat_tail (merges!) and dagger.
+	crateID := uuid.MustParse("33333333-0000-4000-8000-000000000006")
+	crateTr, _ := stage.Get[stage.Transform](cellar.ECS, crateID)
+	stage.Set(cellar.ECS, sess.player.EntityID, stage.NewTransform(crateTr.Position))
+	bus.Publish(gameevents.ContainerOpenRequested{SessionID: sid, CorrelationID: "open-crate", TargetID: crateID})
+	g.step(0.05)
+	bus.Publish(gameevents.ContainerTakeRequested{SessionID: sid, CorrelationID: "take-crate-tail", TargetID: crateID, Slot: 0})
+	g.step(0.05)
+	bus.Publish(gameevents.ContainerTakeRequested{SessionID: sid, CorrelationID: "take-crate-dagger", TargetID: crateID, Slot: 0})
+	g.step(0.05)
+
+	// Player inventory now has slot 0 = 3x /materials/rat_tail, slot 1 = Rusty Dagger.
+	inv, _ := stage.Get[stage.InventoryComponent](cellar.ECS, sess.player.EntityID)
+	daggerInstanceID := inv.Slots[1].InstanceID
+	if inv.Slots[0].Quantity != 3 || daggerInstanceID.IsNil() {
+		t.Fatalf("expected 3x rat_tail + dagger instance in inventory, got slots %+v", inv.Slots[:2])
+	}
+
+	// Equip Rusty Dagger in slot 1 -> moves out of slot 1 into EquipmentComponent[main_hand].
+	bus.Publish(gameevents.InventoryEquipRequested{SessionID: sid, CorrelationID: "equip-dagger", Slot: 1})
+	g.step(0.05)
+	eq, _ := stage.Get[stage.EquipmentComponent](cellar.ECS, sess.player.EntityID)
+	if got, ok := eq.Get("/weapons/rusty_dagger"); ok {
+		t.Fatalf("unexpected key %+v", got)
+	}
+	if eqDagger, ok := eq.Get("main_hand"); !ok || eqDagger.InstanceID != daggerInstanceID {
+		t.Fatalf("expected dagger %s equipped in main_hand, got %+v ok=%v", daggerInstanceID, eqDagger, ok)
+	}
+
+	// Simulate travel to Outfitter: place player directly into outfitter via stage transition event + StageLoaded.
+	outfitter := g.findStageBySlug("outfitter")
+	g.events.Emit(stage.StageTransitionEvent{
+		FromStage:     cellar,
+		CharacterID:   sess.player.ID,
+		TargetID:      sess.player.EntityID,
+		TargetStageID: outfitter.ID,
+		TargetSpawn:   stage.DefaultSpawnPoint,
+	})
+	g.step(0.05)
+	bus.Publish(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load-outfitter", StageID: uuid.UUID(outfitter.ID)})
+	g.step(0.05)
+
+	// In Outfitter: pick up world Rusty Dagger -> slot 1 gets unique InstanceID != equipped dagger.
+	worldDaggerID := uuid.MustParse("55555555-0000-4000-8000-000000000007")
+	stage.Set(outfitter.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
+	bus.Publish(gameevents.ItemPickupRequested{SessionID: sid, CorrelationID: "pickup-world-dagger", TargetID: worldDaggerID})
+	g.step(0.05)
+
+	// Walk to Shop Keeper at (10, 5): sell 3x rat_tail in slot 0 (+9 gold -> 59 gold) and buy Leather Cap (-15 gold -> 44 gold).
+	shopkeeperID := uuid.MustParse("55555555-0000-4000-8000-000000000002")
+	stage.Set(outfitter.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 6.5}))
+	bus.Publish(gameevents.MerchantOpenRequested{SessionID: sid, CorrelationID: "open-shop", TargetID: shopkeeperID})
+	g.step(0.05)
+	if len(rec.merchants) == 0 || len(rec.merchants[len(rec.merchants)-1].Offers) != 6 {
+		t.Fatalf("expected merchant.catalog with 6 offers, got %+v", rec.merchants)
+	}
+	bus.Publish(gameevents.MerchantSellRequested{SessionID: sid, CorrelationID: "sell-tails", TargetID: shopkeeperID, Slot: 0, Quantity: 3})
+	g.step(0.05)
+	bus.Publish(gameevents.MerchantBuyRequested{SessionID: sid, CorrelationID: "buy-cap", TargetID: shopkeeperID, ItemID: "/armor/leather_cap", Quantity: 1})
+	g.step(0.05)
+
+	// Equip bought Leather Cap from slot 0 (freed after selling tails).
+	bus.Publish(gameevents.InventoryEquipRequested{SessionID: sid, CorrelationID: "equip-cap", Slot: 0})
+	g.step(0.05)
+
+	outInv, _ := stage.Get[stage.InventoryComponent](outfitter.ECS, sess.player.EntityID)
+	outEq, _ := stage.Get[stage.EquipmentComponent](outfitter.ECS, sess.player.EntityID)
+	capEq, hasCap := outEq.Get("head")
+	if !hasCap || sess.player.Gold != 44 || outInv.Slots[1].DefinitionID != "/weapons/rusty_dagger" {
+		t.Fatalf("unexpected pre-restart state: gold=%d eqCap=%+v invSlot1=%+v", sess.player.Gold, capEq, outInv.Slots[1])
+	}
+
+	// Shut down first Game instance (simulating server restart).
+	_ = g.Stop(ctx)
+	unsub()
+	bus.Close()
+
+	// Boot fresh Game against same SQLite DB -> reconnect player -> verify equipped weapon/armor, inventory, InstanceIDs, and gold survived!
+	bus2 := events.NewBus()
+	rec2, unsub2 := newRecorder(bus2)
+	g2 := New(Options{
+		TickRateHz:   20,
+		DataDir:      "../../../data",
+		DefaultStage: "outfitter",
+		ItemStore:    db.CharacterItems(),
+		Logger:       logger.Nop(),
+	}, bus2)
+	if err := g2.Start(ctx); err != nil {
+		t.Fatalf("Game2.Start failed: %v", err)
+	}
+	defer func() {
+		_ = g2.Stop(ctx)
+		unsub2()
+		bus2.Close()
+	}()
+
+	sid2 := connectAndEnterStage(t, g2, bus2, rec2, ch)
+	if len(rec2.inventories) == 0 {
+		t.Fatal("expected private PlayerInventoryUpdated emitted on login/stage load")
+	}
+	latestInv := rec2.inventories[len(rec2.inventories)-1]
+	if latestInv.SessionID != sid2 || latestInv.Gold != 44 || len(latestInv.Slots) != 1 || len(latestInv.Equipment) != 2 {
+		t.Fatalf("unexpected restored PlayerInventoryUpdated after restart: %+v", latestInv)
+	}
+	if latestInv.Equipment["main_hand"].InstanceID != daggerInstanceID.String() {
+		t.Fatalf("expected equipped dagger InstanceID %s preserved, got %+v", daggerInstanceID, latestInv.Equipment["main_hand"])
+	}
+	if latestInv.Equipment["head"].InstanceID != capEq.InstanceID.String() {
+		t.Fatalf("expected equipped cap InstanceID %s preserved, got %+v", capEq.InstanceID, latestInv.Equipment["head"])
 	}
 }

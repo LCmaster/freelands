@@ -4,6 +4,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
 )
 
@@ -30,6 +31,75 @@ func publishPlayerResources(bus *events.Bus, s *stage.Stage, sess *playerSession
 		EntityID:  uuid.UUID(sess.player.EntityID),
 		Stamina:   &res,
 		Reliable:  reliable,
+	})
+}
+
+func buildItemSummaryView(cat *item.Catalog, entry stage.ItemEntry) gameevents.ItemSummaryView {
+	view := gameevents.ItemSummaryView{
+		DefinitionID: string(entry.DefinitionID),
+		InstanceID:   formatInstanceID(entry.InstanceID),
+		Name:         string(entry.DefinitionID),
+		Quantity:     entry.Quantity,
+	}
+	if def, ok := cat.Get(entry.DefinitionID); ok {
+		view.Name = def.Name
+		view.Category = string(def.Category)
+		view.Type = string(def.Type)
+		view.Slot = string(def.Slot)
+		view.Weight = def.Weight
+		view.MaxStack = def.MaxStack
+		view.Value = def.Value
+		view.Description = def.Description
+		if def.Weapon != nil {
+			view.BaseDamage = def.Weapon.BaseDamage
+		}
+		if def.Armor != nil {
+			view.Mitigation = def.Armor.Mitigation
+		}
+	}
+	return view
+}
+
+func publishPlayerInventory(bus *events.Bus, s *stage.Stage, sess *playerSession) {
+	if bus == nil || s == nil || sess == nil || sess.player == nil || sess.player.EntityID == uuid.Nil {
+		return
+	}
+	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
+	eq, hasEq := stage.Get[stage.EquipmentComponent](s.ECS, sess.player.EntityID)
+
+	var slots []gameevents.InventorySlotView
+	capacity := stage.DefaultInventoryCapacity
+	if hasInv {
+		capacity = inv.Capacity()
+		for i, entry := range inv.Slots {
+			if entry.IsEmpty() {
+				continue
+			}
+			slots = append(slots, gameevents.InventorySlotView{
+				Slot: i,
+				Item: buildItemSummaryView(s.ItemCatalog, entry),
+			})
+		}
+	}
+
+	equipment := make(map[string]gameevents.ItemSummaryView)
+	if hasEq {
+		for eqSlot, entry := range eq.Slots {
+			if entry.IsEmpty() {
+				continue
+			}
+			equipment[string(eqSlot)] = buildItemSummaryView(s.ItemCatalog, entry)
+		}
+	}
+
+	bus.Publish(gameevents.PlayerInventoryUpdated{
+		SessionID: sess.sessionID,
+		StageID:   uuid.UUID(s.ID),
+		EntityID:  uuid.UUID(sess.player.EntityID),
+		Gold:      sess.player.Gold,
+		Capacity:  capacity,
+		Slots:     slots,
+		Equipment: equipment,
 	})
 }
 
@@ -108,8 +178,8 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 		}
 	}
 	if ic, ok := stage.Get[stage.ItemComponent](s.ECS, id); ok {
-		view.ItemID = string(ic.Item.DefinitionID)
-		view.Quantity = ic.Quantity
+		view.ItemID = string(ic.Entry.DefinitionID)
+		view.Quantity = ic.Entry.Quantity
 	}
 	if health, ok := stage.Get[stage.HealthComponent](s.ECS, id); ok {
 		view.Health = &gameevents.HealthView{
@@ -132,6 +202,8 @@ func mapStageInteractionAction(action string) (gameevents.InteractionAction, boo
 		return gameevents.InteractionTargetAttack, true
 	case stage.ActionItemPickup:
 		return gameevents.InteractionItemPickup, true
+	case stage.ActionContainerOpen:
+		return gameevents.InteractionContainerOpen, true
 	default:
 		return 0, false
 	}

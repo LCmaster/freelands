@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadCatalog(t *testing.T) {
@@ -13,33 +14,38 @@ func TestLoadCatalog(t *testing.T) {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
 
-	if got := len(cat.ItemDefinitions); got != 6 {
-		t.Fatalf("ItemDefinitions count = %d, want 6", got)
+	if got := len(cat.ItemDefinitions); got != 9 {
+		t.Fatalf("ItemDefinitions count = %d, want 9", got)
 	}
 
 	dagger, ok := cat.Get("/weapons/rusty_dagger")
 	if !ok {
 		t.Fatal("expected /weapons/rusty_dagger in catalog")
 	}
-	if dagger.ID != "/weapons/rusty_dagger" {
-		t.Errorf("dagger.ID = %q, want %q", dagger.ID, "/weapons/rusty_dagger")
+	if dagger.ID != "/weapons/rusty_dagger" || dagger.Weight != 1000 || dagger.MaxStack != 1 || dagger.IsStackable() || !dagger.IsEquippable() {
+		t.Fatalf("unexpected dagger definition: %+v", dagger)
 	}
-	if dagger.Name != "Rusty Dagger" {
-		t.Errorf("dagger.Name = %q, want %q", dagger.Name, "Rusty Dagger")
-	}
-	if dagger.Weight != 1000 {
-		t.Errorf("dagger.Weight = %d, want 1000", dagger.Weight)
+	if dagger.Weapon == nil || dagger.Weapon.BaseDamage != 10 || time.Duration(dagger.Weapon.AttackInterval) != 1100*time.Millisecond || dagger.Weapon.Range != 2.2 {
+		t.Fatalf("unexpected dagger weapon stats: %+v", dagger.Weapon)
 	}
 
 	capDef, ok := cat.Get("/armor/leather_cap")
 	if !ok {
 		t.Fatal("expected /armor/leather_cap in catalog")
 	}
-	if capDef.ID != "/armor/leather_cap" {
-		t.Errorf("capDef.ID = %q, want %q", capDef.ID, "/armor/leather_cap")
+	if capDef.ID != "/armor/leather_cap" || capDef.Weight != 1200 || capDef.MaxStack != 1 || !capDef.IsEquippable() {
+		t.Fatalf("unexpected cap definition: %+v", capDef)
 	}
-	if capDef.Weight != 1200 {
-		t.Errorf("capDef.Weight = %d, want 1200", capDef.Weight)
+	if capDef.Armor == nil || capDef.Armor.Mitigation != 6 {
+		t.Fatalf("unexpected cap armor stats: %+v", capDef.Armor)
+	}
+
+	ratTail, ok := cat.Get("/materials/rat_tail")
+	if !ok {
+		t.Fatal("expected /materials/rat_tail in catalog")
+	}
+	if !ratTail.IsStackable() || ratTail.IsEquippable() || ratTail.MaxStack != 20 || ratTail.Weight != 150 {
+		t.Fatalf("unexpected rat_tail definition: %+v", ratTail)
 	}
 }
 
@@ -47,6 +53,194 @@ func TestNilCatalogGet(t *testing.T) {
 	var cat *Catalog
 	if _, ok := cat.Get("/weapons/rusty_dagger"); ok {
 		t.Fatal("expected nil catalog Get to return false")
+	}
+}
+
+func TestNewItemInstance(t *testing.T) {
+	dagger := ItemDefinition{
+		ID:       "/weapons/rusty_dagger",
+		Name:     "Rusty Dagger",
+		Type:     ItemTypeEquipment,
+		MaxStack: 1,
+		Slot:     EquipmentMainHandSlot,
+	}
+	inst, err := NewItemInstance(dagger)
+	if err != nil {
+		t.Fatalf("NewItemInstance failed: %v", err)
+	}
+	if inst.ID.IsNil() || inst.DefinitionID != dagger.ID {
+		t.Fatalf("unexpected instance: %+v", inst)
+	}
+
+	stackable := ItemDefinition{
+		ID:       "/materials/rat_tail",
+		Name:     "Rat Tail",
+		Type:     ItemTypeMaterial,
+		MaxStack: 20,
+		Slot:     EquipmentNoSlot,
+	}
+	if _, err := NewItemInstance(stackable); err == nil {
+		t.Fatal("expected NewItemInstance to reject stackable definition")
+	}
+}
+
+func TestItemIDParsingAndZeroValue(t *testing.T) {
+	var zero ItemID
+	if !zero.IsNil() {
+		t.Fatal("expected zero ItemID to be nil")
+	}
+	if _, err := ParseItemID("not-a-uuid"); err == nil {
+		t.Fatal("expected ParseItemID to reject invalid UUID")
+	}
+	id := NewItemID()
+	parsed, err := ParseItemID(id.String())
+	if err != nil || parsed != id {
+		t.Fatalf("expected round-tripped ItemID %s, got %s err=%v", id, parsed, err)
+	}
+}
+
+func TestItemDefinitionValidateErrors(t *testing.T) {
+	validWeapon := func() ItemDefinition {
+		return ItemDefinition{
+			ID:       "/weapons/test_sword",
+			Name:     "Test Sword",
+			Type:     ItemTypeEquipment,
+			Category: "weapons",
+			Weight:   1500,
+			MaxStack: 1,
+			Value:    10,
+			Slot:     EquipmentMainHandSlot,
+			Weapon: &WeaponStats{
+				BaseDamage:     12,
+				MightScaling:   1.0,
+				AttackInterval: Duration(time.Second),
+				Range:          2.2,
+			},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		mutate  func(d *ItemDefinition)
+		wantErr string
+	}{
+		{
+			name:    "empty id",
+			mutate:  func(d *ItemDefinition) { d.ID = "" },
+			wantErr: "item id cannot be empty",
+		},
+		{
+			name:    "empty name",
+			mutate:  func(d *ItemDefinition) { d.Name = " " },
+			wantErr: "name cannot be empty",
+		},
+		{
+			name:    "invalid type",
+			mutate:  func(d *ItemDefinition) { d.Type = "invalid" },
+			wantErr: "invalid type",
+		},
+		{
+			name:    "invalid slot",
+			mutate:  func(d *ItemDefinition) { d.Slot = "ears" },
+			wantErr: "invalid equipment slot",
+		},
+		{
+			name:    "negative weight",
+			mutate:  func(d *ItemDefinition) { d.Weight = -5 },
+			wantErr: "weight cannot be negative",
+		},
+		{
+			name:    "negative value",
+			mutate:  func(d *ItemDefinition) { d.Value = -1 },
+			wantErr: "value cannot be negative",
+		},
+		{
+			name:    "zero max_stack",
+			mutate:  func(d *ItemDefinition) { d.MaxStack = 0 },
+			wantErr: "max_stack must be >= 1",
+		},
+		{
+			name:    "stackable equipment",
+			mutate:  func(d *ItemDefinition) { d.MaxStack = 5 },
+			wantErr: "cannot be stackable",
+		},
+		{
+			name:    "equipment with none slot",
+			mutate:  func(d *ItemDefinition) { d.Slot = EquipmentNoSlot },
+			wantErr: "must have an equippable slot",
+		},
+		{
+			name: "non-equipment with equip slot",
+			mutate: func(d *ItemDefinition) {
+				d.Type = ItemTypeMaterial
+				d.Category = "materials"
+				d.Weapon = nil
+			},
+			wantErr: "non-equipment item",
+		},
+		{
+			name:    "weapon stats on head slot",
+			mutate:  func(d *ItemDefinition) { d.Slot = EquipmentHeadSlot },
+			wantErr: "must use main_hand or off_hand slot",
+		},
+		{
+			name:    "invalid weapon base damage",
+			mutate:  func(d *ItemDefinition) { d.Weapon.BaseDamage = 0 },
+			wantErr: "base_damage must be > 0",
+		},
+		{
+			name:    "invalid weapon attack interval",
+			mutate:  func(d *ItemDefinition) { d.Weapon.AttackInterval = 0 },
+			wantErr: "attack_interval must be > 0",
+		},
+		{
+			name:    "invalid weapon range",
+			mutate:  func(d *ItemDefinition) { d.Weapon.Range = 0 },
+			wantErr: "range must be > 0",
+		},
+		{
+			name: "armor category missing armor stats",
+			mutate: func(d *ItemDefinition) {
+				d.Category = "armor"
+				d.Slot = EquipmentBodySlot
+				d.Weapon = nil
+			},
+			wantErr: "armor category item",
+		},
+		{
+			name: "armor negative or zero mitigation",
+			mutate: func(d *ItemDefinition) {
+				d.Category = "armor"
+				d.Slot = EquipmentBodySlot
+				d.Weapon = nil
+				d.Armor = &ArmorStats{Mitigation: 0}
+			},
+			wantErr: "mitigation must be > 0",
+		},
+		{
+			name: "armor in main hand",
+			mutate: func(d *ItemDefinition) {
+				d.Category = "armor"
+				d.Slot = EquipmentMainHandSlot
+				d.Weapon = nil
+				d.Armor = &ArmorStats{Mitigation: 5}
+			},
+			wantErr: "cannot use main_hand slot",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			def := validWeapon()
+			tc.mutate(&def)
+			err := def.Validate()
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+			}
+		})
 	}
 }
 
@@ -58,17 +252,17 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 	}{
 		{
 			name:    "empty item id",
-			content: `{"version":1,"category":"weapons","items":[{"id":"","name":"Broken","weight":100,"slot":"main_hand"}]}`,
+			content: `{"version":1,"category":"weapons","items":[{"id":"","name":"Broken","type":"equipment","category":"weapons","weight":100,"max_stack":1,"slot":"main_hand"}]}`,
 			wantErr: "item id cannot be empty",
 		},
 		{
 			name:    "duplicate item id",
-			content: `{"version":1,"category":"weapons","items":[{"id":"dup","name":"A","weight":100,"slot":"main_hand"},{"id":"dup","name":"B","weight":100,"slot":"main_hand"}]}`,
+			content: `{"version":1,"category":"weapons","items":[{"id":"dup","name":"A","type":"equipment","category":"weapons","weight":100,"max_stack":1,"slot":"main_hand","weapon":{"base_damage":5,"might_scaling":0.5,"attack_interval":"1s","range":2}},{"id":"dup","name":"B","type":"equipment","category":"weapons","weight":100,"max_stack":1,"slot":"main_hand","weapon":{"base_damage":5,"might_scaling":0.5,"attack_interval":"1s","range":2}}]}`,
 			wantErr: "duplicate item id",
 		},
 		{
 			name:    "negative weight",
-			content: `{"version":1,"category":"weapons","items":[{"id":"feather","name":"Feather","weight":-1,"slot":"none"}]}`,
+			content: `{"version":1,"category":"materials","items":[{"id":"feather","name":"Feather","type":"material","weight":-1,"max_stack":10,"slot":"none"}]}`,
 			wantErr: "weight cannot be negative",
 		},
 		{
@@ -78,7 +272,7 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 		},
 		{
 			name:    "unknown json field",
-			content: `{"version":1,"category":"weapons","items":[{"id":"odd","name":"Odd","weight":10,"slot":"none","mystery":true}]}`,
+			content: `{"version":1,"category":"materials","items":[{"id":"odd","name":"Odd","type":"material","weight":10,"max_stack":1,"slot":"none","mystery":true}]}`,
 			wantErr: "unknown field",
 		},
 	}

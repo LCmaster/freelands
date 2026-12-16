@@ -372,6 +372,22 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 		t.Fatalf("unexpected initial player.resources payload: %+v err=%v", resPayload, err)
 	}
 
+	_, invBytes, err := conn.Read(reqCtx)
+	if err != nil {
+		t.Fatalf("read player.inventory event: %v", err)
+	}
+	invMsg, err := protocol.Decode(invBytes)
+	if err != nil || invMsg.Action != protocol.ActionPlayerInventory {
+		t.Fatalf("expected player.inventory after player.resources, got %+v err=%v", invMsg, err)
+	}
+	invPayload, err := protocol.DecodePayload[protocol.PlayerInventoryPayload](invMsg)
+	if err != nil ||
+		invPayload.StageID != loadPayload.StageID ||
+		invPayload.EntityID != snapPayload.LocalEntityID ||
+		invPayload.Capacity <= 0 {
+		t.Fatalf("unexpected initial player.inventory payload: %+v err=%v", invPayload, err)
+	}
+
 	readNonSnapshot := func(action string) protocol.Message {
 		t.Helper()
 		for {

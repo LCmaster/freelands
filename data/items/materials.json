@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "category": "materials",
+  "items": [
+    {
+      "id": "rat_tail",
+      "name": "Rat Tail",
+      "type": "material",
+      "category": "materials",
+      "slot": "none",
+      "weight": 150,
+      "max_stack": 20,
+      "value": 6,
+      "description": "A coarse cellar rat tail prized by tanners and apothecaries alike."
+    },
+    {
+      "id": "rabbit_pelt",
+      "name": "Rabbit Pelt",
+      "type": "material",
+      "category": "materials",
+      "slot": "none",
+      "weight": 400,
+      "max_stack": 20,
+      "value": 8,
+      "description": "Soft fur hide useful for lining boots and warm gloves."
+    },
+    {
+      "id": "wolf_pelt",
+      "name": "Wolf Pelt",
+      "type": "material",
+      "category": "materials",
+      "slot": "none",
+      "weight": 800,
+      "max_stack": 10,
+      "value": 18,
+      "description": "Thick grey-brown wolf fur stripped from a forest predator."
+    }
+  ]
+}

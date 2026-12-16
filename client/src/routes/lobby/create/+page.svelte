@@ -155,7 +155,7 @@
 							<p class="text-[11px] text-[#e58a7a]">Character name cannot be empty.</p>
 						{/if}
 						<p class="text-[11px] text-[#9b907d]">
-							Appearance and frontier origin will be available in a future milestone.
+							Additional appearance and origin options coming soon.
 						</p>
 					</LeatherWell>
 				</TimberPanel>

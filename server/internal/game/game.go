@@ -37,6 +37,7 @@ type Options struct {
 	MaxSessionInboxSize int
 	LifecycleInboxSize  int
 	TickLagWarnPercent  float64
+	ItemStore           character.ItemStore
 	Logger              *logger.Logger
 }
 
@@ -66,6 +67,7 @@ type Game struct {
 	stages         map[stage.StageID]*stage.Stage
 	defaultStageID stage.StageID
 	items          *item.Catalog
+	itemStore      character.ItemStore
 	sessions       *sessionRegistry
 	events         *stage.EventBus
 	router         *router
@@ -73,6 +75,8 @@ type Game struct {
 	attackSys      *systems.Attack
 	aiSys          *systems.AI
 	damageSys      *systems.Damage
+	lootSys        *systems.Loot
+	merchantSys    *systems.Merchant
 	inbox          *gameInbox
 
 	mu                   sync.Mutex
@@ -119,6 +123,8 @@ func New(opts Options, bus *events.Bus) *Game {
 	movementSys := systems.NewMovement()
 	doorSys := systems.NewDoor()
 	dialogueSys := systems.NewDialogue()
+	pickupSys := systems.NewPickup()
+	lootSys := systems.NewLoot()
 	damageSys := systems.NewDamage()
 	respawnSys := systems.NewRespawn(log)
 	aiSys := systems.NewAI(attackSys)
@@ -131,14 +137,16 @@ func New(opts Options, bus *events.Bus) *Game {
 		logger:             log,
 		bus:                bus,
 		stages:             stages,
+		itemStore:          opts.ItemStore,
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			aiSys, movementSys, attackSys, respawnSys,
+			aiSys, movementSys, attackSys, respawnSys, lootSys,
 		},
 		attackSys:     attackSys,
 		aiSys:         aiSys,
 		damageSys:     damageSys,
+		lootSys:       lootSys,
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		stopCh:        make(chan struct{}),
 		runningCh:     make(chan struct{}),
@@ -155,9 +163,12 @@ func New(opts Options, bus *events.Bus) *Game {
 		movement:        movementSys,
 		door:            doorSys,
 		dialogue:        dialogueSys,
+		pickup:          pickupSys,
+		loot:            lootSys,
 		onPlayerRemoved: g.cleanupCombatForDepartedPlayer,
 		logger:          log,
 	}
+	g.router.persistPlayer = g.syncAndPersistPlayerState
 
 	stage.On(gameEvents, g.handleEntityDied)
 	stage.On(gameEvents, g.handleStageTransition)
@@ -256,6 +267,10 @@ func (g *Game) Start(_ context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load item data: %w", err)
 	}
+	merchantCatalog, err := item.LoadMerchantCatalog(g.dataDir, itemCatalog)
+	if err != nil {
+		return fmt.Errorf("load merchant data: %w", err)
+	}
 	catalog, err := stage.LoadCatalog(g.dataDir, itemCatalog)
 	if err != nil {
 		return fmt.Errorf("load world data: %w", err)
@@ -266,6 +281,8 @@ func (g *Game) Start(_ context.Context) error {
 	}
 
 	g.items = itemCatalog
+	g.merchantSys = systems.NewMerchant(merchantCatalog)
+	g.router.merchant = g.merchantSys
 	for _, s := range catalog.Stages {
 		s.Events = g.events
 		g.stages[s.ID] = s
@@ -331,6 +348,46 @@ func (g *Game) subscribeLocked() {
 		events.On(g.bus, func(evt gameevents.TargetAttackRequested) {
 			g.enqueueGameplay("target.attack", evt.SessionID, evt.CorrelationID, func() {
 				g.router.handleTargetAttack(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.ItemPickupRequested) {
+			g.enqueueGameplay("item.pickup", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleItemPickup(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.InventoryEquipRequested) {
+			g.enqueueGameplay("inventory.equip", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleInventoryEquip(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.InventoryUnequipRequested) {
+			g.enqueueGameplay("inventory.unequip", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleInventoryUnequip(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.ContainerOpenRequested) {
+			g.enqueueGameplay("container.open", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleContainerOpen(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.ContainerTakeRequested) {
+			g.enqueueGameplay("container.take", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleContainerTake(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.MerchantOpenRequested) {
+			g.enqueueGameplay("merchant.open", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleMerchantOpen(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.MerchantBuyRequested) {
+			g.enqueueGameplay("merchant.buy", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleMerchantBuy(evt)
+			})
+		}),
+		events.On(g.bus, func(evt gameevents.MerchantSellRequested) {
+			g.enqueueGameplay("merchant.sell", evt.SessionID, evt.CorrelationID, func() {
+				g.router.handleMerchantSell(evt)
 			})
 		}),
 	)
@@ -709,6 +766,14 @@ func (g *Game) finalizeShutdown(emergency bool) {
 	}
 
 	clear(pending)
+	for _, s := range g.stages {
+		if s == nil {
+			continue
+		}
+		for _, p := range s.Players {
+			g.bestEffortSavePlayer(s, p)
+		}
+	}
 	g.events.Close()
 }
 
@@ -885,6 +950,10 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	targetStage := defStage
 	targetSpawn := stage.DefaultSpawnPoint
 	var carriedHealth stage.HealthComponent
+	var carriedInv stage.InventoryComponent
+	var carriedEq stage.EquipmentComponent
+	var carriedGold int64
+	hasCarriedItems := false
 
 	if prev, hasPrev := g.sessions.getByPlayer(evt.Character.ID); hasPrev {
 		if !prev.disconnectedAt.IsZero() {
@@ -896,6 +965,12 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 					wasDead = stage.Has[stage.DeathComponent](prevStage.ECS, prev.player.EntityID)
 				}
 				g.removePlayerFromStage(prev)
+				if prev.player != nil {
+					carriedInv = prev.player.Inventory.Clone()
+					carriedEq = prev.player.Equipment.Clone()
+					carriedGold = prev.player.Gold
+					hasCarriedItems = true
+				}
 				if !wasDead && prev.player != nil && !prev.player.Health.IsDead() {
 					if s, exists := g.stages[prevStageID]; exists {
 						targetStage = s
@@ -917,17 +992,45 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 						carriedHealth = prev.player.Health
 					}
 				}
+				if prev.player != nil {
+					carriedInv = prev.player.Inventory.Clone()
+					carriedEq = prev.player.Equipment.Clone()
+					carriedGold = prev.player.Gold
+					hasCarriedItems = true
+				}
 			}
 		} else {
 			g.removePlayerFromStage(prev)
 		}
 	}
 
+	if !hasCarriedItems {
+		loadedInv, loadedEq, loadedGold, err := loadPlayerItemState(g.itemStore, g.items, evt.Character)
+		if err != nil {
+			g.logger.Error("Failed to load character items on session connect",
+				logger.String("character_id", evt.Character.ID.String()),
+				logger.Err(err),
+			)
+			carriedInv = stage.NewInventory(stage.DefaultInventoryCapacity)
+			carriedEq = stage.NewEquipment()
+			carriedGold = evt.Character.Gold
+		} else {
+			carriedInv = loadedInv
+			carriedEq = loadedEq
+			carriedGold = loadedGold
+		}
+	}
+
+	ch := evt.Character
+	ch.Gold = carriedGold
+
 	sess := &playerSession{
 		sessionID: evt.SessionID,
 		player: &stage.Player{
-			Character: evt.Character,
+			Character: ch,
 			Health:    carriedHealth,
+			Inventory: carriedInv,
+			Equipment: carriedEq,
 		},
 		pendingStageID: targetStage.ID,
 		pendingSpawn:   targetSpawn,
@@ -959,6 +1062,9 @@ func (g *Game) handleDisconnect(sessionID netevents.SessionID) {
 	if sess == nil {
 		return
 	}
+	if sess.player != nil {
+		g.bestEffortSavePlayer(g.stages[sess.stageID], sess.player)
+	}
 	g.logger.Info(
 		"Player session disconnected",
 		logger.String("character_id", sess.player.ID.String()),
@@ -986,6 +1092,7 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 	recipients := g.router.stageRecipients(s, sess.player.ID)
 
 	s.RemovePlayer(sess.player.ID)
+	g.bestEffortSavePlayer(nil, sess.player)
 	g.cleanupCombatForDepartedPlayer(s, entityID, recipients)
 	sess.stageID = stage.StageID{}
 
@@ -1009,6 +1116,10 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 	stg, ok := g.stages[evt.StageID]
 	if !ok {
 		return
+	}
+
+	if g.lootSys != nil {
+		g.lootSys.GenerateForCreature(stg, evt.EntityID)
 	}
 
 	recipients := g.router.stageRecipients(stg, character.CharacterID{})

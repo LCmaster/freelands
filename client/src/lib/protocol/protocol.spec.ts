@@ -523,4 +523,120 @@ describe('shared protocol fixtures', () => {
 			expect(invalid).toBeNull();
 		}
 	});
+
+	it('parses player.inventory, container.open/container.take responses, and merchant.catalog events and encodes item requests', () => {
+		const sampleItem = {
+			definition_id: '/weapons/rusty_dagger',
+			instance_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+			name: 'Rusty Dagger',
+			category: 'weapons',
+			type: 'equipment',
+			slot: 'main_hand',
+			weight: 1000,
+			max_stack: 1,
+			value: 10,
+			quantity: 1,
+			base_damage: 10
+		};
+
+		const invMsg = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'player.inventory',
+				payload: {
+					stage_id: '55555555-5555-4555-8555-555555555555',
+					entity_id: 'bbbbbbbb-0000-4000-8000-000000000001',
+					gold: 44,
+					capacity: 20,
+					slots: [{ slot: 0, item: sampleItem }],
+					equipment: {
+						head: {
+							...sampleItem,
+							definition_id: '/armor/leather_cap',
+							slot: 'head',
+							mitigation: 6
+						}
+					}
+				}
+			})
+		);
+		expect(invMsg?.action).toBe('player.inventory');
+		if (invMsg?.action === 'player.inventory') {
+			expect(invMsg.payload.gold).toBe(44);
+			expect(invMsg.payload.slots[0]?.item.name).toBe('Rusty Dagger');
+			expect(invMsg.payload.equipment.head?.mitigation).toBe(6);
+		}
+
+		const openBagMsg = parseServerMessage(
+			JSON.stringify({
+				type: 'response',
+				action: 'container.open',
+				request_id: 'req-open-1',
+				payload: {
+					target_id: '33333333-0000-4000-8000-000000000006',
+					name: 'Supply Crate',
+					items: [{ slot: 0, item: sampleItem }]
+				}
+			})
+		);
+		expect(openBagMsg?.type).toBe('response');
+		expect(openBagMsg?.action).toBe('container.open');
+		if (openBagMsg?.action === 'container.open') {
+			expect(openBagMsg.request_id).toBe('req-open-1');
+			expect(openBagMsg.payload.items).toHaveLength(1);
+		}
+
+		const takeBagMsg = parseServerMessage(
+			JSON.stringify({
+				type: 'response',
+				action: 'container.take',
+				request_id: 'req-take-1',
+				payload: {
+					target_id: '33333333-0000-4000-8000-000000000006',
+					name: 'Supply Crate',
+					items: []
+				}
+			})
+		);
+		expect(takeBagMsg?.type).toBe('response');
+		expect(takeBagMsg?.action).toBe('container.take');
+
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'container.contents',
+					payload: {
+						target_id: '33333333-0000-4000-8000-000000000006',
+						name: 'Supply Crate',
+						items: []
+					}
+				})
+			)
+		).toBeNull();
+
+		const shopMsg = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'merchant.catalog',
+				payload: {
+					target_id: '55555555-0000-4000-8000-000000000002',
+					name: 'Shop Keeper',
+					offers: [{ item: sampleItem, price: 10, stock: -1 }]
+				}
+			})
+		);
+		expect(shopMsg?.action).toBe('merchant.catalog');
+
+		const encodedEquip = encodeClientRequest({
+			type: 'request',
+			action: Action.InventoryEquip,
+			request_id: 'req-1',
+			payload: { slot: 0 }
+		});
+		expect(JSON.parse(encodedEquip)).toMatchObject({
+			action: 'inventory.equip',
+			payload: { slot: 0 }
+		});
+	});
 });

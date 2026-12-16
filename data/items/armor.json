@@ -5,25 +5,43 @@
     {
       "id": "padded_tunic",
       "name": "Padded Tunic",
+      "type": "equipment",
       "category": "armor",
       "slot": "body",
       "weight": 3000,
+      "max_stack": 1,
+      "value": 20,
+      "armor": {
+        "mitigation": 10
+      },
       "description": "Quilted linen layers stitched to soften blunt blows."
     },
     {
       "id": "leather_cap",
       "name": "Leather Cap",
+      "type": "equipment",
       "category": "armor",
       "slot": "head",
       "weight": 1200,
+      "max_stack": 1,
+      "value": 15,
+      "armor": {
+        "mitigation": 6
+      },
       "description": "A simple stitched hide cap offering light head protection."
     },
     {
       "id": "boiled_leather_jerkin",
       "name": "Boiled Leather Jerkin",
+      "type": "equipment",
       "category": "armor",
       "slot": "body",
       "weight": 4500,
+      "max_stack": 1,
+      "value": 40,
+      "armor": {
+        "mitigation": 18
+      },
       "description": "Hardened cuirass shaped over hot wax for sturdy torso defense."
     }
   ]

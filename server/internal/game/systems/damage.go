@@ -42,7 +42,7 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 		return
 	}
 
-	mitigation := 0 // zero for now
+	mitigation := resolveArmorMitigation(s, evt.Target)
 	multiplier := float64(100) / float64(100+mitigation)
 	damage := math.Max(1, math.Round(evt.RawAmount*multiplier))
 	if damage > float64(health.Current) {
@@ -129,4 +129,28 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 			Damage:   applied,
 		})
 	}
+}
+
+func resolveArmorMitigation(s *stage.Stage, targetID stage.EntityID) int32 {
+	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
+		return 0
+	}
+	eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, targetID)
+	if !ok {
+		return 0
+	}
+	var total int32
+	for _, entry := range eq.Slots {
+		if entry.IsEmpty() {
+			continue
+		}
+		def, ok := s.ItemCatalog.Get(entry.DefinitionID)
+		if !ok || def.Armor == nil {
+			continue
+		}
+		if def.Armor.Mitigation > 0 {
+			total += def.Armor.Mitigation
+		}
+	}
+	return total
 }

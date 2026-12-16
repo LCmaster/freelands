@@ -124,6 +124,7 @@ type Character struct {
 
 	Name                string              `json:"name"`
 	Attributes          CharacterAttributes `json:"attributes"`
+	Gold                int64               `json:"gold"`
 	WaitPeriod          uint8               `json:"wait_period"`
 	LastRespecializedAt time.Time           `json:"last_respecialized_at"`
 

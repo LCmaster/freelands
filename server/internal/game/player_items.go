@@ -1,0 +1,137 @@
+package game
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+
+	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/LCmaster/freelands/server/internal/logger"
+)
+
+func loadPlayerItemState(store character.ItemStore, cat *item.Catalog, ch character.Character) (stage.InventoryComponent, stage.EquipmentComponent, int64, error) {
+	inv := stage.NewInventory(stage.DefaultInventoryCapacity)
+	eq := stage.NewEquipment()
+	gold := ch.Gold
+	if gold < 0 {
+		gold = 0
+	}
+	if store == nil {
+		return inv, eq, gold, nil
+	}
+
+	records, loadedGold, err := store.LoadCharacterItems(context.Background(), ch.ID)
+	if err != nil {
+		return inv, eq, gold, err
+	}
+	gold = loadedGold
+
+	for _, rec := range records {
+		var instID item.ItemID
+		if rec.InstanceID != "" {
+			parsed, err := item.ParseItemID(rec.InstanceID)
+			if err != nil || parsed.IsNil() {
+				return inv, eq, gold, fmt.Errorf("invalid persisted instance id %q: %w", rec.InstanceID, err)
+			}
+			instID = parsed
+		}
+
+		entry := stage.ItemEntry{
+			DefinitionID: item.ItemDefinitionID(rec.DefinitionID),
+			InstanceID:   instID,
+			Quantity:     rec.Quantity,
+		}
+
+		switch rec.Container {
+		case character.ContainerInventory:
+			slotIdx, err := strconv.Atoi(rec.Slot)
+			if err != nil {
+				return inv, eq, gold, fmt.Errorf("invalid persisted inventory slot %q: %w", rec.Slot, err)
+			}
+			if !entry.InstanceID.IsNil() && eq.HasInstance(entry.InstanceID) {
+				return inv, eq, gold, character.ErrDuplicateItemInstance
+			}
+			if err := inv.SetEntryAt(slotIdx, entry, cat); err != nil {
+				return inv, eq, gold, fmt.Errorf("load inventory slot %d: %w", slotIdx, err)
+			}
+		case character.ContainerEquipment:
+			eqSlot := item.EquipmentSlot(rec.Slot)
+			if !entry.InstanceID.IsNil() && inv.HasInstance(entry.InstanceID) {
+				return inv, eq, gold, character.ErrDuplicateItemInstance
+			}
+			if err := eq.SetEntry(eqSlot, entry, cat); err != nil {
+				return inv, eq, gold, fmt.Errorf("load equipment slot %q: %w", eqSlot, err)
+			}
+		default:
+			return inv, eq, gold, fmt.Errorf("unknown item container %q", rec.Container)
+		}
+	}
+
+	return inv, eq, gold, nil
+}
+
+func encodePlayerItemRecords(inv stage.InventoryComponent, eq stage.EquipmentComponent) []character.ItemRecord {
+	var records []character.ItemRecord
+	for i, entry := range inv.Slots {
+		if entry.IsEmpty() {
+			continue
+		}
+		records = append(records, character.ItemRecord{
+			Container:    character.ContainerInventory,
+			Slot:         strconv.Itoa(i),
+			DefinitionID: string(entry.DefinitionID),
+			InstanceID:   formatInstanceID(entry.InstanceID),
+			Quantity:     entry.Quantity,
+		})
+	}
+	for slot, entry := range eq.Slots {
+		if entry.IsEmpty() {
+			continue
+		}
+		records = append(records, character.ItemRecord{
+			Container:    character.ContainerEquipment,
+			Slot:         string(slot),
+			DefinitionID: string(entry.DefinitionID),
+			InstanceID:   formatInstanceID(entry.InstanceID),
+			Quantity:     entry.Quantity,
+		})
+	}
+	return records
+}
+
+func formatInstanceID(id item.ItemID) string {
+	if id.IsNil() {
+		return ""
+	}
+	return id.String()
+}
+
+func (g *Game) syncAndPersistPlayerState(s *stage.Stage, p *stage.Player) error {
+	if p == nil {
+		return nil
+	}
+	if s != nil && s.ECS != nil && p.EntityID != (stage.EntityID{}) {
+		if inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
+			p.Inventory = inv.Clone()
+		}
+		if eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, p.EntityID); ok {
+			p.Equipment = eq.Clone()
+		}
+	}
+	if g.itemStore == nil {
+		return nil
+	}
+	records := encodePlayerItemRecords(p.Inventory, p.Equipment)
+	return g.itemStore.SaveCharacterState(context.Background(), p.ID, records, p.Gold)
+}
+
+func (g *Game) bestEffortSavePlayer(s *stage.Stage, p *stage.Player) {
+	if err := g.syncAndPersistPlayerState(s, p); err != nil && p != nil {
+		g.logger.Error("Failed to persist character item state",
+			logger.String("character_id", p.ID.String()),
+			logger.Err(err),
+		)
+	}
+}

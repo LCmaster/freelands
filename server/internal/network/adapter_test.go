@@ -30,6 +30,7 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		{domain: gameevents.InteractionNPCTalk, wire: protocol.ActionNPCTalk},
 		{domain: gameevents.InteractionTargetAttack, wire: protocol.ActionTargetAttack},
 		{domain: gameevents.InteractionItemPickup, wire: protocol.ActionItemPickup},
+		{domain: gameevents.InteractionContainerOpen, wire: protocol.ActionContainerOpen},
 	}
 	for _, tc := range supported {
 		got, ok := mapInteractionAction(tc.domain)
@@ -211,6 +212,27 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 	if itemSnap.Kind != "item" || itemSnap.ItemID != "/weapons/rusty_dagger" || itemSnap.Quantity != 1 ||
 		itemSnap.Interactable == nil || itemSnap.Interactable.Action != protocol.ActionItemPickup {
 		t.Fatalf("expected item fields mapped onto EntitySnapshot, got %+v", itemSnap)
+	}
+
+	// Private PlayerInventoryUpdated translates cleanly.
+	bus.Publish(gameevents.PlayerInventoryUpdated{
+		SessionID: sid,
+		StageID:   stageID,
+		EntityID:  target,
+		Gold:      42,
+		Capacity:  20,
+		Slots: []gameevents.InventorySlotView{
+			{Slot: 0, Item: gameevents.ItemSummaryView{DefinitionID: "/weapons/rusty_dagger", InstanceID: target.String(), Name: "Rusty Dagger", Quantity: 1, Weight: 1000, MaxStack: 1, Slot: "main_hand", Type: "equipment"}},
+		},
+		Equipment: map[string]gameevents.ItemSummaryView{},
+	})
+	invMsg := <-c.reliable
+	if invMsg.Action != protocol.ActionPlayerInventory {
+		t.Fatalf("expected player.inventory event, got %+v", invMsg)
+	}
+	invPayload, err := protocol.DecodePayload[protocol.PlayerInventoryPayload](invMsg)
+	if err != nil || invPayload.Gold != 42 || len(invPayload.Slots) != 1 || invPayload.Slots[0].Item.Weight != 1000 {
+		t.Fatalf("unexpected player.inventory payload: %+v err=%v", invPayload, err)
 	}
 
 	// EntityDied broadcasts reliably with optional KillerID.
@@ -503,5 +525,78 @@ func TestNetworkStartFailureResetsIdleAndAllowsCleanupStop(t *testing.T) {
 	}
 	if err := netMod.Start(context.Background()); !errors.Is(err, ErrAlreadyStopped) {
 		t.Fatalf("expected ErrAlreadyStopped after cleanup Stop, got %v", err)
+	}
+}
+
+func TestContainerResolvedTranslation(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	h := newHub()
+	adapter := newGameAdapter(h, bus, logger.Nop())
+	unsubs := adapter.subscribe()
+	defer func() {
+		for _, u := range unsubs {
+			u()
+		}
+	}()
+
+	sid := netevents.NewSessionID()
+	c := &client{
+		id:        sid,
+		identity:  auth.Identity{AccountID: auth.AccountID(uuid.New()), Username: "Aldric"},
+		logger:    logger.Nop(),
+		reliable:  make(chan protocol.Message, 8),
+		snapshots: make(chan protocol.Message, 1),
+	}
+	if !h.Add(c) {
+		t.Fatal("hub.Add failed")
+	}
+
+	target := uuid.New()
+	cases := []struct {
+		domain gameevents.ContainerAction
+		wire   string
+		reqID  string
+	}{
+		{domain: gameevents.ContainerActionOpen, wire: protocol.ActionContainerOpen, reqID: "req-open"},
+		{domain: gameevents.ContainerActionTake, wire: protocol.ActionContainerTake, reqID: "req-take"},
+	}
+	for _, tc := range cases {
+		bus.Publish(gameevents.ContainerResolved{
+			SessionID:     sid,
+			CorrelationID: tc.reqID,
+			Action:        tc.domain,
+			TargetID:      target,
+			Name:          "Wolf Loot Bag",
+			Items: []gameevents.InventorySlotView{
+				{
+					Slot: 0,
+					Item: gameevents.ItemSummaryView{
+						DefinitionID: "/materials/wolf_pelt",
+						Name:         "Wolf Pelt",
+						Category:     "materials",
+						Type:         "material",
+						Slot:         "none",
+						Weight:       500,
+						MaxStack:     20,
+						Value:        15,
+						Quantity:     1,
+					},
+				},
+			},
+		})
+
+		msg := <-c.reliable
+		if msg.Type != protocol.MsgResponse || msg.Action != tc.wire || msg.RequestID != tc.reqID {
+			t.Fatalf("unexpected container wire message for %v: %+v", tc.domain, msg)
+		}
+		payload, err := protocol.DecodePayload[protocol.ContainerResponsePayload](msg)
+		if err != nil {
+			t.Fatalf("DecodePayload[ContainerResponsePayload] failed: %v", err)
+		}
+		if payload.TargetID != target.String() || payload.Name != "Wolf Loot Bag" || len(payload.Items) != 1 || payload.Items[0].Item.DefinitionID != "/materials/wolf_pelt" {
+			t.Fatalf("unexpected decoded ContainerResponsePayload: %+v", payload)
+		}
 	}
 }

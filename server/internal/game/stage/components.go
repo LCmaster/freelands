@@ -1,10 +1,6 @@
 package stage
 
-import (
-	"time"
-
-	"github.com/LCmaster/freelands/server/internal/item"
-)
+import "time"
 
 type EntityKind string
 
@@ -26,11 +22,19 @@ type IdentityComponent struct {
 func (IdentityComponent) ComponentName() string { return "identity" }
 
 type ItemComponent struct {
-	Item     item.Item
-	Quantity int32
+	Entry ItemEntry
 }
 
 func (ItemComponent) ComponentName() string { return "item" }
+
+type LootContainerComponent struct {
+	Name           string      `json:"name"`
+	Items          []ItemEntry `json:"items"`
+	DespawnOnEmpty bool        `json:"despawn_on_empty,omitempty"`
+	ExpiresAt      time.Time   `json:"-"`
+}
+
+func (LootContainerComponent) ComponentName() string { return "loot_container" }
 
 type HierarchyComponent struct {
 	Parent   EntityID

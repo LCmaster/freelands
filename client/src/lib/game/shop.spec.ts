@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import type { InventorySlotSnapshot, ItemSummarySnapshot } from '#lib/protocol/index.ts';
 import {
-	OUTFITTER_SHOP_OFFERS,
 	SHOPKEEPER_ARCHETYPE_ID,
-	addInventoryItem,
 	formatPrice,
 	formatSlot,
+	formatWeightGrams,
 	isMerchantEntity,
+	itemIcon,
+	sellUnitPrice,
+	totalEquippedMitigation,
 	totalInventoryCount,
-	totalInventoryWeight,
-	type InventoryEntry
+	totalInventoryWeightGrams
 } from './shop';
 import type { EntitySnapshot } from './types';
 
@@ -23,16 +25,7 @@ function makeEntity(archetypeId?: string): EntitySnapshot {
 	};
 }
 
-describe('shop helpers and placeholder stock', () => {
-	it('contains 3 weapons and 3 armor offers priced at Free', () => {
-		expect(OUTFITTER_SHOP_OFFERS).toHaveLength(6);
-		expect(OUTFITTER_SHOP_OFFERS.filter((o) => o.item.category === 'weapons')).toHaveLength(3);
-		expect(OUTFITTER_SHOP_OFFERS.filter((o) => o.item.category === 'armor')).toHaveLength(3);
-		for (const offer of OUTFITTER_SHOP_OFFERS) {
-			expect(offer.price).toBe(0);
-		}
-	});
-
+describe('item, shop, and presentation helpers', () => {
 	it('identifies merchant entities by archetype_id', () => {
 		expect(isMerchantEntity(makeEntity(SHOPKEEPER_ARCHETYPE_ID))).toBe(true);
 		expect(isMerchantEntity(makeEntity('/characters/humanoids/inn/innkeeper'))).toBe(false);
@@ -40,34 +33,75 @@ describe('shop helpers and placeholder stock', () => {
 		expect(isMerchantEntity(undefined)).toBe(false);
 	});
 
-	it('formats prices and equipment slots cleanly', () => {
+	it('formats prices, weights from canonical integer grams, and equipment slots', () => {
 		expect(formatPrice(0)).toBe('Free');
 		expect(formatPrice(-5)).toBe('Free');
 		expect(formatPrice(15)).toBe('15g');
 
+		expect(formatWeightGrams(0)).toBe('0 g');
+		expect(formatWeightGrams(150)).toBe('150 g');
+		expect(formatWeightGrams(1000)).toBe('1 kg');
+		expect(formatWeightGrams(1200)).toBe('1.2 kg');
+		expect(formatWeightGrams(2500)).toBe('2.5 kg');
+
 		expect(formatSlot('main_hand')).toBe('Main Hand');
 		expect(formatSlot('head')).toBe('Head');
 		expect(formatSlot('body')).toBe('Body');
+		expect(formatSlot('none')).toBe('Material');
 	});
 
-	it('adds new items and stacks duplicates without mutating original array', () => {
-		const dagger = OUTFITTER_SHOP_OFFERS[0].item;
-		const cap = OUTFITTER_SHOP_OFFERS[4].item;
+	it('computes authoritative inventory counts, gram weights, sell values, and armor mitigation', () => {
+		const dagger: ItemSummarySnapshot = {
+			definition_id: '/weapons/rusty_dagger',
+			instance_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+			name: 'Rusty Dagger',
+			category: 'weapons',
+			type: 'equipment',
+			slot: 'main_hand',
+			weight: 1000,
+			max_stack: 1,
+			value: 10,
+			quantity: 1,
+			base_damage: 10
+		};
+		const ratTail: ItemSummarySnapshot = {
+			definition_id: '/materials/rat_tail',
+			name: 'Rat Tail',
+			category: 'materials',
+			type: 'material',
+			slot: 'none',
+			weight: 150,
+			max_stack: 20,
+			value: 6,
+			quantity: 3
+		};
+		const cap: ItemSummarySnapshot = {
+			definition_id: '/armor/leather_cap',
+			instance_id: 'aaaaaaaa-0000-4000-8000-000000000002',
+			name: 'Leather Cap',
+			category: 'armor',
+			type: 'equipment',
+			slot: 'head',
+			weight: 1200,
+			max_stack: 1,
+			value: 15,
+			quantity: 1,
+			mitigation: 6
+		};
 
-		const initial: InventoryEntry[] = [];
-		const afterOne = addInventoryItem(initial, dagger);
-		const afterTwo = addInventoryItem(afterOne, cap);
-		const afterThree = addInventoryItem(afterTwo, dagger);
+		const slots: InventorySlotSnapshot[] = [
+			{ slot: 0, item: dagger },
+			{ slot: 1, item: ratTail }
+		];
 
-		expect(initial).toHaveLength(0);
-		expect(afterOne).toEqual([{ item: dagger, quantity: 1 }]);
-		expect(afterTwo).toHaveLength(2);
-		expect(afterThree).toEqual([
-			{ item: dagger, quantity: 2 },
-			{ item: cap, quantity: 1 }
-		]);
-
-		expect(totalInventoryCount(afterThree)).toBe(3);
-		expect(totalInventoryWeight(afterThree)).toBe(3.2);
+		expect(totalInventoryCount(slots)).toBe(4);
+		expect(totalInventoryWeightGrams(slots)).toBe(1450);
+		expect(formatWeightGrams(totalInventoryWeightGrams(slots))).toBe('1.45 kg');
+		expect(sellUnitPrice(dagger)).toBe(5);
+		expect(sellUnitPrice(cap)).toBe(7);
+		expect(itemIcon(dagger)).toBe('⚔');
+		expect(itemIcon(cap)).toBe('🪖');
+		expect(itemIcon(ratTail)).toBe('🐾');
+		expect(totalEquippedMitigation({ head: cap })).toBe(6);
 	});
 });

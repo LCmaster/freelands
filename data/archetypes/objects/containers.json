@@ -1,0 +1,11 @@
+{
+    "version": 1,
+    "archetypes": [
+        {
+            "id": "loot_bag",
+            "name": "Loot Bag",
+            "kind": "object",
+            "category": "containers"
+        }
+    ]
+}

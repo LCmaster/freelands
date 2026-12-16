@@ -8,6 +8,7 @@ import (
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/google/uuid"
 )
@@ -21,6 +22,10 @@ type router struct {
 	movement        *systems.Movement
 	door            *systems.Door
 	dialogue        *systems.Dialogue
+	pickup          *systems.Pickup
+	loot            *systems.Loot
+	merchant        *systems.Merchant
+	persistPlayer   func(s *stage.Stage, p *stage.Player) error
 	onPlayerRemoved func(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID)
 	logger          *logger.Logger
 }
@@ -79,6 +84,7 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 		LocalEntityID: uuid.UUID(avatarID),
 	})
 	publishPlayerResources(r.bus, s, sess, true, true)
+	publishPlayerInventory(r.bus, s, sess)
 
 	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
 		r.bus.Publish(gameevents.PlayerJoinedStage{
@@ -235,6 +241,347 @@ func (r *router) handleTargetAttack(evt gameevents.TargetAttackRequested) {
 	})
 }
 
+func (r *router) handleItemPickup(evt gameevents.ItemPickupRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+
+	// Capture target item snapshot for atomic rollback if persistence fails.
+	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
+	var prevInv stage.InventoryComponent
+	if hasInv {
+		prevInv = inv.Clone()
+	}
+	prevIdent, hasIdent := stage.Get[stage.IdentityComponent](s.ECS, evt.TargetID)
+	prevTr, hasTr := stage.Get[stage.Transform](s.ECS, evt.TargetID)
+	prevItem, hasItem := stage.Get[stage.ItemComponent](s.ECS, evt.TargetID)
+	prevInteract, hasInteract := stage.Get[stage.InteractableComponent](s.ECS, evt.TargetID)
+
+	transferred, err := r.pickup.Pickup(s, sess.player.EntityID, evt.TargetID)
+	if err != nil {
+		if errors.Is(err, stage.ErrInventoryFull) {
+			r.bus.Publish(gameevents.InteractionResolved{
+				SessionID:     sess.sessionID,
+				CorrelationID: evt.CorrelationID,
+				Action:        gameevents.InteractionItemPickup,
+				TargetID:      evt.TargetID,
+				Success:       false,
+				Message:       "Your inventory is full.",
+			})
+			return
+		}
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionItemPickup, err)
+		return
+	}
+
+	if r.persistPlayer != nil {
+		if persistErr := r.persistPlayer(s, sess.player); persistErr != nil {
+			if hasInv {
+				stage.Set(s.ECS, sess.player.EntityID, prevInv)
+				sess.player.Inventory = prevInv.Clone()
+			}
+			if hasIdent && hasTr && hasItem {
+				s.SpawnEntity(evt.TargetID, prevIdent.Name, prevIdent.Kind, prevIdent.ArchetypeID, *prevTr)
+				stage.Set(s.ECS, evt.TargetID, *prevItem)
+				if hasInteract {
+					stage.Set(s.ECS, evt.TargetID, *prevInteract)
+				}
+			}
+			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionItemPickup, persistErr)
+			return
+		}
+	}
+
+	msg := "Picked up item."
+	if s.ItemCatalog != nil {
+		if def, ok := s.ItemCatalog.Get(transferred.DefinitionID); ok {
+			if transferred.Quantity > 1 {
+				msg = "Picked up " + def.Name
+			} else {
+				msg = "Picked up " + def.Name + "."
+			}
+		}
+	}
+
+	r.bus.Publish(gameevents.InteractionResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Action:        gameevents.InteractionItemPickup,
+		TargetID:      evt.TargetID,
+		Success:       true,
+		Message:       msg,
+	})
+	publishPlayerInventory(r.bus, s, sess)
+}
+
+func (r *router) handleInventoryEquip(evt gameevents.InventoryEquipRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if stage.Has[stage.DeathComponent](s.ECS, sess.player.EntityID) {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, "Cannot change equipment while dead.")
+		return
+	}
+	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
+	eq, hasEq := stage.Get[stage.EquipmentComponent](s.ECS, sess.player.EntityID)
+	if !hasInv || !hasEq {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Inventory or equipment unavailable.")
+		return
+	}
+
+	prevInv := inv.Clone()
+	prevEq := eq.Clone()
+	if _, _, err := stage.EquipFromSlot(inv, eq, s.ItemCatalog, evt.Slot); err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "inventory.equip", err)
+		return
+	}
+
+	if r.persistPlayer != nil {
+		if persistErr := r.persistPlayer(s, sess.player); persistErr != nil {
+			*inv = prevInv
+			*eq = prevEq
+			sess.player.Inventory = prevInv.Clone()
+			sess.player.Equipment = prevEq.Clone()
+			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "inventory.equip", persistErr)
+			return
+		}
+	}
+
+	if r.attack != nil {
+		r.attack.RefreshActiveAttackStats(s, sess.player.EntityID)
+	}
+	publishPlayerInventory(r.bus, s, sess)
+}
+
+func (r *router) handleInventoryUnequip(evt gameevents.InventoryUnequipRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if stage.Has[stage.DeathComponent](s.ECS, sess.player.EntityID) {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, "Cannot change equipment while dead.")
+		return
+	}
+	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
+	eq, hasEq := stage.Get[stage.EquipmentComponent](s.ECS, sess.player.EntityID)
+	if !hasInv || !hasEq {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Inventory or equipment unavailable.")
+		return
+	}
+
+	prevInv := inv.Clone()
+	prevEq := eq.Clone()
+	if _, _, err := stage.UnequipToInventory(inv, eq, s.ItemCatalog, item.EquipmentSlot(evt.Slot)); err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "inventory.unequip", err)
+		return
+	}
+
+	if r.persistPlayer != nil {
+		if persistErr := r.persistPlayer(s, sess.player); persistErr != nil {
+			*inv = prevInv
+			*eq = prevEq
+			sess.player.Inventory = prevInv.Clone()
+			sess.player.Equipment = prevEq.Clone()
+			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "inventory.unequip", persistErr)
+			return
+		}
+	}
+
+	if r.attack != nil {
+		r.attack.RefreshActiveAttackStats(s, sess.player.EntityID)
+	}
+	publishPlayerInventory(r.bus, s, sess)
+}
+
+func (r *router) handleContainerOpen(evt gameevents.ContainerOpenRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.loot == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Loot system unavailable.")
+		return
+	}
+	name, items, err := r.loot.Open(s, sess.player.EntityID, evt.TargetID)
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionContainerOpen, err)
+		return
+	}
+
+	r.publishContainerResolved(sess.sessionID, evt.CorrelationID, gameevents.ContainerActionOpen, s, evt.TargetID, name, items)
+}
+
+func (r *router) handleContainerTake(evt gameevents.ContainerTakeRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.loot == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Loot system unavailable.")
+		return
+	}
+
+	inv, _ := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
+	lc, _ := stage.Get[stage.LootContainerComponent](s.ECS, evt.TargetID)
+	prevIdent, hadIdent := stage.Get[stage.IdentityComponent](s.ECS, evt.TargetID)
+	prevTr, hadTr := stage.Get[stage.Transform](s.ECS, evt.TargetID)
+	prevInteract, hadInteract := stage.Get[stage.InteractableComponent](s.ECS, evt.TargetID)
+	var prevInv stage.InventoryComponent
+	if inv != nil {
+		prevInv = inv.Clone()
+	}
+	var prevLC stage.LootContainerComponent
+	containerName := "Loot Bag"
+	if lc != nil {
+		containerName = lc.Name
+		prevLC = *lc
+		prevLC.Items = append([]stage.ItemEntry(nil), lc.Items...)
+	}
+
+	if _, remaining, err := r.loot.Take(s, sess.player.EntityID, evt.TargetID, evt.Slot); err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "container.take", err)
+		return
+	} else {
+		if r.persistPlayer != nil {
+			if persistErr := r.persistPlayer(s, sess.player); persistErr != nil {
+				if inv != nil {
+					*inv = prevInv
+					sess.player.Inventory = prevInv.Clone()
+				}
+				if !s.ECS.HasEntity(evt.TargetID) && hadIdent && hadTr {
+					s.SpawnEntity(evt.TargetID, prevIdent.Name, prevIdent.Kind, prevIdent.ArchetypeID, *prevTr)
+				}
+				if lc != nil {
+					stage.Set(s.ECS, evt.TargetID, prevLC)
+				}
+				if hadInteract {
+					stage.Set(s.ECS, evt.TargetID, *prevInteract)
+				}
+				r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "container.take", persistErr)
+				return
+			}
+		}
+
+		publishPlayerInventory(r.bus, s, sess)
+		r.publishContainerResolved(sess.sessionID, evt.CorrelationID, gameevents.ContainerActionTake, s, evt.TargetID, containerName, remaining)
+	}
+}
+
+func (r *router) publishContainerResolved(sessionID uuid.UUID, correlationID string, action gameevents.ContainerAction, s *stage.Stage, targetID uuid.UUID, name string, entries []stage.ItemEntry) {
+	views := make([]gameevents.InventorySlotView, 0, len(entries))
+	for idx, entry := range entries {
+		if entry.IsEmpty() {
+			continue
+		}
+		views = append(views, gameevents.InventorySlotView{
+			Slot: idx,
+			Item: buildItemSummaryView(s.ItemCatalog, entry),
+		})
+	}
+	r.bus.Publish(gameevents.ContainerResolved{
+		SessionID:     sessionID,
+		CorrelationID: correlationID,
+		Action:        action,
+		TargetID:      targetID,
+		Name:          name,
+		Items:         views,
+	})
+}
+
+func (r *router) handleMerchantOpen(evt gameevents.MerchantOpenRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.merchant == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Merchant system unavailable.")
+		return
+	}
+	name, offers, err := r.merchant.Open(s, sess.player.EntityID, evt.TargetID)
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "merchant.open", err)
+		return
+	}
+	r.publishMerchantCatalog(sess.sessionID, evt.CorrelationID, evt.TargetID, name, offers)
+}
+
+func (r *router) handleMerchantBuy(evt gameevents.MerchantBuyRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.merchant == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Merchant system unavailable.")
+		return
+	}
+
+	_, err := r.merchant.Buy(s, sess.player, evt.TargetID, item.ItemDefinitionID(evt.ItemID), evt.Quantity, func() error {
+		if r.persistPlayer == nil {
+			return nil
+		}
+		return r.persistPlayer(s, sess.player)
+	})
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "merchant.buy", err)
+		return
+	}
+
+	publishPlayerInventory(r.bus, s, sess)
+	if name, offers, openErr := r.merchant.Open(s, sess.player.EntityID, evt.TargetID); openErr == nil {
+		r.publishMerchantCatalog(sess.sessionID, evt.CorrelationID, evt.TargetID, name, offers)
+	}
+}
+
+func (r *router) handleMerchantSell(evt gameevents.MerchantSellRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.merchant == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Merchant system unavailable.")
+		return
+	}
+
+	_, err := r.merchant.Sell(s, sess.player, evt.TargetID, evt.Slot, evt.Quantity, func() error {
+		if r.persistPlayer == nil {
+			return nil
+		}
+		return r.persistPlayer(s, sess.player)
+	})
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "merchant.sell", err)
+		return
+	}
+
+	publishPlayerInventory(r.bus, s, sess)
+}
+
+func (r *router) publishMerchantCatalog(sessionID uuid.UUID, correlationID string, targetID uuid.UUID, name string, offers []systems.MerchantOfferState) {
+	views := make([]gameevents.MerchantOfferView, 0, len(offers))
+	for _, o := range offers {
+		summary := buildItemSummaryView(&item.Catalog{
+			ItemDefinitions: map[item.ItemDefinitionID]item.ItemDefinition{o.Definition.ID: o.Definition},
+		}, stage.ItemEntry{
+			DefinitionID: o.Definition.ID,
+			Quantity:     1,
+		})
+		views = append(views, gameevents.MerchantOfferView{
+			Item:  summary,
+			Price: o.Price,
+			Stock: o.Stock,
+		})
+	}
+	r.bus.Publish(gameevents.MerchantCatalogUpdated{
+		SessionID:     sessionID,
+		CorrelationID: correlationID,
+		TargetID:      targetID,
+		Name:          name,
+		Offers:        views,
+	})
+}
+
 func (r *router) requireActiveStage(sessionID uuid.UUID, correlationID string) (*playerSession, *stage.Stage, bool) {
 	sess, ok := r.sessions.getBySession(sessionID)
 	if !ok || sess.player == nil || !sess.disconnectedAt.IsZero() {
@@ -287,6 +634,18 @@ func (r *router) rejectDomainErr(sessionID uuid.UUID, correlationID, action stri
 		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, "Target is not interactable.")
 	case errors.Is(err, stage.ErrOutOfRange):
 		r.reject(sessionID, correlationID, gameevents.RejectionOutOfRange, "Target is out of range.")
+	case errors.Is(err, stage.ErrInventoryFull):
+		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Your inventory is full.")
+	case errors.Is(err, stage.ErrNotEquippable), errors.Is(err, stage.ErrInvalidEquipmentSlot), errors.Is(err, stage.ErrEquipmentSlotEmpty):
+		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
+	case errors.Is(err, stage.ErrInvalidSlot), errors.Is(err, stage.ErrItemNotFound), errors.Is(err, stage.ErrInvalidQuantity), errors.Is(err, stage.ErrInsufficientQuantity):
+		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, err.Error())
+	case errors.Is(err, systems.ErrInsufficientGold):
+		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Not enough gold.")
+	case errors.Is(err, systems.ErrInsufficientStock):
+		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Merchant is out of stock.")
+	case errors.Is(err, systems.ErrOfferNotFound), errors.Is(err, systems.ErrNotMerchant):
+		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
 	default:
 		r.logger.Error("Unexpected error handling gameplay request", logger.String("action", action), logger.Err(err))
 		r.reject(sessionID, correlationID, gameevents.RejectionInternal, "Request could not be processed.")

@@ -14,7 +14,7 @@ To prevent open balance proposals from being treated as settled rules, every rul
 
 1. **Confirmed Principles** — design decisions explicitly agreed upon and ready to guide ongoing design and implementation.
 2. **Provisional Formulas** — proposed numerical formulas, durations, or balance curves that have not yet been validated through playtesting.
-3. **Deferred Mechanics** — decisions deliberately postponed until dependent systems exist or later milestones are reached; they must not be implemented early or assumed to be finalized.
+3. **Deferred Mechanics** — decisions deliberately postponed until dependent systems exist; they must not be implemented early or assumed to be finalized.
 
 This document focuses on game design and gameplay rules. Architectural boundaries are included only where they clarify system responsibilities without prescribing new code structures, packages, or interfaces.
 
@@ -326,7 +326,7 @@ The following walking speed curve is a provisional balance proposal, not a confi
 - Exact attack interval.
 - Exact scaling coefficient.
 - Exact stagger properties.
-- Unarmed skill progression (potential future M4 feature; its final identity and mechanics remain open).
+- Unarmed skill progression (potential future feature; its final identity and mechanics remain open).
 - Hand wraps, knuckles, and other future unarmed equipment.
 
 ---
@@ -397,4 +397,4 @@ The following design boundaries clarify component ownership without prescribing 
 - Individual ability potency exceptions, concrete Stamina/Focus ability costs, and `Disrupted` Focus suppression condition.
 - Sprinting implementation and balance.
 - Carrying capacity formula, exact encumbrance thresholds/penalties, and equipment-weight combat exertion formulas.
-- Unarmed base damage, attack interval, scaling coefficient, stagger properties, M4 skill progression, and future unarmed gear (hand wraps, knuckles).
+- Unarmed base damage, attack interval, scaling coefficient, stagger properties, future unarmed skill progression, and future unarmed gear (hand wraps, knuckles).

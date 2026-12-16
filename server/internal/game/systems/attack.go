@@ -229,6 +229,22 @@ func resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown tim
 	return cooldown, attackRange, damage
 }
 
+// RefreshActiveAttackStats recalculates an attacker's active AttackComponent stats
+// (e.g. after equipping or unequipping a weapon) while keeping AttackCooldownComponent intact.
+func (a *Attack) RefreshActiveAttackStats(s *stage.Stage, attackerID stage.EntityID) {
+	if s == nil || s.ECS == nil {
+		return
+	}
+	attackCmp, ok := stage.Get[stage.AttackComponent](s.ECS, attackerID)
+	if !ok {
+		return
+	}
+	cooldown, attackRange, damage := resolveAttackStats(s, attackerID)
+	attackCmp.Cooldown = cooldown
+	attackCmp.Range = attackRange
+	attackCmp.Damage = damage
+}
+
 func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) error {
 	if s == nil || s.ECS == nil {
 		return fmt.Errorf("stage is nil")

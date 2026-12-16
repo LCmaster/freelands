@@ -57,6 +57,7 @@ func run() error {
 	}
 	var authSvc *auth.Service
 	var charSvc *character.Service
+	var itemStore character.ItemStore
 	switch cfg.DBDriver {
 	case storage.DriverSQLite:
 		startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
@@ -77,10 +78,12 @@ func run() error {
 		}()
 		authSvc = auth.New(authOpts, db.Accounts(), db.Tokens(), auth.NewBcryptHasher(0))
 		charSvc = character.New(db.Characters())
+		itemStore = db.CharacterItems()
 	case storage.DriverMemory:
 		log.Warn("Using ephemeral in-memory storage; accounts and sessions will not survive restart")
 		authSvc = auth.NewInMemory(authOpts)
 		charSvc = character.New(character.NewMemoryCharacterStore())
+		itemStore = character.NewMemoryItemStore()
 	default:
 		err := fmt.Errorf("%w: %q", storage.ErrUnsupportedDriver, cfg.DBDriver)
 		log.Error("Unsupported storage driver", logger.Err(err))
@@ -112,6 +115,7 @@ func run() error {
 		DefaultStage:       cfg.DefaultStage,
 		InboxBufferSize:    cfg.InboxBufferSize,
 		TickLagWarnPercent: cfg.TickLagWarnPercent,
+		ItemStore:          itemStore,
 		Logger:             log.WithModule("game"),
 	}, bus)
 

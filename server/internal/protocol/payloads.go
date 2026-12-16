@@ -241,3 +241,130 @@ type ErrorPayload struct {
 	Code    ErrorCode `json:"code"`
 	Message string    `json:"message"`
 }
+
+type ItemSummarySnapshot struct {
+	DefinitionID string  `json:"definition_id"`
+	InstanceID   string  `json:"instance_id,omitempty"`
+	Name         string  `json:"name"`
+	Category     string  `json:"category,omitempty"`
+	Type         string  `json:"type"`
+	Slot         string  `json:"slot"`
+	Weight       int32   `json:"weight"`
+	MaxStack     int32   `json:"max_stack"`
+	Value        int64   `json:"value"`
+	Quantity     int32   `json:"quantity"`
+	Description  string  `json:"description,omitempty"`
+	BaseDamage   float64 `json:"base_damage,omitempty"`
+	Mitigation   int32   `json:"mitigation,omitempty"`
+}
+
+type InventorySlotSnapshot struct {
+	Slot int                 `json:"slot"`
+	Item ItemSummarySnapshot `json:"item"`
+}
+
+type PlayerInventoryPayload struct {
+	StageID   string                         `json:"stage_id"`
+	EntityID  string                         `json:"entity_id"`
+	Gold      int64                          `json:"gold"`
+	Capacity  int                            `json:"capacity"`
+	Slots     []InventorySlotSnapshot        `json:"slots"`
+	Equipment map[string]ItemSummarySnapshot `json:"equipment"`
+}
+
+type InventoryEquipPayload struct {
+	Slot *int `json:"slot"`
+}
+
+func (p *InventoryEquipPayload) Validate() error {
+	if p.Slot == nil || *p.Slot < 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "slot must be >= 0."}
+	}
+	return nil
+}
+
+type InventoryUnequipPayload struct {
+	Slot string `json:"slot"`
+}
+
+func (p *InventoryUnequipPayload) Validate() error {
+	slot := strings.TrimSpace(p.Slot)
+	if slot == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "slot is required."}
+	}
+	p.Slot = slot
+	return nil
+}
+
+type ContainerTakePayload struct {
+	TargetID string `json:"target_id"`
+	Slot     *int   `json:"slot"`
+}
+
+func (p *ContainerTakePayload) Validate() error {
+	id := strings.TrimSpace(p.TargetID)
+	if id == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "target_id is required."}
+	}
+	if p.Slot == nil || *p.Slot < 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "slot must be >= 0."}
+	}
+	p.TargetID = id
+	return nil
+}
+
+type ContainerResponsePayload struct {
+	TargetID string                  `json:"target_id"`
+	Name     string                  `json:"name"`
+	Items    []InventorySlotSnapshot `json:"items"`
+}
+
+type MerchantBuyPayload struct {
+	TargetID string `json:"target_id"`
+	ItemID   string `json:"item_id"`
+	Quantity *int32 `json:"quantity"`
+}
+
+func (p *MerchantBuyPayload) Validate() error {
+	p.TargetID = strings.TrimSpace(p.TargetID)
+	p.ItemID = strings.TrimSpace(p.ItemID)
+	if p.TargetID == "" || p.ItemID == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "target_id and item_id are required."}
+	}
+	if p.Quantity == nil || *p.Quantity <= 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "quantity must be > 0."}
+	}
+	return nil
+}
+
+type MerchantSellPayload struct {
+	TargetID string `json:"target_id"`
+	Slot     *int   `json:"slot"`
+	Quantity *int32 `json:"quantity"`
+}
+
+func (p *MerchantSellPayload) Validate() error {
+	p.TargetID = strings.TrimSpace(p.TargetID)
+	if p.TargetID == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "target_id is required."}
+	}
+	if p.Slot == nil || *p.Slot < 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "slot must be >= 0."}
+	}
+	if p.Quantity == nil || *p.Quantity <= 0 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "quantity must be > 0."}
+	}
+	return nil
+}
+
+type MerchantOfferSnapshot struct {
+	Item  ItemSummarySnapshot `json:"item"`
+	Price int64               `json:"price"`
+	Stock int32               `json:"stock"`
+}
+
+type MerchantCatalogPayload struct {
+	TargetID string                  `json:"target_id"`
+	Name     string                  `json:"name"`
+	Offers   []MerchantOfferSnapshot `json:"offers"`
+}

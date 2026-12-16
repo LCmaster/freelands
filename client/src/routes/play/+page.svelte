@@ -7,26 +7,23 @@
 	import ConnectionOverlay from '#lib/components/play/ConnectionOverlay.svelte';
 	import DeathOverlay from '#lib/components/play/DeathOverlay.svelte';
 	import InventoryPanel from '#lib/components/play/InventoryPanel.svelte';
+	import LootPanel from '#lib/components/play/LootPanel.svelte';
 	import PlayHud, { type PlayConnectionStatus } from '#lib/components/play/PlayHud.svelte';
 	import ShopPanel from '#lib/components/play/ShopPanel.svelte';
 	import StageChat, { type StageChatMessage } from '#lib/components/play/StageChat.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
 	import { loadSelectedCharacter } from '#lib/characters/selection.ts';
-	import {
-		OUTFITTER_SHOP_OFFERS,
-		addInventoryItem,
-		isMerchantEntity,
-		totalInventoryCount,
-		type InventoryEntry,
-		type ShopOffer
-	} from '#lib/game/shop.ts';
+	import { isMerchantEntity, totalInventoryCount } from '#lib/game/shop.ts';
 	import { GameConnection } from '#lib/net/connection.ts';
 	import {
 		Action,
 		ErrorCode,
 		type EntitySnapshot,
 		type InteractAction,
+		type InventorySlotSnapshot,
+		type ItemSummarySnapshot,
+		type MerchantOfferSnapshot,
 		type ResourceSnapshot,
 		type ServerMessage
 	} from '#lib/protocol/index.ts';
@@ -52,9 +49,18 @@
 	let shopOpen = $state(false);
 	let shopMerchantName = $state('Shop Keeper');
 	let shopGreeting = $state('');
+	let merchantTargetId = $state('');
+	let merchantOffers = $state<MerchantOfferSnapshot[]>([]);
+	let lootOpen = $state(false);
+	let lootTargetId = $state('');
+	let lootName = $state('');
+	let lootItems = $state<InventorySlotSnapshot[]>([]);
 	let inventoryOpen = $state(false);
-	let inventoryItems = $state<InventoryEntry[]>([]);
-	let inventoryCount = $derived(totalInventoryCount(inventoryItems));
+	let playerGold = $state(0);
+	let inventoryCapacity = $state(20);
+	let inventorySlots = $state<InventorySlotSnapshot[]>([]);
+	let playerEquipment = $state<Record<string, ItemSummarySnapshot>>({});
+	let inventoryCount = $derived(totalInventoryCount(inventorySlots));
 
 	let nextMsgId = 1;
 	let nextHitSeq = 1;
@@ -113,6 +119,11 @@
 					attackTargetId = '';
 					recentHits = {};
 					shopOpen = false;
+					merchantTargetId = '';
+					merchantOffers = [];
+					lootOpen = false;
+					lootTargetId = '';
+					lootItems = [];
 					status = 'loading_stage';
 					addLog('system', 'System', `Loading ${msg.payload.stage_name}...`);
 					connection.sendStageLoaded(msg.payload.stage_id);
@@ -247,6 +258,34 @@
 					}
 					break;
 
+				case Action.PlayerInventory:
+					if (!localEntityId || msg.payload.entity_id === localEntityId) {
+						playerGold = msg.payload.gold;
+						inventoryCapacity = msg.payload.capacity;
+						inventorySlots = msg.payload.slots;
+						playerEquipment = msg.payload.equipment;
+					}
+					break;
+
+				case Action.ContainerOpen:
+				case Action.ContainerTake:
+					lootTargetId = msg.payload.target_id;
+					lootName = msg.payload.name;
+					lootItems = msg.payload.items;
+					lootOpen = msg.action === Action.ContainerOpen ? true : msg.payload.items.length > 0;
+					shopOpen = false;
+					break;
+
+				case Action.MerchantCatalog:
+					merchantTargetId = msg.payload.target_id;
+					if (msg.payload.name) {
+						shopMerchantName = msg.payload.name;
+					}
+					merchantOffers = msg.payload.offers;
+					shopOpen = true;
+					lootOpen = false;
+					break;
+
 				case Action.ChatMessage:
 					addLog(
 						msg.payload.character_id === characterId ? 'you' : 'other',
@@ -280,10 +319,23 @@
 					if (msg.payload.success && isMerchantEntity(speaker)) {
 						shopMerchantName = speaker?.name || 'Shop Keeper';
 						shopGreeting = msg.payload.message || '';
+						merchantTargetId = msg.payload.target_id;
 						shopOpen = true;
+						lootOpen = false;
+						connection.sendMerchantOpen(msg.payload.target_id);
 					}
 					break;
 				}
+
+				case Action.ItemPickup:
+					if (!msg.payload.success || msg.payload.message) {
+						addLog(
+							msg.payload.success ? 'system' : 'error',
+							'Interact',
+							msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
+						);
+					}
+					break;
 
 				case Action.TargetAttack:
 					if (!msg.payload.success) {
@@ -385,17 +437,40 @@
 	function handleMove(x: number, z: number) {
 		if (status !== 'in_stage' || isDead) return;
 		shopOpen = false;
+		lootOpen = false;
 		connection.sendMove(x, z);
 	}
 
-	function handleBuyOffer(offer: ShopOffer) {
-		inventoryItems = addInventoryItem(inventoryItems, offer.item);
-		addLog('system', 'Shop', `Picked up ${offer.item.name} from ${shopMerchantName}.`);
+	function handleBuyOffer(offer: MerchantOfferSnapshot) {
+		if (status !== 'in_stage' || isDead || !merchantTargetId) return;
+		connection.sendMerchantBuy(merchantTargetId, offer.item.definition_id, 1);
+	}
+
+	function handleSellSlot(slot: number, quantity: number) {
+		if (status !== 'in_stage' || isDead || !merchantTargetId) return;
+		connection.sendMerchantSell(merchantTargetId, slot, quantity);
+	}
+
+	function handleEquipSlot(slot: number) {
+		if (status !== 'in_stage' || isDead) return;
+		connection.sendEquip(slot);
+	}
+
+	function handleUnequipSlot(slot: string) {
+		if (status !== 'in_stage' || isDead) return;
+		connection.sendUnequip(slot);
+	}
+
+	function handleTakeLoot(slot: number) {
+		if (status !== 'in_stage' || isDead || !lootTargetId) return;
+		connection.sendContainerTake(lootTargetId, slot);
 	}
 
 	function handleWindowKeyDown(event: KeyboardEvent) {
 		if (event.key === 'Escape') {
-			if (shopOpen) {
+			if (lootOpen) {
+				lootOpen = false;
+			} else if (shopOpen) {
 				shopOpen = false;
 			} else if (inventoryOpen) {
 				inventoryOpen = false;
@@ -464,14 +539,30 @@
 				open={shopOpen}
 				merchantName={shopMerchantName}
 				greeting={shopGreeting}
-				offers={OUTFITTER_SHOP_OFFERS}
+				gold={playerGold}
+				offers={merchantOffers}
 				onBuy={handleBuyOffer}
 				onClose={() => (shopOpen = false)}
 			/>
 
+			<LootPanel
+				open={lootOpen}
+				containerName={lootName}
+				items={lootItems}
+				onTake={handleTakeLoot}
+				onClose={() => (lootOpen = false)}
+			/>
+
 			<InventoryPanel
 				open={inventoryOpen}
-				items={inventoryItems}
+				gold={playerGold}
+				capacity={inventoryCapacity}
+				slots={inventorySlots}
+				equipment={playerEquipment}
+				merchantOpen={shopOpen && Boolean(merchantTargetId)}
+				onEquip={handleEquipSlot}
+				onUnequip={handleUnequipSlot}
+				onSell={handleSellSlot}
 				onClose={() => (inventoryOpen = false)}
 			/>
 

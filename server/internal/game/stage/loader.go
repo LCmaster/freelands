@@ -61,6 +61,13 @@ type SpawnSourceDefinition struct {
 	Components      map[string]json.RawMessage `json:"components,omitempty"`
 }
 
+type LootEntryDef struct {
+	ItemID item.ItemDefinitionID `json:"item_id"`
+	Chance float64               `json:"chance"`
+	Min    int32                 `json:"min"`
+	Max    int32                 `json:"max"`
+}
+
 type ArchetypeDef struct {
 	ID         string                     `json:"id"`
 	Name       string                     `json:"name"`
@@ -68,7 +75,7 @@ type ArchetypeDef struct {
 	Category   string                     `json:"category,omitempty"`
 	Model      string                     `json:"model,omitempty"`
 	Thumbnail  string                     `json:"thumbnail,omitempty"`
-	Loot       []json.RawMessage          `json:"loot,omitempty"`
+	Loot       []LootEntryDef             `json:"loot,omitempty"`
 	Components map[string]json.RawMessage `json:"components,omitempty"`
 }
 
@@ -139,6 +146,7 @@ func newComponentRegistry() map[string]componentApplier {
 	registerDataComponent[AttackableComponent](reg)
 	registerDataComponent[AttackStatsComponent](reg)
 	registerDataComponent[SpawnOriginComponent](reg)
+	registerDataComponent[LootContainerComponent](reg)
 	return reg
 }
 
@@ -179,7 +187,7 @@ func LoadCatalog(configuredDir string, items *item.Catalog) (*Catalog, error) {
 
 	reg := newComponentRegistry()
 
-	archetypes, err := loadArchetypes(filepath.Join(dataDir, "archetypes"), reg)
+	archetypes, err := loadArchetypes(filepath.Join(dataDir, "archetypes"), items, reg)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +229,7 @@ func LoadCatalog(configuredDir string, items *item.Catalog) (*Catalog, error) {
 	return catalog, nil
 }
 
-func loadArchetypes(root string, reg map[string]componentApplier) (map[string]ArchetypeDef, error) {
+func loadArchetypes(root string, items *item.Catalog, reg map[string]componentApplier) (map[string]ArchetypeDef, error) {
 	out := make(map[string]ArchetypeDef)
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -269,6 +277,17 @@ func loadArchetypes(root string, reg map[string]componentApplier) (map[string]Ar
 					return fmt.Errorf("archetypes %q: archetype %q: %w", path, arch.ID, err)
 				}
 				scratchStore.DestroyEntity(scratchID)
+				for _, lootEntry := range arch.Loot {
+					if lootEntry.Chance <= 0 || lootEntry.Chance > 1 {
+						return fmt.Errorf("archetypes %q: archetype %q loot %q invalid chance %v", path, arch.ID, lootEntry.ItemID, lootEntry.Chance)
+					}
+					if lootEntry.Min < 1 || lootEntry.Max < lootEntry.Min {
+						return fmt.Errorf("archetypes %q: archetype %q loot %q invalid range [%d..%d]", path, arch.ID, lootEntry.ItemID, lootEntry.Min, lootEntry.Max)
+					}
+					if _, ok := items.Get(lootEntry.ItemID); !ok {
+						return fmt.Errorf("archetypes %q: archetype %q references unknown loot item %q", path, arch.ID, lootEntry.ItemID)
+					}
+				}
 				out[namespace+"/"+arch.ID] = arch
 			}
 
@@ -312,6 +331,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 	}
 
 	stage := New(StageID(parsedID), sf.Slug, sf.Name, sf.Width, sf.Height, archetypes, reg)
+	stage.ItemCatalog = items
 	for spID, sp := range sf.SpawnPoints {
 		if spID == "" {
 			return nil, errors.New("spawn point id cannot be empty")
@@ -355,6 +375,13 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 			}
 			if ent.Kind != "" && ent.Kind != EntityItem {
 				return nil, fmt.Errorf("entity %s with item_id must have kind %q, got %q", eid, EntityItem, ent.Kind)
+			}
+			if itemDef.IsStackable() {
+				if ent.Quantity > itemDef.MaxStack {
+					return nil, fmt.Errorf("entity %s stack quantity %d exceeds max_stack %d", eid, ent.Quantity, itemDef.MaxStack)
+				}
+			} else if ent.Quantity > 1 {
+				return nil, fmt.Errorf("entity %s non-stackable item %q cannot have quantity %d", eid, ent.ItemID, ent.Quantity)
 			}
 			stage.SpawnItem(eid, ent.Name, itemDef, ent.Quantity, ent.Transform.toTransform())
 		} else {
@@ -400,6 +427,34 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		}
 		if err := applyComponents(stage.ECS, eid, ent.Components, reg); err != nil {
 			return nil, fmt.Errorf("entity %s: %w", eid, err)
+		}
+		if lc, hasLC := Get[LootContainerComponent](stage.ECS, eid); hasLC {
+			for i := range lc.Items {
+				entry := &lc.Items[i]
+				if entry.IsEmpty() {
+					continue
+				}
+				def, ok := items.Get(entry.DefinitionID)
+				if !ok {
+					return nil, fmt.Errorf("entity %s loot_container references unknown item %q", eid, entry.DefinitionID)
+				}
+				if entry.Quantity <= 0 {
+					entry.Quantity = 1
+				}
+				if def.IsStackable() {
+					if entry.Quantity > def.MaxStack {
+						return nil, fmt.Errorf("entity %s loot_container item %q quantity %d exceeds max_stack %d", eid, entry.DefinitionID, entry.Quantity, def.MaxStack)
+					}
+					entry.InstanceID = item.ItemID{}
+				} else {
+					if entry.Quantity != 1 {
+						return nil, fmt.Errorf("entity %s loot_container non-stackable item %q must have quantity 1", eid, entry.DefinitionID)
+					}
+					if entry.InstanceID.IsNil() {
+						entry.InstanceID = item.NewItemID()
+					}
+				}
+			}
 		}
 
 		if ent.ParentID != "" {

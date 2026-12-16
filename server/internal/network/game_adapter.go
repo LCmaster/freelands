@@ -259,6 +259,82 @@ func (a *gameAdapter) subscribe() []func() {
 				a.hub.Send(sid, msg)
 			}
 		}),
+		events.On(a.bus, func(evt gameevents.PlayerInventoryUpdated) {
+			slots := make([]protocol.InventorySlotSnapshot, 0, len(evt.Slots))
+			for _, s := range evt.Slots {
+				slots = append(slots, protocol.InventorySlotSnapshot{
+					Slot: s.Slot,
+					Item: encodeItemSummary(s.Item),
+				})
+			}
+			eq := make(map[string]protocol.ItemSummarySnapshot, len(evt.Equipment))
+			for slot, it := range evt.Equipment {
+				eq[slot] = encodeItemSummary(it)
+			}
+			msg, err := protocol.NewEvent(protocol.ActionPlayerInventory, protocol.PlayerInventoryPayload{
+				StageID:   evt.StageID.String(),
+				EntityID:  evt.EntityID.String(),
+				Gold:      evt.Gold,
+				Capacity:  evt.Capacity,
+				Slots:     slots,
+				Equipment: eq,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode player.inventory event", logger.Err(err))
+				return
+			}
+			a.hub.Send(evt.SessionID, msg)
+		}),
+		events.On(a.bus, func(evt gameevents.ContainerResolved) {
+			action, ok := mapContainerAction(evt.Action)
+			if !ok {
+				a.logger.Warn("Ignoring unsupported container action",
+					logger.String("action", evt.Action.String()),
+					logger.String("correlation_id", evt.CorrelationID),
+				)
+				if evt.CorrelationID != "" {
+					a.hub.Send(evt.SessionID, protocol.NewError(evt.CorrelationID, protocol.ErrInternal, "Container response could not be encoded."))
+				}
+				return
+			}
+			items := make([]protocol.InventorySlotSnapshot, 0, len(evt.Items))
+			for _, it := range evt.Items {
+				items = append(items, protocol.InventorySlotSnapshot{
+					Slot: it.Slot,
+					Item: encodeItemSummary(it.Item),
+				})
+			}
+			msg, err := protocol.NewResponse(action, evt.CorrelationID, protocol.ContainerResponsePayload{
+				TargetID: evt.TargetID.String(),
+				Name:     evt.Name,
+				Items:    items,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode container response", logger.String("action", action), logger.Err(err))
+				return
+			}
+			a.hub.Send(evt.SessionID, msg)
+		}),
+		events.On(a.bus, func(evt gameevents.MerchantCatalogUpdated) {
+			offers := make([]protocol.MerchantOfferSnapshot, 0, len(evt.Offers))
+			for _, o := range evt.Offers {
+				offers = append(offers, protocol.MerchantOfferSnapshot{
+					Item:  encodeItemSummary(o.Item),
+					Price: o.Price,
+					Stock: o.Stock,
+				})
+			}
+			msg, err := protocol.NewEvent(protocol.ActionMerchantCatalog, protocol.MerchantCatalogPayload{
+				TargetID: evt.TargetID.String(),
+				Name:     evt.Name,
+				Offers:   offers,
+			})
+			if err != nil {
+				a.logger.Error("Failed to encode merchant.catalog event", logger.Err(err))
+				return
+			}
+			a.hub.Send(evt.SessionID, msg)
+		}),
 	}
 }
 
@@ -314,7 +390,7 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			Text:          req.Text,
 		})
 
-	case protocol.ActionDoorOpen, protocol.ActionDoorClose, protocol.ActionNPCTalk, protocol.ActionTargetAttack:
+	case protocol.ActionDoorOpen, protocol.ActionDoorClose, protocol.ActionNPCTalk, protocol.ActionTargetAttack, protocol.ActionItemPickup, protocol.ActionContainerOpen, protocol.ActionMerchantOpen:
 		req, err := protocol.DecodePayload[protocol.InteractRequestPayload](msg)
 		if err != nil {
 			a.sendDecodeError(sessionID, msg.RequestID, err)
@@ -334,7 +410,93 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.bus.Publish(gameevents.NPCTalkRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
 		case protocol.ActionTargetAttack:
 			a.bus.Publish(gameevents.TargetAttackRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
+		case protocol.ActionItemPickup:
+			a.bus.Publish(gameevents.ItemPickupRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
+		case protocol.ActionContainerOpen:
+			a.bus.Publish(gameevents.ContainerOpenRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
+		case protocol.ActionMerchantOpen:
+			a.bus.Publish(gameevents.MerchantOpenRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
 		}
+
+	case protocol.ActionInventoryEquip:
+		req, err := protocol.DecodePayload[protocol.InventoryEquipPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		a.bus.Publish(gameevents.InventoryEquipRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			Slot:          *req.Slot,
+		})
+
+	case protocol.ActionInventoryUnequip:
+		req, err := protocol.DecodePayload[protocol.InventoryUnequipPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		a.bus.Publish(gameevents.InventoryUnequipRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			Slot:          req.Slot,
+		})
+
+	case protocol.ActionContainerTake:
+		req, err := protocol.DecodePayload[protocol.ContainerTakePayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		targetID, err := uuid.Parse(req.TargetID)
+		if err != nil {
+			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
+			return
+		}
+		a.bus.Publish(gameevents.ContainerTakeRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			TargetID:      targetID,
+			Slot:          *req.Slot,
+		})
+
+	case protocol.ActionMerchantBuy:
+		req, err := protocol.DecodePayload[protocol.MerchantBuyPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		targetID, err := uuid.Parse(req.TargetID)
+		if err != nil {
+			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
+			return
+		}
+		a.bus.Publish(gameevents.MerchantBuyRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			TargetID:      targetID,
+			ItemID:        req.ItemID,
+			Quantity:      *req.Quantity,
+		})
+
+	case protocol.ActionMerchantSell:
+		req, err := protocol.DecodePayload[protocol.MerchantSellPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		targetID, err := uuid.Parse(req.TargetID)
+		if err != nil {
+			a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "target_id must be a valid UUID."))
+			return
+		}
+		a.bus.Publish(gameevents.MerchantSellRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			TargetID:      targetID,
+			Slot:          *req.Slot,
+			Quantity:      *req.Quantity,
+		})
 
 	default:
 		a.hub.Send(sessionID, protocol.NewError(msg.RequestID, protocol.ErrUnknownAction, "Unsupported action."))
@@ -418,6 +580,19 @@ func mapInteractionAction(action gameevents.InteractionAction) (string, bool) {
 		return protocol.ActionTargetAttack, true
 	case gameevents.InteractionItemPickup:
 		return protocol.ActionItemPickup, true
+	case gameevents.InteractionContainerOpen:
+		return protocol.ActionContainerOpen, true
+	default:
+		return "", false
+	}
+}
+
+func mapContainerAction(action gameevents.ContainerAction) (string, bool) {
+	switch action {
+	case gameevents.ContainerActionOpen:
+		return protocol.ActionContainerOpen, true
+	case gameevents.ContainerActionTake:
+		return protocol.ActionContainerTake, true
 	default:
 		return "", false
 	}
@@ -443,5 +618,23 @@ func mapRejectionCode(code gameevents.RejectionCode) protocol.ErrorCode {
 		return protocol.ErrServerBusy
 	default:
 		return protocol.ErrInternal
+	}
+}
+
+func encodeItemSummary(v gameevents.ItemSummaryView) protocol.ItemSummarySnapshot {
+	return protocol.ItemSummarySnapshot{
+		DefinitionID: v.DefinitionID,
+		InstanceID:   v.InstanceID,
+		Name:         v.Name,
+		Category:     v.Category,
+		Type:         v.Type,
+		Slot:         v.Slot,
+		Weight:       v.Weight,
+		MaxStack:     v.MaxStack,
+		Value:        v.Value,
+		Quantity:     v.Quantity,
+		Description:  v.Description,
+		BaseDamage:   v.BaseDamage,
+		Mitigation:   v.Mitigation,
 	}
 }

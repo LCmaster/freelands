@@ -163,6 +163,26 @@
           "y": 0,
           "z": 15
         }
+      },
+      "components": {
+        "interactable": {
+          "action": "container.open",
+          "label": "Search Supply Crate",
+          "range": 3.0
+        },
+        "loot_container": {
+          "name": "Supply Crate",
+          "items": [
+            {
+              "definition_id": "/materials/rat_tail",
+              "quantity": 2
+            },
+            {
+              "definition_id": "/weapons/rusty_dagger",
+              "quantity": 1
+            }
+          ]
+        }
       }
     },
     {

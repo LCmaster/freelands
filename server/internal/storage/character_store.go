@@ -17,7 +17,7 @@ type CharacterStore struct {
 }
 
 func (s *CharacterStore) Create(ctx context.Context, ch character.Character) error {
-	query := s.d.rebind(`INSERT INTO characters (id, account_id, name, name_normalized, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	query := s.d.rebind(`INSERT INTO characters (id, account_id, name, name_normalized, vigor, might, quickness, acuity, resolve, gold, wait_period, last_respecialized_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	_, err := s.db.ExecContext(ctx, query,
 		ch.ID.String(),
 		ch.OwnerID.String(),
@@ -28,6 +28,7 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 		ch.Attributes.Quickness,
 		ch.Attributes.Acuity,
 		ch.Attributes.Resolve,
+		ch.Gold,
 		ch.WaitPeriod,
 		ch.LastRespecializedAt.UTC().UnixNano(),
 		ch.CreatedAt.UTC().UnixNano(),
@@ -43,7 +44,7 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 
 func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) (character.Character, bool, error) {
 	query := s.d.rebind(`
-	SELECT name, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at
+	SELECT name, vigor, might, quickness, acuity, resolve, gold, wait_period, last_respecialized_at, created_at
 	FROM characters
 	WHERE id = ? AND account_id = ?
 	`)
@@ -54,11 +55,12 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 		quickness             int32
 		acuity                int32
 		resolve               int32
+		gold                  int64
 		waitPeriod            uint8
 		lastRespecializedAtNs int64
 		createdAtNs           int64
 	)
-	err := s.db.QueryRowContext(ctx, query, id.String(), accountID.String()).Scan(&name, &vigor, &might, &quickness, &acuity, &resolve, &waitPeriod, &lastRespecializedAtNs, &createdAtNs)
+	err := s.db.QueryRowContext(ctx, query, id.String(), accountID.String()).Scan(&name, &vigor, &might, &quickness, &acuity, &resolve, &gold, &waitPeriod, &lastRespecializedAtNs, &createdAtNs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return character.Character{}, false, nil
 	}
@@ -78,6 +80,7 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 			Acuity:    acuity,
 			Resolve:   resolve,
 		},
+		Gold:                gold,
 		WaitPeriod:          waitPeriod,
 		LastRespecializedAt: time.Unix(0, lastRespecializedAtNs).UTC(),
 		CreatedAt:           time.Unix(0, createdAtNs).UTC(),
@@ -85,7 +88,7 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 }
 
 func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.AccountID) ([]character.Character, error) {
-	query := s.d.rebind(`SELECT id, name, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at FROM characters WHERE account_id=?`)
+	query := s.d.rebind(`SELECT id, name, vigor, might, quickness, acuity, resolve, gold, wait_period, last_respecialized_at, created_at FROM characters WHERE account_id=?`)
 	rows, err := s.db.QueryContext(ctx, query, accountID.String())
 	if err != nil {
 		return nil, fmt.Errorf("list characters: %w", err)
@@ -102,12 +105,13 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 			quickness             int32
 			acuity                int32
 			resolve               int32
+			gold                  int64
 			waitPeriod            uint8
 			lastRespecializedAtNs int64
 			createdAtNs           int64
 		)
 
-		if err := rows.Scan(&id, &name, &vigor, &might, &quickness, &acuity, &resolve, &waitPeriod, &lastRespecializedAtNs, &createdAtNs); err != nil {
+		if err := rows.Scan(&id, &name, &vigor, &might, &quickness, &acuity, &resolve, &gold, &waitPeriod, &lastRespecializedAtNs, &createdAtNs); err != nil {
 			return nil, fmt.Errorf("scan character: %w", err)
 		}
 
@@ -127,6 +131,7 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 				Acuity:    acuity,
 				Resolve:   resolve,
 			},
+			Gold:                gold,
 			WaitPeriod:          waitPeriod,
 			LastRespecializedAt: time.Unix(0, lastRespecializedAtNs).UTC(),
 			CreatedAt:           time.Unix(0, createdAtNs).UTC(),
