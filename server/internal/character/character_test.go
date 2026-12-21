@@ -1,6 +1,7 @@
 package character_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -423,5 +425,82 @@ func TestDerivedCombatAndConditionMultipliers(t *testing.T) {
 				tc.want,
 			)
 		})
+	}
+}
+
+func TestNewCharacterInitializesZeroDisciplines(t *testing.T) {
+	ch, err := character.NewCharacter(
+		character.AccountID(uuid.New()),
+		"Aldric",
+		character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
+	)
+	if err != nil {
+		t.Fatalf("NewCharacter failed: %v", err)
+	}
+	if ch.Disciplines != (progression.Disciplines{}) {
+		t.Fatalf("expected zero disciplines on new character, got %+v", ch.Disciplines)
+	}
+	if !ch.Disciplines.IsValid() {
+		t.Fatal("expected initialized disciplines to be valid")
+	}
+}
+
+func TestServiceAndMemoryStoreUpdateDisciplines(t *testing.T) {
+	ctx := context.Background()
+	store := character.NewMemoryCharacterStore()
+	svc := character.New(store)
+	accID := character.AccountID(uuid.New())
+
+	ch, err := svc.Create(ctx, accID, "Kael", character.CharacterAttributes{
+		Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15,
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+
+	want := progression.Disciplines{
+		HeavyArms:    120,
+		Defense:      250,
+		Blades:       400,
+		Stealth:      50,
+		Marksmanship: 310,
+		Wildcraft:    700,
+		Artifice:     800,
+		Arcana:       999,
+		Restoration:  10,
+	}
+	if err := svc.UpdateDisciplines(ctx, ch.ID, want); err != nil {
+		t.Fatalf("UpdateDisciplines failed: %v", err)
+	}
+
+	got, err := svc.GetByIDAndAccount(ctx, ch.ID, accID)
+	if err != nil {
+		t.Fatalf("GetByIDAndAccount failed: %v", err)
+	}
+	if got.Disciplines != want {
+		t.Fatalf("Disciplines = %+v, want %+v", got.Disciplines, want)
+	}
+
+	if err := svc.UpdateDisciplines(ctx, character.CharacterID(uuid.Nil), want); !errors.Is(err, character.ErrInvalidCharacterId) {
+		t.Fatalf("expected ErrInvalidCharacterId, got %v", err)
+	}
+
+	invalid := want
+	invalid.Blades = 1000
+	if err := svc.UpdateDisciplines(ctx, ch.ID, invalid); !errors.Is(err, character.ErrInvalidDisciplines) {
+		t.Fatalf("expected ErrInvalidDisciplines, got %v", err)
+	}
+	if err := store.Create(ctx, character.Character{
+		ID:          character.NewCharacterID(),
+		OwnerID:     accID,
+		Name:        "BadDisc",
+		Attributes:  ch.Attributes,
+		Disciplines: invalid,
+	}); !errors.Is(err, character.ErrInvalidDisciplines) {
+		t.Fatalf("expected ErrInvalidDisciplines from Create, got %v", err)
+	}
+
+	if err := svc.UpdateDisciplines(ctx, character.NewCharacterID(), want); !errors.Is(err, character.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }

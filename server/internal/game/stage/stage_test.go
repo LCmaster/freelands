@@ -12,6 +12,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -879,5 +880,44 @@ func TestStageLoadItemValidationErrors(t *testing.T) {
 				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
 			}
 		})
+	}
+}
+
+func TestAddPlayerAttachesDisciplinesComponent(t *testing.T) {
+	s := stage.New(stage.NewStageID(), "test", "Test", 20, 20, nil, nil)
+	s.SpawnPoints[stage.DefaultSpawnPoint] = stage.Transform{Position: stage.Vec3{X: 5, Y: 0, Z: 5}}
+
+	ch, err := character.NewCharacter(
+		character.AccountID(uuid.New()),
+		"Ranger",
+		character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
+	)
+	if err != nil {
+		t.Fatalf("NewCharacter failed: %v", err)
+	}
+	ch.Disciplines = progression.Disciplines{
+		HeavyArms:    50,
+		Defense:      100,
+		Blades:       150,
+		Stealth:      200,
+		Marksmanship: 350,
+		Wildcraft:    450,
+		Artifice:     500,
+		Arcana:       650,
+		Restoration:  800,
+	}
+
+	p := &stage.Player{Character: ch}
+	entityID := s.AddPlayer(p, stage.DefaultSpawnPoint)
+	if entityID == uuid.Nil {
+		t.Fatal("AddPlayer returned nil entity ID")
+	}
+
+	got, ok := stage.Get[stage.DisciplinesComponent](s.ECS, entityID)
+	if !ok {
+		t.Fatal("expected DisciplinesComponent to be attached to player entity")
+	}
+	if got.Disciplines != ch.Disciplines {
+		t.Fatalf("DisciplinesComponent = %+v, want %+v", got.Disciplines, ch.Disciplines)
 	}
 }

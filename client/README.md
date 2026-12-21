@@ -13,6 +13,7 @@ client/
 │   │   ├── components/            # Reusable medieval UI kit (ui/) + auth/, lobby/, play/ components
 │   │   ├── data/schema.ts         # Shared TypeScript types for data/stages & archetypes
 │   │   ├── game/                  # Threlte 3D scene, entities, interactables
+│   │   ├── knowledge/             # Mock Knowledge Atlas models, evaluator, dataset, controller, specs
 │   │   ├── net/                   # REST auth/status clients & WebSocket GameConnection
 │   │   └── protocol/              # Protocol codec, actions, error codes, Vitest specs
 │   └── routes/
@@ -50,6 +51,8 @@ Make sure the Go server is running (see `../server/README.md`), open the Vite UR
 - **Right-click / middle-click drag:** Rotate isometric camera
 - **Mouse wheel:** Zoom in / out
 - **`E` key:** Interact with the nearest in-range interactable
+- **`I` key:** Toggle Inventory panel
+- **`K` key:** Toggle Knowledge Atlas (local mock preview)
 
 ## Scripts
 
@@ -59,5 +62,7 @@ pnpm run check                       # SvelteKit sync + svelte-check TypeScript 
 pnpm run lint                        # Prettier + ESLint checks
 pnpm exec vitest run --project server # Run server-environment Vitest unit tests once
 pnpm run test:unit                   # Run Vitest in watch mode
-pnpm run build                       # Production build
+- `pnpm run build` — Production build
+
+See [`../docs/client/knowledge-graph.md`](../docs/client/knowledge-graph.md) for the client Knowledge Atlas architecture and mock data notes.
 ```

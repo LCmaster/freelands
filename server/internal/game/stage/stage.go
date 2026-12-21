@@ -410,6 +410,8 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 		p.Focus = *focus
 	}
 
+	Set(s.ECS, entityID, DisciplinesComponent{Disciplines: p.Character.Disciplines})
+
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
 	Set(s.ECS, entityID, AttackableComponent{})
 

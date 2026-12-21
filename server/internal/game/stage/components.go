@@ -1,6 +1,10 @@
 package stage
 
-import "time"
+import (
+	"time"
+
+	"github.com/LCmaster/freelands/server/internal/progression"
+)
 
 type EntityKind string
 
@@ -84,6 +88,12 @@ type AttributesComponent struct {
 }
 
 func (AttributesComponent) ComponentName() string { return "attributes" }
+
+type DisciplinesComponent struct {
+	Disciplines progression.Disciplines `json:"disciplines"`
+}
+
+func (DisciplinesComponent) ComponentName() string { return "disciplines" }
 
 type DeathComponent struct {
 	KilledBy         EntityID

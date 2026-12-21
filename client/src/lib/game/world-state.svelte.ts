@@ -54,6 +54,7 @@ export class WorldController {
 	lootName = $state('');
 	lootItems = $state<InventorySlotSnapshot[]>([]);
 	inventoryOpen = $state(false);
+	knowledgeOpen = $state(false);
 	inventoryCapacity = $state(20);
 	inventorySlots = $state<InventorySlotSnapshot[]>([]);
 	playerEquipment = $state<Record<string, ItemSummarySnapshot>>({});
@@ -138,6 +139,7 @@ export class WorldController {
 		this.tick = 0;
 		this.isDead = false;
 		this.shopOpen = false;
+		this.knowledgeOpen = false;
 		this.deathMessage = 'You died';
 		this.deathSubtitle = '';
 		this.connection.connect(PUBLIC_WS_URL);
@@ -164,6 +166,14 @@ export class WorldController {
 
 	closeInventory = (): void => {
 		this.inventoryOpen = false;
+	};
+
+	toggleKnowledge = (): void => {
+		this.knowledgeOpen = !this.knowledgeOpen;
+	};
+
+	closeKnowledge = (): void => {
+		this.knowledgeOpen = false;
 	};
 
 	closeShop = (): void => {
@@ -228,7 +238,9 @@ export class WorldController {
 
 	handleKeyDown = (event: KeyboardEvent): void => {
 		if (event.key === 'Escape') {
-			if (this.lootOpen) {
+			if (this.knowledgeOpen) {
+				this.knowledgeOpen = false;
+			} else if (this.lootOpen) {
 				this.lootOpen = false;
 			} else if (this.shopOpen) {
 				this.shopOpen = false;
@@ -237,7 +249,6 @@ export class WorldController {
 			}
 			return;
 		}
-		if (event.key !== 'i' && event.key !== 'I') return;
 		const active = document.activeElement;
 		if (
 			active instanceof HTMLInputElement ||
@@ -246,7 +257,11 @@ export class WorldController {
 		) {
 			return;
 		}
-		this.inventoryOpen = !this.inventoryOpen;
+		if (event.key === 'i' || event.key === 'I') {
+			this.inventoryOpen = !this.inventoryOpen;
+		} else if (event.key === 'k' || event.key === 'K') {
+			this.knowledgeOpen = !this.knowledgeOpen;
+		}
 	};
 
 	private entityLabel(id: string): string {
@@ -301,6 +316,7 @@ export class WorldController {
 	private resetTransientConnectionState(): void {
 		this.isDead = false;
 		this.shopOpen = false;
+		this.knowledgeOpen = false;
 		this.attackTargetId = '';
 		this.recentHits = {};
 		this.consumableCooldownUntil = 0;

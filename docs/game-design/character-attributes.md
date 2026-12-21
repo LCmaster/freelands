@@ -48,7 +48,7 @@ Freelands defines five character attributes:
 - All five attributes start at `10`.
 - Players have `25` points available for distribution, bringing the total allocated attribute sum to `75`.
 - Every attribute must remain within `10` to `25` inclusive, and all attributes must satisfy the allocation rules.
-- Traditional character levels and XP are not part of the current progression direction. Skills are the primary progression system.
+- Traditional character levels, generic character XP, and predefined classes are not part of Freelands. Practical discipline proficiency, knowledge discovery, and technique specialization form the character progression system (see [Game Design Document §5](../GDD.md#5-character-progression)).
 
 ### Provisional Rules
 
@@ -326,7 +326,7 @@ The following walking speed curve is a provisional balance proposal, not a confi
 - Exact attack interval.
 - Exact scaling coefficient.
 - Exact stagger properties.
-- Unarmed skill progression (potential future feature; its final identity and mechanics remain open).
+- Unarmed discipline/proficiency progression (potential future feature; its identity and relationship to the nine initial disciplines remain open).
 - Hand wraps, knuckles, and other future unarmed equipment.
 
 ---
@@ -368,7 +368,7 @@ The following design boundaries clarify component ownership without prescribing 
 
 ### Confirmed Principles
 
-- Five attributes (`Vigor`, `Might`, `Quickness`, `Acuity`, `Resolve`), bounded `10–25`, starting at `10` each, `25` distributable points, `75` total; skills (not traditional levels/XP) are the primary progression system.
+- Five attributes (`Vigor`, `Might`, `Quickness`, `Acuity`, `Resolve`), bounded `10–25`, starting at `10` each, `25` distributable points, `75` total; discipline proficiency, knowledge discovery, and technique specialization (not traditional levels/XP) form the progression system.
 - Non-goals and scopes for each attribute (Vigor grants no general mitigation; Quickness grants no walking speed, raw damage, dodge distance, or first-strike initiative; Acuity governs crit severity rather than crit frequency and crit multipliers do not automatically extend secondary effect durations; Resolve reduces mental condition durations rather than potency or periodic damage).
 - Three resources (`Health`, `Stamina`, `Focus`): basic attacks never cost Stamina and Stamina never blocks basic attacks; block prevents Stamina regen; Focus regenerates continuously without spend delay, continues while casting, is uninterrupted by ordinary damage, and persists across encounters.
 - Precision: `int32` Health, `float64` internal damage calculation, no intermediate rounding, single `math.Round` on application, minimum `1` damage on successful hits.
@@ -397,4 +397,4 @@ The following design boundaries clarify component ownership without prescribing 
 - Individual ability potency exceptions, concrete Stamina/Focus ability costs, and `Disrupted` Focus suppression condition.
 - Sprinting implementation and balance.
 - Carrying capacity formula, exact encumbrance thresholds/penalties, and equipment-weight combat exertion formulas.
-- Unarmed base damage, attack interval, scaling coefficient, stagger properties, future unarmed skill progression, and future unarmed gear (hand wraps, knuckles).
+- Unarmed base damage, attack interval, scaling coefficient, stagger properties, future unarmed discipline/proficiency progression, and future unarmed gear (hand wraps, knuckles).

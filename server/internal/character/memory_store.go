@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"sync"
+
+	"github.com/LCmaster/freelands/server/internal/progression"
 )
 
 type MemoryCharacterStore struct {
@@ -27,6 +29,9 @@ func normalizeName(name string) string {
 }
 
 func (s *MemoryCharacterStore) Create(_ context.Context, ch Character) error {
+	if !ch.Disciplines.IsValid() {
+		return ErrInvalidDisciplines
+	}
 	key := normalizeName(ch.Name)
 	ch.Name = strings.TrimSpace(ch.Name)
 
@@ -67,6 +72,26 @@ func (s *MemoryCharacterStore) ListByAccount(_ context.Context, accountID Accoun
 		}
 	}
 	return out, nil
+}
+
+func (s *MemoryCharacterStore) UpdateDisciplines(_ context.Context, id CharacterID, disciplines progression.Disciplines) error {
+	if id.IsNil() {
+		return ErrInvalidCharacterId
+	}
+	if !disciplines.IsValid() {
+		return ErrInvalidDisciplines
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	ch, ok := s.byID[id]
+	if !ok {
+		return ErrNotFound
+	}
+	ch.Disciplines = disciplines
+	s.byID[id] = ch
+	return nil
 }
 
 func (s *MemoryCharacterStore) DeleteByIDAndAccount(_ context.Context, id CharacterID, accountID AccountID) error {

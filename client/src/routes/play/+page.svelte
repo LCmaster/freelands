@@ -4,6 +4,7 @@
 	import ConnectionOverlay from '#lib/components/play/ConnectionOverlay.svelte';
 	import DeathOverlay from '#lib/components/play/DeathOverlay.svelte';
 	import InventoryPanel from '#lib/components/play/InventoryPanel.svelte';
+	import KnowledgeAtlasModal from '#lib/components/knowledge/KnowledgeAtlasModal.svelte';
 	import LootPanel from '#lib/components/play/LootPanel.svelte';
 	import PlayHud from '#lib/components/play/PlayHud.svelte';
 	import ShopPanel from '#lib/components/play/ShopPanel.svelte';
@@ -39,7 +40,7 @@
 				attackTargetId={world.attackTargetId}
 				recentHits={world.recentHits}
 				stageSize={STAGE_SIZE}
-				interactive={world.status === 'in_stage' && !world.isDead}
+				interactive={world.status === 'in_stage' && !world.isDead && !world.knowledgeOpen}
 				onMove={world.move}
 				onInteract={world.interact}
 			/>
@@ -54,6 +55,8 @@
 				inventoryCount={world.inventoryCount}
 				inventoryOpen={world.inventoryOpen}
 				onToggleInventory={world.toggleInventory}
+				knowledgeOpen={world.knowledgeOpen}
+				onToggleKnowledge={world.toggleKnowledge}
 				onReturnToLobby={world.returnToLobby}
 				onLogout={() => void world.logout()}
 			/>
@@ -98,6 +101,8 @@
 				onDrop={world.dropSlot}
 				onClose={world.closeInventory}
 			/>
+
+			<KnowledgeAtlasModal open={world.knowledgeOpen} onClose={world.closeKnowledge} />
 
 			<StageChat
 				messages={world.messages}

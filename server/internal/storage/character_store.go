@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/progression"
 )
 
 type CharacterStore struct {
@@ -16,9 +17,23 @@ type CharacterStore struct {
 	d  dialect
 }
 
+var _ character.CharacterRepository = (*CharacterStore)(nil)
+
 func (s *CharacterStore) Create(ctx context.Context, ch character.Character) error {
-	query := s.d.rebind(`INSERT INTO characters (id, account_id, name, name_normalized, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	_, err := s.db.ExecContext(ctx, query,
+	if !ch.Disciplines.IsValid() {
+		return character.ErrInvalidDisciplines
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin create character tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	charQuery := s.d.rebind(`INSERT INTO characters (id, account_id, name, name_normalized, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	_, err = tx.ExecContext(ctx, charQuery,
 		ch.ID.String(),
 		ch.OwnerID.String(),
 		strings.TrimSpace(ch.Name),
@@ -38,14 +53,47 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 		}
 		return fmt.Errorf("insert character: %w", err)
 	}
+
+	discQuery := s.d.rebind(`
+		INSERT INTO character_disciplines (
+			character_id,
+			heavy_arms, defense, blades,
+			stealth, marksmanship, wildcraft,
+			artifice, arcana, restoration
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`)
+	if _, err := tx.ExecContext(ctx, discQuery,
+		ch.ID.String(),
+		ch.Disciplines.HeavyArms,
+		ch.Disciplines.Defense,
+		ch.Disciplines.Blades,
+		ch.Disciplines.Stealth,
+		ch.Disciplines.Marksmanship,
+		ch.Disciplines.Wildcraft,
+		ch.Disciplines.Artifice,
+		ch.Disciplines.Arcana,
+		ch.Disciplines.Restoration,
+	); err != nil {
+		return fmt.Errorf("insert character disciplines: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit create character tx: %w", err)
+	}
 	return nil
 }
 
 func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) (character.Character, bool, error) {
 	query := s.d.rebind(`
-	SELECT name, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at
-	FROM characters
-	WHERE id = ? AND account_id = ?
+		SELECT
+			c.name, c.vigor, c.might, c.quickness, c.acuity, c.resolve,
+			c.wait_period, c.last_respecialized_at, c.created_at,
+			d.heavy_arms, d.defense, d.blades,
+			d.stealth, d.marksmanship, d.wildcraft,
+			d.artifice, d.arcana, d.restoration
+		FROM characters c
+		INNER JOIN character_disciplines d ON d.character_id = c.id
+		WHERE c.id = ? AND c.account_id = ?
 	`)
 	var (
 		name                  string
@@ -57,8 +105,15 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 		waitPeriod            uint8
 		lastRespecializedAtNs int64
 		createdAtNs           int64
+		disc                  progression.Disciplines
 	)
-	err := s.db.QueryRowContext(ctx, query, id.String(), accountID.String()).Scan(&name, &vigor, &might, &quickness, &acuity, &resolve, &waitPeriod, &lastRespecializedAtNs, &createdAtNs)
+	err := s.db.QueryRowContext(ctx, query, id.String(), accountID.String()).Scan(
+		&name, &vigor, &might, &quickness, &acuity, &resolve,
+		&waitPeriod, &lastRespecializedAtNs, &createdAtNs,
+		&disc.HeavyArms, &disc.Defense, &disc.Blades,
+		&disc.Stealth, &disc.Marksmanship, &disc.Wildcraft,
+		&disc.Artifice, &disc.Arcana, &disc.Restoration,
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return character.Character{}, false, nil
 	}
@@ -78,6 +133,7 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 			Acuity:    acuity,
 			Resolve:   resolve,
 		},
+		Disciplines:         disc,
 		WaitPeriod:          waitPeriod,
 		LastRespecializedAt: time.Unix(0, lastRespecializedAtNs).UTC(),
 		CreatedAt:           time.Unix(0, createdAtNs).UTC(),
@@ -85,7 +141,17 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 }
 
 func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.AccountID) ([]character.Character, error) {
-	query := s.d.rebind(`SELECT id, name, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at FROM characters WHERE account_id=?`)
+	query := s.d.rebind(`
+		SELECT
+			c.id, c.name, c.vigor, c.might, c.quickness, c.acuity, c.resolve,
+			c.wait_period, c.last_respecialized_at, c.created_at,
+			d.heavy_arms, d.defense, d.blades,
+			d.stealth, d.marksmanship, d.wildcraft,
+			d.artifice, d.arcana, d.restoration
+		FROM characters c
+		INNER JOIN character_disciplines d ON d.character_id = c.id
+		WHERE c.account_id = ?
+	`)
 	rows, err := s.db.QueryContext(ctx, query, accountID.String())
 	if err != nil {
 		return nil, fmt.Errorf("list characters: %w", err)
@@ -105,9 +171,16 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 			waitPeriod            uint8
 			lastRespecializedAtNs int64
 			createdAtNs           int64
+			disc                  progression.Disciplines
 		)
 
-		if err := rows.Scan(&id, &name, &vigor, &might, &quickness, &acuity, &resolve, &waitPeriod, &lastRespecializedAtNs, &createdAtNs); err != nil {
+		if err := rows.Scan(
+			&id, &name, &vigor, &might, &quickness, &acuity, &resolve,
+			&waitPeriod, &lastRespecializedAtNs, &createdAtNs,
+			&disc.HeavyArms, &disc.Defense, &disc.Blades,
+			&disc.Stealth, &disc.Marksmanship, &disc.Wildcraft,
+			&disc.Artifice, &disc.Arcana, &disc.Restoration,
+		); err != nil {
 			return nil, fmt.Errorf("scan character: %w", err)
 		}
 
@@ -127,6 +200,7 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 				Acuity:    acuity,
 				Resolve:   resolve,
 			},
+			Disciplines:         disc,
 			WaitPeriod:          waitPeriod,
 			LastRespecializedAt: time.Unix(0, lastRespecializedAtNs).UTC(),
 			CreatedAt:           time.Unix(0, createdAtNs).UTC(),
@@ -137,6 +211,59 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 	}
 
 	return characters, nil
+}
+
+func (s *CharacterStore) UpdateDisciplines(ctx context.Context, id character.CharacterID, disciplines progression.Disciplines) error {
+	if id.IsNil() {
+		return character.ErrInvalidCharacterId
+	}
+	if !disciplines.IsValid() {
+		return character.ErrInvalidDisciplines
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin update disciplines tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	query := s.d.rebind(`
+		UPDATE character_disciplines
+		SET
+			heavy_arms = ?, defense = ?, blades = ?,
+			stealth = ?, marksmanship = ?, wildcraft = ?,
+			artifice = ?, arcana = ?, restoration = ?
+		WHERE character_id = ?
+	`)
+	res, err := tx.ExecContext(ctx, query,
+		disciplines.HeavyArms,
+		disciplines.Defense,
+		disciplines.Blades,
+		disciplines.Stealth,
+		disciplines.Marksmanship,
+		disciplines.Wildcraft,
+		disciplines.Artifice,
+		disciplines.Arcana,
+		disciplines.Restoration,
+		id.String(),
+	)
+	if err != nil {
+		return fmt.Errorf("update character disciplines: %w", err)
+	}
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update character disciplines rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return character.ErrNotFound
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit update disciplines tx: %w", err)
+	}
+	return nil
 }
 
 func (s *CharacterStore) DeleteByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) error {

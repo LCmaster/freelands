@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -17,6 +18,7 @@ var (
 	ErrInvalidAccountId         = errors.New("character: invalid account id")
 	ErrInvalidCharacterId       = errors.New("character: invalid id")
 	ErrInvalidAttributes        = errors.New("character: invalid attributes")
+	ErrInvalidDisciplines       = errors.New("character: invalid disciplines")
 	ErrRespecializationCooldown = errors.New("character: respecialization is on cooldown")
 )
 
@@ -122,9 +124,10 @@ type Character struct {
 	ID      CharacterID `json:"id"`
 	OwnerID AccountID   `json:"owner"`
 
-	Name                string              `json:"name"`
-	Attributes          CharacterAttributes `json:"attributes"`
-	WaitPeriod          uint8               `json:"wait_period"`
+	Name                string                  `json:"name"`
+	Attributes          CharacterAttributes     `json:"attributes"`
+	Disciplines         progression.Disciplines `json:"disciplines"`
+	WaitPeriod          uint8                   `json:"wait_period"`
 	LastRespecializedAt time.Time           `json:"last_respecialized_at"`
 
 	CreatedAt time.Time `json:"created_at"`
@@ -168,6 +171,7 @@ func NewCharacter(accountId AccountID, name string, attr CharacterAttributes) (C
 		OwnerID:             accountId,
 		Name:                name,
 		Attributes:          attr,
+		Disciplines:         progression.Disciplines{},
 		WaitPeriod:          0,
 		LastRespecializedAt: createdAt,
 		CreatedAt:           createdAt,

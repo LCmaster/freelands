@@ -1,0 +1,168 @@
+<script lang="ts">
+	import DisciplineLedgerBar from './DisciplineLedgerBar.svelte';
+	import KnowledgeGraphCanvas from './KnowledgeGraphCanvas.svelte';
+	import NodeInspectPanel from './NodeInspectPanel.svelte';
+	import MetalButton from '#lib/components/ui/MetalButton.svelte';
+	import PlaqueHeader from '#lib/components/ui/PlaqueHeader.svelte';
+	import { KnowledgeGraphController } from '#lib/knowledge/controller.svelte.ts';
+	import { MOCK_DATA_BANNER } from '#lib/knowledge/mock-data.ts';
+	import { findAdjacentSeam } from '#lib/knowledge/radial-layout.ts';
+	import type { DisciplinePresentation } from '#lib/knowledge/types.ts';
+
+	interface Props {
+		open: boolean;
+		onClose: () => void;
+	}
+
+	let { open, onClose }: Props = $props();
+
+	const controller = new KnowledgeGraphController();
+
+	let canvasWidth = $state(0);
+	let canvasHeight = $state(0);
+
+	let disciplinesById = $derived.by(() => {
+		const map: Record<string, DisciplinePresentation> = {};
+		for (const discipline of controller.dataset.disciplines) {
+			map[discipline.id] = discipline;
+		}
+		return map;
+	});
+
+	let nodeNamesById = $derived.by(() => {
+		const map: Record<string, string> = {};
+		for (const node of controller.dataset.nodes) {
+			map[node.id] = node.name;
+		}
+		return map;
+	});
+
+	let selectedSeam = $derived(
+		controller.selectedNode
+			? findAdjacentSeam(controller.selectedNode.node.disciplineIds, controller.dataset)
+			: null
+	);
+
+	function handleSelectAndFocus(nodeId: string) {
+		controller.focusNode(nodeId, canvasWidth, canvasHeight);
+	}
+
+	function handleSelectSector(disciplineId: string) {
+		const willActivate = controller.disciplineFilterId !== disciplineId;
+		controller.toggleDisciplineFilter(disciplineId);
+		if (willActivate) {
+			controller.focusSector(disciplineId, canvasWidth, canvasHeight);
+		}
+	}
+
+	function handleResetHub(width: number, height: number) {
+		controller.clearDisciplineFilter();
+		controller.fitToViewport(width, height);
+	}
+</script>
+
+{#if open}
+	<div
+		role="dialog"
+		aria-modal="true"
+		aria-label="Knowledge Atlas"
+		tabindex="-1"
+		onwheel={(e) => e.stopPropagation()}
+		onpointerdown={(e) => e.stopPropagation()}
+		class="fixed inset-0 z-40 flex items-center justify-center bg-[#070605]/80 p-2 sm:p-4"
+	>
+		<div
+			class="fl-frame-iron-brass fl-wood flex h-[calc(100vh-1.5rem)] max-h-[920px] w-full max-w-[1440px] flex-col overflow-hidden sm:h-[calc(100vh-2.5rem)]"
+		>
+			<!-- Atlas Top Beam -->
+			<header
+				class="fl-rivet-rail flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4"
+			>
+				<div class="flex items-center gap-3">
+					<PlaqueHeader title="KNOWLEDGE ATLAS" as="h2" size="sm" />
+					<span
+						class="hidden rounded-xs border border-[#9e7744]/75 bg-[#2a1f14]/95 px-2.5 py-1 text-[10px] font-medium tracking-wide text-[#f0d290] md:inline-flex"
+					>
+						{MOCK_DATA_BANNER}
+					</span>
+				</div>
+
+				<div class="flex items-center gap-2">
+					<MetalButton variant="iron" size="sm" onclick={controller.resetSimulation}>
+						Reset Simulation
+					</MetalButton>
+					<MetalButton variant="crimson" size="sm" onclick={onClose}>Close</MetalButton>
+				</div>
+			</header>
+
+			<!-- Compact mobile mock banner -->
+			<div
+				class="border-b border-[#5e472c] bg-[#2a1e12] px-3 py-1 text-center text-[10px] font-medium text-[#edd091] md:hidden"
+			>
+				{MOCK_DATA_BANNER}
+			</div>
+
+			<!-- 9-Discipline Ledger Bar -->
+			<DisciplineLedgerBar
+				disciplines={controller.dataset.disciplines}
+				triads={controller.dataset.triads}
+				proficiencies={controller.characterState.proficiencies}
+				activeFilterId={controller.disciplineFilterId}
+				highestStratum={controller.highestStratum}
+				globalCapacity={controller.globalCapacity}
+				discoveredNodeCount={controller.discoveredNodeCount}
+				totalNodeCount={controller.dataset.nodes.length}
+				onToggleFilter={handleSelectSector}
+				onClearFilter={controller.clearDisciplineFilter}
+			/>
+
+			<!-- Main Atlas Body: Interactive Graph Canvas + Node Inspection Panel -->
+			<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
+				<div class="min-h-[340px] min-w-0 p-2">
+					<KnowledgeGraphCanvas
+						nodes={controller.dataset.nodes}
+						connections={controller.dataset.connections}
+						layout={controller.layout}
+						{disciplinesById}
+						evaluatedNodes={controller.evaluatedNodes}
+						proficiencies={controller.characterState.proficiencies}
+						highestStratum={controller.highestStratum}
+						globalCapacity={controller.globalCapacity}
+						selectedNodeId={controller.selectedNodeId}
+						hoveredNodeId={controller.hoveredNodeId}
+						connectedNodeIds={controller.connectedNodeIds}
+						disciplineFilterId={controller.disciplineFilterId}
+						panX={controller.panX}
+						panY={controller.panY}
+						zoom={controller.zoom}
+						onPanBy={controller.panBy}
+						onZoomAtPoint={controller.zoomAtPoint}
+						onZoomIn={controller.zoomIn}
+						onZoomOut={controller.zoomOut}
+						onInitViewport={controller.initViewport}
+						onFit={controller.fitToViewport}
+						onSelectNode={controller.selectNode}
+						onSelectSector={handleSelectSector}
+						onResetHub={handleResetHub}
+						onHoverNode={controller.setHoveredNode}
+						onResize={(w, h) => {
+							canvasWidth = w;
+							canvasHeight = h;
+						}}
+					/>
+				</div>
+
+				<NodeInspectPanel
+					selectedNode={controller.selectedNode}
+					{selectedSeam}
+					{disciplinesById}
+					{nodeNamesById}
+					simulationNotice={controller.simulationNotice}
+					onSelectNode={handleSelectAndFocus}
+					onSimulateDiscoverNode={controller.simulateDiscoverNode}
+					onSimulateDiscoverTechnique={controller.simulateDiscoverTechnique}
+				/>
+			</div>
+		</div>
+	</div>
+{/if}

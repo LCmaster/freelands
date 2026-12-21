@@ -1,6 +1,10 @@
 package character
 
-import "context"
+import (
+	"context"
+
+	"github.com/LCmaster/freelands/server/internal/progression"
+)
 
 type Service struct {
 	repository CharacterRepository
@@ -43,6 +47,16 @@ func (s *Service) GetByIDAndAccount(ctx context.Context, id CharacterID, account
 
 func (s *Service) ListByAccount(ctx context.Context, accountID AccountID) ([]Character, error) {
 	return s.repository.ListByAccount(ctx, accountID)
+}
+
+func (s *Service) UpdateDisciplines(ctx context.Context, id CharacterID, disciplines progression.Disciplines) error {
+	if id.IsNil() {
+		return ErrInvalidCharacterId
+	}
+	if !disciplines.IsValid() {
+		return ErrInvalidDisciplines
+	}
+	return s.repository.UpdateDisciplines(ctx, id, disciplines)
 }
 
 func (s *Service) DeleteByIDAndAccount(ctx context.Context, id CharacterID, accountID AccountID) error {

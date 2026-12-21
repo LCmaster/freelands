@@ -14,6 +14,8 @@
 		inventoryCount?: number;
 		inventoryOpen?: boolean;
 		onToggleInventory?: () => void;
+		knowledgeOpen?: boolean;
+		onToggleKnowledge?: () => void;
 		onReturnToLobby: () => void;
 		onLogout: () => void;
 	}
@@ -28,6 +30,8 @@
 		inventoryCount = 0,
 		inventoryOpen = false,
 		onToggleInventory,
+		knowledgeOpen = false,
+		onToggleKnowledge,
 		onReturnToLobby,
 		onLogout
 	}: Props = $props();
@@ -66,6 +70,17 @@
 					onclick={onToggleInventory}
 				>
 					{inventoryCount > 0 ? `Inventory (${inventoryCount})` : 'Inventory'}
+				</MetalButton>
+			{/if}
+			{#if onToggleKnowledge}
+				<MetalButton
+					variant={knowledgeOpen ? 'brass' : 'iron'}
+					size="sm"
+					disabled={loggingOut}
+					title="Open Knowledge Atlas (K)"
+					onclick={onToggleKnowledge}
+				>
+					Knowledge
 				</MetalButton>
 			{/if}
 			<MetalButton variant="iron" size="sm" disabled={loggingOut} onclick={onReturnToLobby}>
