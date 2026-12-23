@@ -125,7 +125,7 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 	it('spaces nodes strictly by individual proficiency requirement even inside the same stratum', () => {
 		const layout = computeRadialLayout(MOCK_KNOWLEDGE_DATASET);
 
-		// Defense Novice stratum: Brace (0) < Shield Bash (50) < Steady Footing (150)
+		// Defense Novice stratum: Brace (0) < Shield Bash (58) < Steady Footing (143)
 		expect(layout.nodesById['defense_brace'].radius).toBeLessThan(
 			layout.nodesById['defense_shield_bash'].radius
 		);
@@ -140,10 +140,11 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 
 		expect(shieldCharge.seamId).toBe('heavy_arms__defense');
 		expect(shieldCharge.angle).toBeCloseTo(layout.seamsById['heavy_arms__defense'].angle, 6);
-		expect(parryingStance.radius).toBeCloseTo(radiusForProficiency(200), 6);
-		expect(shieldCharge.radius).toBeCloseTo(radiusForProficiency(250), 6);
-		expect(shieldCharge.radius).toBeCloseTo(riposte.radius, 6);
+		expect(parryingStance.radius).toBeCloseTo(radiusForProficiency(212), 6);
+		expect(shieldCharge.radius).toBeCloseTo(radiusForProficiency(243), 6);
 		expect(shieldCharge.radius).toBeGreaterThan(parryingStance.radius);
+		expect(riposte.radius).toBeCloseTo(radiusForProficiency(263), 6);
+		expect(riposte.radius).toBeGreaterThan(shieldCharge.radius);
 	});
 
 	it('is completely independent of input node ordering', () => {
@@ -222,36 +223,36 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 			nodes: [
 				...MOCK_KNOWLEDGE_DATASET.nodes,
 				{
-					id: 'test_blade_250_a',
-					name: 'Blade 250 A',
+					id: 'test_blade_263_a',
+					name: 'Blade 263 A',
 					shortSummary: 'Test node',
 					description: 'Same-requirement pure node A',
 					disciplineIds: ['blades'],
-					disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 250 }],
+					disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 263 }],
 					prerequisiteNodeIds: [],
 					techniqueIds: [],
 					position: { x: 0, y: 0 }
 				},
 				{
-					id: 'test_blade_250_b',
-					name: 'Blade 250 B',
+					id: 'test_blade_263_b',
+					name: 'Blade 263 B',
 					shortSummary: 'Test node',
 					description: 'Same-requirement pure node B',
 					disciplineIds: ['blades'],
-					disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 250 }],
+					disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 263 }],
 					prerequisiteNodeIds: [],
 					techniqueIds: [],
 					position: { x: 0, y: 0 }
 				},
 				{
-					id: 'test_seam_juggernaut_250_extra',
-					name: 'Juggernaut 250 Extra',
+					id: 'test_seam_juggernaut_243_extra',
+					name: 'Juggernaut 243 Extra',
 					shortSummary: 'Test seam node',
 					description: 'Same-requirement seam node',
 					disciplineIds: ['heavy_arms', 'defense'],
 					disciplineRequirements: [
-						{ disciplineId: 'heavy_arms', minProficiency: 250 },
-						{ disciplineId: 'defense', minProficiency: 250 }
+						{ disciplineId: 'heavy_arms', minProficiency: 243 },
+						{ disciplineId: 'defense', minProficiency: 243 }
 					],
 					prerequisiteNodeIds: [],
 					techniqueIds: [],
@@ -262,19 +263,17 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 
 		const layout = computeRadialLayout(dataset);
 		const riposte = layout.nodesById['blades_riposte'];
-		const bladeA = layout.nodesById['test_blade_250_a'];
-		const bladeB = layout.nodesById['test_blade_250_b'];
+		const bladeA = layout.nodesById['test_blade_263_a'];
+		const bladeB = layout.nodesById['test_blade_263_b'];
 		const juggBase = layout.nodesById['seam_heavy_arms__defense_shield_charge'];
-		const juggExtra = layout.nodesById['test_seam_juggernaut_250_extra'];
-		const jugg350 = layout.nodesById['seam_heavy_arms__defense_staggering_wall'];
+		const juggExtra = layout.nodesById['test_seam_juggernaut_243_extra'];
+		const jugg358 = layout.nodesById['seam_heavy_arms__defense_staggering_wall'];
 
 		// Identical proficiency requirement => exact same progression radius (zero radial staggering)
-		const targetR = riposte.radius;
-		expect(bladeA.radius).toBeCloseTo(targetR, 6);
-		expect(bladeB.radius).toBeCloseTo(targetR, 6);
-		expect(juggBase.radius).toBeCloseTo(targetR, 6);
-		expect(juggExtra.radius).toBeCloseTo(targetR, 6);
-		expect(jugg350.radius).toBeGreaterThan(targetR);
+		expect(bladeA.radius).toBeCloseTo(riposte.radius, 6);
+		expect(bladeB.radius).toBeCloseTo(riposte.radius, 6);
+		expect(juggExtra.radius).toBeCloseTo(juggBase.radius, 6);
+		expect(jugg358.radius).toBeGreaterThan(juggBase.radius);
 
 		// Lateral positions remain distinct and evenly spaced
 		expect(Math.abs(normalizeAngle(bladeA.angle - riposte.angle))).toBeGreaterThan(0.05);
@@ -352,9 +351,9 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 		expect(zeroExtra.radius).toBeCloseTo(quickSlash.radius, 6);
 		expect(Math.abs(normalizeAngle(zeroExtra.angle - quickSlash.angle))).toBeGreaterThan(0.05);
 
-		expect(aegis.radius).toBeCloseTo(astral.radius, 6);
 		expect(maxA.radius).toBeCloseTo(maxB.radius, 6);
-		expect(maxA.radius).toBeGreaterThan(astral.radius);
+		expect(aegis.radius).toBeGreaterThan(astral.radius);
+		expect(maxA.radius).toBeGreaterThan(aegis.radius);
 		expect(Math.abs(normalizeAngle(maxA.angle - maxB.angle))).toBeGreaterThan(0.01);
 	});
 });

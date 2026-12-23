@@ -1,7 +1,7 @@
 # FREELANDS
 ## Game Design Document
 
-**Version:** 0.5  
+**Version:** 0.6  
 **Status:** Living design document  
 **Genre:** 3D Isometric Fantasy MMORPG  
 **Platform:** Web Browser  
@@ -248,62 +248,106 @@ Different introductions may lead to different tutorial situations or small intro
 
 ## 5.1 Core Progression Philosophy
 
-Freelands has **no character levels**, **no generic character XP progression**, and **no predefined character classes**.
+Freelands has **no character levels**, **no generic character XP**, and **no predefined character classes**.
 
-Players are not assigned to fixed archetypes such as warrior, mage, archer, or blacksmith. Instead, a character's capabilities are shaped by four distinct, interacting pillars:
+Players are not assigned to fixed archetypes such as warrior, mage, archer, or blacksmith. Instead, a character's capabilities are shaped by distinct, interacting concepts that must not be conflated:
 
-1. **Attributes** — innate capabilities allocated at creation and adjustable via respecialization (see [Section 5.9](#59-relationship-with-character-attributes)).
-2. **Disciplines & Proficiency** — accumulated practical expertise developed independently through gameplay activities (see [Section 5.2](#52-disciplines-and-proficiency)).
-3. **Knowledge Map & Techniques** — discovered knowledge nodes and specialized capabilities selected as an active loadout (see [Sections 5.4](#54-knowledge-discovery-and-the-knowledge-map)–[5.7](#57-technique-behavior-and-lifecycle)).
-4. **Equipment** — gear that provides base stats, protection, and determines which specialized techniques are currently usable (see [Section 5.8](#58-equipment-and-technique-compatibility)).
+- **Attributes:** Innate character capabilities (allocated at creation and adjustable via respecialization; see [Section 5.9](#59-relationship-with-character-attributes)).
+- **Disciplines:** Areas of learned mastery.
+- **Proficiency:** Measures development within a discipline.
+- **Knowledge:** What a character has discovered.
+- **Techniques:** Specialized capabilities acquired through discovery.
+- **Equipment:** Determines available tools and technique compatibility (see [Section 5.8](#58-equipment-and-technique-compatibility)).
 
 The progression loop is:
 
-**Gameplay → Proficiency → Knowledge Discovery → Specialization → Experimentation → Mastery**
+**Gameplay → Proficiency → Discovery → Specialization → Experimentation → Mastery → Further Discovery**
 
 ```mermaid
 flowchart LR
     Gameplay["Gameplay"] --> Proficiency["Proficiency"]
-    Proficiency --> Knowledge["Knowledge Discovery"]
-    Knowledge --> Specialization["Specialization"]
+    Proficiency --> Discovery["Discovery"]
+    Discovery --> Specialization["Specialization"]
     Specialization --> Experimentation["Experimentation"]
     Experimentation --> Mastery["Mastery"]
+    Mastery --> FurtherDiscovery["Further Discovery"]
 ```
 
-Characters develop independently in different disciplines through relevant gameplay activities. Techniques are capabilities that characters discover and specialize in — they are **not** the foundation of discipline progression. A character can advance discipline proficiency without discovering, equipping, or using techniques.
-
-### Anti-Grind Philosophy
-
-Progression should reward meaningful, varied, and challenging activity rather than repetitive exploitation:
-
-- Low-complexity repetition should not dominate advancement over challenging or varied play.
-- Meaningful accomplishments — discovering a resource or location, defeating a dangerous enemy, completing a difficult crafting project, or learning a new knowledge node — deserve greater weight than mindless repetition.
-- Non-combat professions and peaceful activities remain first-class paths of progression.
-
-Exact diminishing-returns curves and proficiency award formulas remain unresolved (see [Section 5.10](#510-progression-implementation-status-and-unresolved-decisions)).
+Characters develop proficiency by performing meaningful gameplay actions. Proficiency improves their capabilities and provides access to knowledge. Techniques are capabilities that characters discover and specialize in — they are **not** the foundation of discipline progression. A character can advance discipline proficiency without discovering, equipping, or using techniques.
 
 ## 5.2 Disciplines and Proficiency
 
-Freelands initially defines **nine disciplines**. This count is a deliberate game-design decision and is not intended to be casually expanded.
+Freelands defines **nine canonical disciplines**. This count is a deliberate game-design decision and is not intended to be casually expanded.
 
-A **discipline** represents an independent field of practical knowledge and expertise developed through relevant gameplay activities. Disciplines:
+> [!IMPORTANT]
+> **Defense has been removed and replaced by Unarmed.** Unarmed is one of the nine canonical disciplines, not an additional tenth discipline. Basic blocking and defensive capabilities do not require investment in a Defense discipline.
+
+The nine canonical disciplines are:
+
+1. **Heavy Arms**
+2. **Blades**
+3. **Stealth**
+4. **Marksmanship**
+5. **Wildcraft**
+6. **Artifice**
+7. **Arcana**
+8. **Restoration**
+9. **Unarmed**
+
+A **discipline** represents an independent field of learned mastery developed through relevant gameplay activities. Disciplines:
 
 - Progress independently of one another.
 - Maintain their own persisted proficiency record for each character.
+- Scale mastery benefits directly from proficiency (see [Section 5.3](#53-strata-specialization-capacity-and-discipline-mastery)).
 - Provide prerequisites for knowledge discovery and techniques.
 - Constrain specialization investments across a character's loadout.
 - Remain independent of character attributes, equipment, and character classes.
 
-> [!NOTE]
-> **Unresolved documentation item:** Agreed design examples reference **Blades**, **Defense**, and **Heavy Arms**, but the complete canonical list of all nine initial discipline names is not yet recorded in repository documentation and remains to be finalized/recovered. Do not assume legacy illustrative skill names or legacy `Artisanry` references represent the confirmed nine-discipline list.
+### The Clockwise Discipline Ring and Adjacent Seams
+
+The nine disciplines form a closed clockwise ring:
+
+**Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed → Heavy Arms**
+
+```mermaid
+flowchart LR
+    HA["Heavy Arms"] --> BL["Blades"]
+    BL --> ST["Stealth"]
+    ST --> MK["Marksmanship"]
+    MK --> WC["Wildcraft"]
+    WC --> AF["Artifice"]
+    AF --> AR["Arcana"]
+    AR --> RS["Restoration"]
+    RS --> UN["Unarmed"]
+    UN --> HA
+```
+
+Adjacent disciplines form **knowledge seams**. These seam identities are descriptive themes, **not** character classes:
+
+| Adjacent disciplines | Seam identity |
+|---|---|
+| **Heavy Arms + Blades** | Knight / Vanguard |
+| **Blades + Stealth** | Assassin / Rogue |
+| **Stealth + Marksmanship** | Sniper / Stalker |
+| **Marksmanship + Wildcraft** | Ranger / Hunter |
+| **Wildcraft + Artifice** | Trapper / Alchemist |
+| **Artifice + Arcana** | Spellwright / Enchanter |
+| **Arcana + Restoration** | Sage / Mystic |
+| **Restoration + Unarmed** | Ascetic / Monk |
+| **Unarmed + Heavy Arms** | Brawler / Grappler |
 
 ### Proficiency
 
-Every character has exactly **nine** independently persisted proficiency records, each initialized to `0`.
+Every character has exactly **nine** independently persisted discipline proficiency values, each initialized to `0`.
 
-Proficiency is stored as an integer representing **tenths** (`0 <= proficiency < 1000`), with a maximum stored value of `999`:
+- **Range:** `0–999`.
+- **Storage type:** `uint16`.
+- All nine records are initialized for every character.
+- **Missing discipline records are integrity errors**, not implicit zero values.
+- The **client** displays proficiency as the stored value divided by ten, with **one decimal place** (`0.0–99.9`).
+- **Server-side** comparisons use the original integer values (`0–999`).
 
-| Stored value | Display value |
+| Stored value (`uint16`) | Display value |
 |---:|---:|
 | `0` | `0.0` |
 | `125` | `12.5` |
@@ -312,9 +356,32 @@ Proficiency is stored as an integer representing **tenths** (`0 <= proficiency <
 | `800` | `80.0` |
 | `999` | `99.9` |
 
-Proficiency represents accumulated practical expertise, not a character level or generic XP pool. Detailed proficiency award formulas, gain probabilities, and progression curves are **unresolved** and are not specified here.
+Proficiency measures accumulated development within a discipline, not a character level or generic XP pool.
 
-## 5.3 Strata and Specialization Capacity
+### Proficiency Awards
+
+Proficiency advances through meaningful, successfully resolved gameplay outcomes:
+
+- Awards are **fixed and authored per qualifying action**.
+- **One award is granted per resolved action**, not per affected target or damage tick.
+- The **server authoritatively determines** whether an action qualifies.
+- Actions that produce **no meaningful outcome do not qualify**.
+- Rewards **do not scale automatically** with damage dealt, healing magnitude, or target strength.
+- There are **no pity timers** or artificial progression guarantees.
+
+Examples of qualifying outcomes include:
+
+- Successful attacks.
+- Meaningful mitigation.
+- Effective healing.
+- Successful gathering.
+- Tracking discoveries.
+- Trap activations.
+- Meaningful stealth outcomes.
+
+Final award values, progression pacing, and whether any additional anti-farming rules are needed remain open (see [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions)).
+
+## 5.3 Strata, Specialization Capacity, and Discipline Mastery
 
 ### Strata
 
@@ -340,42 +407,134 @@ A character's **global specialization capacity** is determined by the **highest 
 | **Veteran** | `90` |
 | **Elite** | `100` |
 
-This is a **single global capacity shared across the character's entire loadout**, not a separate capacity per discipline. Capacity reaches its maximum (`100`) at proficiency `800` (upon reaching Elite). Advancing proficiency beyond `800` does not increase global specialization capacity, although higher proficiency continues to satisfy discipline requirements and specialization allocations.
+This is a **single global capacity shared across the character's entire loadout**, not a separate capacity per discipline. Capacity reaches its maximum (`100`) at proficiency `800` (upon reaching Elite). Additional proficiency beyond `800` continues improving discipline mastery and satisfying discipline requirements/allocations, but does **not** increase specialization capacity.
+
+### Locked Discipline Mastery Catalogue
+
+Each of the nine disciplines grants **two mastery benefits**. Numerical mastery effects scale linearly from proficiency `0` to `999`:
+
+```text
+Mastery multiplier = Proficiency / 999
+```
+
+At proficiency `999`, the character receives the listed maximum bonus.
+
+| Discipline | Primary mastery | Secondary mastery |
+|---|---|---|
+| **Heavy Arms** | `+40%` heavy weapon damage | `+25%` armor penetration |
+| **Blades** | `+30%` blade damage | `−25%` stamina cost for blade techniques |
+| **Unarmed** | Proficiency-scaled unarmed base damage | `−25%` stamina cost for unarmed techniques |
+| **Stealth** | Reduced detection likelihood | `+35%` ambush damage from concealment |
+| **Marksmanship** | `+30%` ranged weapon damage | Improved ranged attack accuracy |
+| **Wildcraft** | Improved gathering and foraging outcomes | `+30%` wilderness technique effectiveness |
+| **Artifice** | `+35%` trap and alchemical item potency | Improved repair and coating efficiency |
+| **Arcana** | `+35%` spell potency | `−25%` resource cost for arcane spells |
+| **Restoration** | `+35%` healing potency | `−25%` resource cost for restoration techniques |
+
+#### Attribute and resource interactions
+
+- **Heavy Arms** damage mastery stacks **additively** with **Might**.
+- **Blades** damage mastery stacks **additively** with **Might**.
+- **Unarmed** base damage scales with Unarmed proficiency, with **Might** applied afterward.
+- **Artifice** alchemical potency stacks **additively** with **Acuity**.
+- **Arcana** potency stacks **additively** with **Acuity**.
+- **Restoration** healing potency stacks **additively** with **Acuity**.
+- **Blades** and **Unarmed** technique cost reductions affect **Stamina**.
+- **Arcana** and **Restoration** technique cost reductions affect **Focus**.
+- **Stamina** represents physical exertion; **Focus** represents magical effort.
+- Basic auto-attacks are **stamina-free**; techniques consume their respective resources.
+
+Explicit exclusions — discipline masteries do **not** introduce:
+
+- Stamina generation from attacks.
+- Passive stagger mastery.
+- Passive interruption.
+- Armor bypass for Unarmed.
+- Reactive combat mechanics as mastery effects.
+
+#### Unarmed damage scaling
+
+Unarmed damage must scale its **base damage** with Unarmed proficiency (`Proficiency / 999`), rather than relying exclusively on multiplying a tiny fixed bare-hand damage value. **Might** scaling is applied afterward. The exact Novice and Elite base damage endpoints are not yet finalized (see [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions)).
+
+#### Qualitative mastery effects
+
+The following mastery effects are conceptually established, but their exact formulas and numerical values are deferred until their associated systems are implemented:
+
+- **Stealth** detection likelihood.
+- **Marksmanship** accuracy.
+- **Wildcraft** gathering and foraging outcomes.
+- **Artifice** repair and coating efficiency.
 
 ## 5.4 Knowledge Discovery and the Knowledge Map
 
 The **knowledge map** is the system through which characters discover new knowledge and gain access to techniques.
 
-Knowledge is organized into **knowledge nodes** connected as a **graph** rather than a simple linear tree:
+### Graph Structure
 
-- Nodes may have multiple connections and support hybrid progression paths linking different disciplines.
-- A node can have requirements spanning multiple disciplines and may also depend on other knowledge nodes.
-- **Knowledge discovery** and **technique discovery/eligibility** are distinct concepts.
-- A knowledge node's requirements and the requirements of a technique it makes available are **separate checks** and must not be collapsed into one.
-- A single technique may potentially be made available through multiple different knowledge nodes.
-- Knowledge nodes and techniques are not interchangeable concepts.
+The knowledge map comprises **117 total nodes**:
 
-For example, a knowledge node may require Blades proficiency `65` and provide access to a technique that independently requires Blades proficiency `65`. Another knowledge node at a higher proficiency threshold may also provide access to that same technique.
+- **81 pure-discipline nodes:** `9` per discipline.
+- **36 adjacent-seam nodes:** `4` per seam.
+
+**Pure-discipline node distribution (per discipline):**
+
+| Stratum | Nodes per discipline |
+|---|---:|
+| **Novice** | `3` |
+| **Apprentice** | `2` |
+| **Adept** | `2` |
+| **Veteran** | `1` |
+| **Elite** | `1` |
+
+**Seam-node distribution (per adjacent seam):**
+
+| Stratum | Nodes per seam |
+|---|---:|
+| **Apprentice** | `2` |
+| **Adept** | `1` |
+| **Elite** | `1` |
+
+### Graph Rules
+
+- The knowledge map is a **graph**, not a linear tree.
+- Nodes can connect to multiple other nodes and support hybrid progression paths linking different disciplines.
+- Nodes may require proficiency in multiple disciplines.
+- **Seam discovery requires practice in both adjacent disciplines.**
+- Connections represent **knowledge relationships**, not necessarily prerequisites.
+- **Discovered knowledge remains permanently discovered.**
+- Multiple nodes may unlock the same technique.
+- **Knowledge nodes and techniques are separate concepts.**
+- Node requirements and technique requirements are **independently validated** and must not be collapsed into one check.
 
 ```mermaid
 flowchart LR
-    NodeA["Knowledge Node A (Blades 65)"] --> TechX["Technique X (requires Blades 65)"]
-    NodeB["Knowledge Node B (Higher Threshold)"] --> TechX
-    NodeC["Hybrid Node (Blades + Defense)"] --> TechY["Hybrid Technique Y"]
+    NodeA["Pure Node A (Blades)"] --> TechX["Technique X (independent Blades req.)"]
+    NodeB["Seam Node B (Heavy Arms + Blades)"] --> TechX
+    NodeC["Seam Node C (Blades + Stealth)"] --> TechY["Hybrid Technique Y"]
     NodeA --> NodeC
 ```
 
-The exact knowledge map topology, discovery triggers (such as books, teachers, exploration, experimentation, or quests), and permanence rules remain unresolved (see [Section 5.10](#510-progression-implementation-status-and-unresolved-decisions)).
+### Pending Graph Revisions (Defense → Unarmed)
+
+Because **Defense** was replaced by **Unarmed**, the following portions of the 117-node graph require redesign while preserving the 81 + 36 = 117 structure and stratum distributions:
+
+1. The **nine pure-discipline Unarmed nodes**.
+2. The **Heavy Arms + Blades** seam (4 nodes).
+3. The **Restoration + Unarmed** seam (4 nodes).
+4. The **Unarmed + Heavy Arms** seam (4 nodes).
+
+Final node definitions, technique names, and proficiency requirements for Unarmed and these three affected seams are **pending design** (see [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions)).
+
+The client knowledge graph uses radial discipline ordering following the canonical clockwise ring: **Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed → Heavy Arms**.
 
 ## 5.5 Techniques and Specialization
 
-**Techniques** are specific capabilities that characters discover and choose to **specialize** in. **Specialized means equipped**: a character's selected techniques form their current **loadout**.
+**Techniques** are specific capabilities that characters discover through knowledge progression and choose to **specialize** in. **Specialized means equipped**: a character's selected techniques form their current **loadout**.
 
 ### Technique Slots
 
-- A character may specialize in a maximum of **five (5)** techniques.
-- All five slots count toward the same 5-slot limit; passive and sustained techniques are **not** free additional slots.
-- There is exactly **one (1) passive technique slot**, and it **occupies one of the five available slots**. There is no separate sixth passive slot.
+- A character may equip a maximum of **five (5)** techniques.
+- All five slots count toward the same 5-slot limit; passive and sustained techniques occupy a slot and are **not** free additional slots.
 
 ### Technique Costs and Discipline Allocations
 
@@ -386,38 +545,37 @@ Each technique defines:
 - Its own **proficiency requirements** (checked independently from knowledge node requirements).
 - **Discovery requirements** (must be discovered before specialization).
 
-For a **hybrid technique**, its global specialization cost is charged **only once**, while each of its discipline allocations is checked independently against that discipline's proficiency.
+For a **hybrid technique**, its global specialization cost is counted **once**, even when multiple disciplines contribute to its allocations. Each discipline allocation is checked independently against that discipline's proficiency.
 
-**Example — Hybrid technique:**
+**Example — Hybrid technique (illustrative):**
 
 | Property | Value |
 |---|---:|
 | Global cost | `50` |
+| Heavy Arms allocation | `25` |
 | Blades allocation | `25` |
-| Defense allocation | `25` |
 
-This technique consumes **`50` global capacity** (not `100`), while the character must also have sufficient **Blades** and **Defense** proficiency to cover their respective `25`-point allocations.
+This technique consumes **`50` global capacity** (not `100`), while the character must also have sufficient **Heavy Arms** and **Blades** proficiency to cover their respective `25`-point allocations.
 
 ### Loadout Validation
 
 A proposed loadout must be validated as a whole against **all six** rules:
 
-1. Every selected technique has been discovered.
-2. All technique proficiency requirements are satisfied.
-3. No more than five techniques are selected (including at most one in the passive slot within those five).
-4. No technique is selected more than once.
+1. Every technique has been discovered.
+2. All technique proficiency requirements are met.
+3. No more than five techniques are equipped.
+4. No duplicate techniques.
 5. Total global specialization cost does not exceed the character's global specialization capacity.
-6. Total allocation for each discipline does not exceed that discipline's proficiency.
+6. Per-discipline allocations do not exceed the corresponding discipline proficiency.
 
 ## 5.6 Loadout Management and Places of Contemplation
 
-Characters change their specialized techniques at a **Place of Contemplation**.
+Loadouts can only be changed at designated **Places of Contemplation**.
 
-Loadout replacement is strictly **atomic**:
+Loadout updates are strictly **atomic**:
 
-- The entire proposed loadout is validated together against all rules in [Section 5.5](#loadout-validation).
-- If validation and persistence succeed, the complete replacement is applied.
-- If validation or persistence fails, the previous loadout remains unchanged.
+- Either the entire proposed configuration is validated (against all rules in [Section 5.5](#loadout-validation)) and accepted, or nothing changes.
+- Any validation or persistence failure must preserve the previous loadout.
 
 Partial loadout updates are not supported.
 
@@ -427,25 +585,20 @@ Technique **selection (specialization)**, **activation/triggering**, **sustained
 
 Different techniques follow different execution lifecycles:
 
-- **Reactive techniques:** Execute automatically when their trigger conditions are met. For example, *Shadow Step* can automatically activate when its triggering condition occurs.
-- **Sustained techniques:** Remain active over time and may be manually deactivated so the player can manage cooldowns and activation timing. For example, *Light Orb* can be switched off rather than remaining active continuously.
-- **Passive-slot techniques:** Do not all execute automatically or share identical behavior. For example:
-  - *Shadow Step* reacts automatically to a trigger.
-  - *Light Orb* may require explicit activation to summon it.
-  - A blessing-like modifier can apply its attribute bonus while equipped.
+- **One-time techniques:** Activate and resolve once.
+- **Sustained techniques:** Can be activated and deactivated (for example, to manage cooldowns and activation timing).
+- **Passive / reactive techniques:** Operate according to their individual behavior (for example, reacting automatically when a trigger condition occurs or applying an ongoing modifier while equipped).
 
 ### Temporary Effects and Independent Lifecycles
 
-Already-applied temporary effects have lifecycles **independent** of the character's current loadout.
-
-For example, if a character activates *Blessing of the Gods* to gain `+5 Vigor` for 30 seconds and then swaps techniques at a Place of Contemplation while the blessing is active, the active blessing does **not** disappear. Changing the loadout never retroactively cancels an already-applied temporary effect.
+Technique effects already applied to a character have lifecycles **independent** of subsequent loadout changes. Changing techniques at a Place of Contemplation never retroactively cancels an already-applied temporary effect.
 
 ## 5.8 Equipment and Technique Compatibility
 
-Equipment and technique specialization are separate systems:
+Equipment and technique specialization are independent systems:
 
-- Equipping or removing an item does **not** automatically change the character's specialized techniques.
-- Equipment can determine whether a specialized technique is **currently usable**. For example, a character who specializes in *Riposte* and equips an axe may find *Riposte* unavailable for use if it requires a compatible weapon, yet *Riposte* remains in the loadout.
+- Equipping or removing an item does **not** automatically change the character's loadout.
+- Equipment may make a specialized technique **unavailable** until compatible equipment is equipped. For example, a character can keep *Riposte* specialized while equipping an incompatible weapon, but cannot use *Riposte* until compatible equipment is equipped.
 - Using equipment can advance discipline proficiency **independently** of technique usage. For example, successfully using an axe can advance *Heavy Arms* proficiency without equipping or activating any technique.
 
 ## 5.9 Relationship with Character Attributes
@@ -454,22 +607,22 @@ Freelands uses five character attributes rather than conventional RPG attributes
 
 Attributes and disciplines are fundamentally different progression concepts and must not be merged:
 
-- **Attributes** represent **innate capabilities** allocated at character creation (adjustable via respecialization) that influence gameplay calculations.
-- **Disciplines** represent **accumulated practical expertise** developed through play.
+- **Attributes** represent **innate character capabilities** allocated at creation (adjustable via respecialization) that influence gameplay calculations.
+- **Disciplines** represent **areas of learned mastery** developed through play.
 
-| Attribute | Identity | Primary responsibilities |
-|---|---|---|
-| **Vigor** | Endurance | Maximum Health, Stamina capacity and regeneration, physical condition resistance (bleeding, physical poison, wounds) |
-| **Might** | Force | Physical weapon damage scaling (melee and bow), stagger/posture, carrying capacity |
-| **Quickness** | Tempo | Attack tempo, bow draw tempo, casting tempo, recovery and combat responsiveness |
-| **Acuity** | Precision | Critical damage severity, perception, Arcana/Alchemy potency (including healing and beneficial magic) |
-| **Resolve** | Composure | Focus capacity and regeneration, mental condition duration reduction (fear, confusion, curses, hexes) |
+| Attribute | Identity |
+|---|---|
+| **Vigor** | Health, stamina, physical endurance |
+| **Might** | Physical damage, impact, carrying capacity |
+| **Quickness** | Action tempo, recovery, evasion |
+| **Acuity** | Critical severity, perception, Arcana/Alchemy, healing magnitude |
+| **Resolve** | Focus and mental resilience |
 
 ### Mechanical Boundaries
 
 - **Vigor** does not grant general damage or armor mitigation.
-- **Might** does not govern hit chance or dodge.
-- **Quickness** does not directly increase ordinary walking speed, raw physical damage, dodge distance, or first-strike initiative.
+- **Might** does not exclusively determine attack success and does not govern dodge.
+- **Quickness** contributes to **evasion**, though evasion is not exclusively determined by Quickness. Quickness does not directly increase ordinary walking speed, raw physical damage, dodge distance, or first-strike initiative.
 - **Acuity** governs critical **severity** (not critical frequency) and does not grant Focus regeneration or blanket crafting quality bonuses.
 - **Resolve** does not increase raw damage or directly reduce the potency or periodic damage of mental conditions.
 - Relevant **crafting discipline proficiency**, rather than Acuity, determines crafting quality. Potential future interactions between attributes and crafting remain undecided.
@@ -488,31 +641,51 @@ Attributes are not permanently locked to the initial character creation allocati
 - Respecialization introduces no monetary cost, respecialization currencies, permanent penalties, or partial redistribution restrictions.
 - Respecialization must not alter discipline proficiency, discovered knowledge, specialized techniques, or other accumulated character progress.
 
-## 5.10 Progression Implementation Status and Unresolved Decisions
+## 5.10 M4 Implementation Order, Status, and Unresolved Decisions
+
+### Agreed M4 Implementation Order
+
+1. **Disciplines and proficiency** (foundation — required before everything else).
+2. **Proficiency awards**.
+3. **Knowledge graph and discovery**.
+4. **Techniques and specialization**.
+5. **Equipment compatibility**.
+6. **Client presentation and integration**.
+
+Disciplines and proficiency come before techniques because techniques are **not** required for discipline progression.
+
+### Current Implementation Status
 
 | Category | Status | Details |
 |---|---|---|
 | Five attributes (`10–25`, sum `75`) & derived stat math | **Implemented** | Persisted in `internal/character` with creation validation, `MaxHealth`/`MaxStamina`/`StaminaRegen`/`MaxFocus`/`FocusRegen`, Might weapon scaling, and Quickness action speed. See [character-attributes.md](game-design/character-attributes.md) for which formulas remain provisional. |
 | Attribute respecialization cooldown (`7` days, first free) | **Implemented (domain)** / **Planned (world)** | Enforced in `character.Character.Respecialize`; in-world Temple interaction is deferred until the Temple system exists. |
 | Inventory, equipment, weapon profiles, armor mitigation, loot, consumables, merchants | **Implemented** | Server-authoritative item/equipment systems with SQL persistence (`character_items`) and client UI. |
-| Progression types (`Stratum`, `Discipline`, `Proficiency`) | **Work in progress** | Initial Go structs exist in `server/internal/progression/discipline.go`, not yet wired to gameplay, storage, or protocol. |
-| Nine disciplines, proficiency persistence, Strata derivation, global capacity | **Agreed design (planned)** | Not yet implemented in server storage, gameplay systems, or client UI. |
-| Knowledge map graph & discovery | **Agreed design (planned)** | Not yet implemented. |
-| Techniques, 5-slot loadout (incl. 1 passive slot), Places of Contemplation | **Agreed design (planned)** | Not yet implemented. |
-| Technique lifecycles (reactive/sustained/passive), independent temporary effects, equipment usability gating | **Agreed design (planned)** | Not yet implemented. |
+| Disciplines & proficiency (`internal/progression`, `character_disciplines`, `DisciplinesComponent`) | **Implemented (migration pending)** | Nine-discipline ring, `uint16` `0–999` persistence, backfill migration, missing-row integrity errors, and ECS attachment exist, but still reference the removed `Defense` discipline pending migration to `Unarmed`. |
+| Client radial Knowledge Graph prototype | **Prototype (migration pending)** | Interactive radial wheel exists using local mock data (`client/src/lib/knowledge/`); still reflects the legacy `Defense` discipline and seams pending Unarmed redesign and server integration. |
+| Discipline masteries & hidden dice combat resolution | **Agreed design (not yet implemented)** | Mastery catalogue and resolution principles settled; combat formulas and mastery wiring remain to be implemented. |
+| Proficiency awards | **Agreed design (not yet implemented)** | Award philosophy settled; exact award values and pacing remain open. |
+| Knowledge map discovery, techniques, 5-slot loadout, Places of Contemplation, equipment compatibility | **Agreed design (not yet implemented)** | Rules settled; pending Unarmed/seam node definitions and server implementation. |
 
-### Unresolved Design Decisions
+### Explicitly Unresolved Items
 
-The following questions remain genuinely open and must not be assumed settled:
+The following items remain open design work and must not be silently resolved during implementation or documentation edits:
 
-1. **Complete nine-discipline list:** Only *Blades*, *Defense*, and *Heavy Arms* appear in current agreed examples. The remaining discipline names (and whether legacy names such as *Artisanry* are included) are not yet documented in the repository.
-2. **Proficiency award rules:** Exact proficiency gain formulas, probabilities, diminishing returns, and anti-grind curves are undecided.
-3. **Proficiency reduction/redistribution:** Now that the earlier `300.0` global cap and `UP`/`LOCK`/`DOWN` controls have been discarded, whether discipline proficiency can ever decrease or be reset remains undecided.
-4. **Knowledge map details:** Exact graph topology, discovery sources/triggers (books, teachers, exploration, experimentation, quests), and whether discovered knowledge is permanent.
-5. **Technique catalogue and balance:** Full technique list, rules for the four non-passive slots, per-technique global costs, discipline allocations, weapon/equipment compatibility requirements, resource costs (Stamina/Focus), and cooldowns.
-6. **Places of Contemplation:** World placement, lore framing, and access requirements (e.g., settlements, temples, shrines, wilderness).
-7. **Profession and unarmed mapping:** How non-combat professions (crafting, gathering, trading) and unarmed combat map onto the nine initial disciplines.
-8. **Magical affinity:** Whether magical affinity ([Section 7.5](#75-magical-affinity)) remains a distinct mechanic or is superseded by disciplines together with Acuity and Resolve.
+1. **Exact proficiency award values and progression pacing.**
+2. **Exact combat resolution formulas and probability distributions** (for the hidden dice-resolution model).
+3. **Unarmed Novice and Elite base damage values.**
+4. **Qualitative mastery formulas** for Stealth detection, Marksmanship accuracy, Wildcraft gathering/foraging, and Artifice repair/coating.
+5. **Final Unarmed knowledge-node definitions and requirements** (the 9 pure-discipline Unarmed nodes).
+6. **Revised knowledge nodes for the three affected seams** (`Heavy Arms + Blades`, `Restoration + Unarmed`, `Unarmed + Heavy Arms`).
+7. **Migration policy for existing `Defense` proficiency and knowledge data.**
+8. **Final technique catalogue and specialization costs** (including compatibility requirements, resource costs, and cooldowns).
+
+Additional broader progression questions still open:
+
+- Discovery sources/triggers for knowledge nodes (books, teachers, exploration, experimentation, quests).
+- Whether discipline proficiency can ever decrease or reset.
+- World placement and access requirements for Places of Contemplation.
+- Whether magical affinity ([Section 7.5](#75-magical-affinity)) remains a distinct mechanic.
 
 ---
 
@@ -530,10 +703,11 @@ Combat should allow different approaches while maintaining meaningful strengths,
 
 ## 6.2 Primary Combat Tools
 
-Characters can equip one active primary combat tool at a time.
+Characters can fight unarmed or equip one active primary combat tool at a time.
 
 Examples include:
 
+- Unarmed fighting (empty main hand, governed by the **Unarmed** discipline).
 - Swords.
 - Axes.
 - Bows.
@@ -544,7 +718,34 @@ A character cannot actively use a conventional weapon and a grimoire simultaneou
 
 Equipment does not automatically change a character's disciplines or specialized techniques, though the active tool determines which compatible techniques are currently usable and which discipline gains proficiency through use (see [Section 5.8](#58-equipment-and-technique-compatibility)).
 
-## 6.3 Equipment Switching
+## 6.3 Combat Resolution (Hidden Dice Model)
+
+Combat uses **server-side randomized resolution** inspired by tabletop RPG dice mechanics.
+
+Players do **not** see dice, rolls, or probability tables. They experience natural combat variation.
+
+Resolution considers:
+
+- **Attack success.**
+- **Evasion.**
+- **Damage.**
+- **Damage mitigation.**
+
+Attributes, equipment, discipline mastery, attack characteristics, and other relevant factors contribute to these outcomes.
+
+Established resolution principles:
+
+- **Quickness** contributes to **evasion**, but evasion is **not** exclusively determined by Quickness.
+- **Attack success** is **not** exclusively determined by Might.
+- **Mitigation** is **not** exclusively determined by armor.
+- **Heavy Arms** armor penetration affects **armor effectiveness**, not hit accuracy.
+- **Marksmanship** accuracy improves the attacker's contribution to the attack/evasion contest.
+- **Evasion** remains a meaningful defensive contribution.
+- **Basic blocking and defensive capabilities must not require investment in a Defense discipline** (Defense has been removed and replaced by Unarmed).
+
+Exact combat formulas, probability distributions, and damage-resolution details remain **open**. Do not treat any proposed formula as finalized.
+
+## 6.4 Equipment Switching
 
 Players can switch their active combat tool instantly, including during combat.
 
@@ -554,7 +755,7 @@ Equipment weight affects combat handling and animations rather than switch durat
 
 For example, heavier weapons may have slower attacks and longer recovery periods.
 
-## 6.4 Equipment Durability
+## 6.5 Equipment Durability
 
 Weapons and equipment can wear down through use.
 
@@ -564,7 +765,7 @@ This creates additional reasons to carry alternative equipment and gives repair 
 
 Exact durability rates, repair costs and equipment damage rules remain open.
 
-## 6.5 Combat Specialization
+## 6.6 Combat Specialization
 
 Combat specializations should create situational advantages rather than global power advantages.
 
@@ -1126,10 +1327,11 @@ These topics are intentionally not finalized.
 | Character creation | What appearance customization options are available? |
 | Character identity | What are the exact name length limits and allowed character rules? |
 | Attributes & derived stats | Provisional formulas are documented in [character-attributes.md](game-design/character-attributes.md); final balancing and crafting-attribute interactions remain open. |
-| Disciplines & proficiency | What is the complete canonical list of the nine initial disciplines, what are the proficiency award formulas/curves, and can proficiency ever decrease or reset? (See [Section 5.10](#510-progression-implementation-status-and-unresolved-decisions).) |
-| Knowledge map & techniques | What are the graph topology, discovery sources, full technique catalogue, slot rules for the four non-passive slots, costs/allocations, compatibility rules, and resource costs/cooldowns? (See [Section 5.10](#510-progression-implementation-status-and-unresolved-decisions).) |
+| Disciplines & proficiency | What are the exact proficiency award values and progression pacing, the migration policy for existing `Defense` data, and can proficiency ever decrease or reset? (See [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
+| Mastery & unarmed scaling | What are the Novice and Elite Unarmed base damage endpoints and the qualitative mastery formulas for Stealth detection, Marksmanship accuracy, Wildcraft gathering/foraging, and Artifice repair/coating? (See [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
+| Knowledge map & techniques | What are the final 9 pure Unarmed nodes, the revised nodes for the `Heavy Arms + Blades`, `Restoration + Unarmed`, and `Unarmed + Heavy Arms` seams, knowledge discovery sources, and the final technique catalogue and specialization costs? (See [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
 | Places of Contemplation | Where are Places of Contemplation located in the world and what are their access requirements? |
-| Combat | What are the detailed attack, defence and damage mechanics? |
+| Combat | What are the exact hidden dice-resolution formulas, probability distributions, and detailed damage/mitigation rules? (See [Section 6.3](#63-combat-resolution-hidden-dice-model).) |
 | Magic | How do affinity, spell knowledge and magical materials interact? |
 | Equipment | What are the final equipment slots and durability rules? |
 | Quests | How are quest chains and long-term narrative consequences structured? |

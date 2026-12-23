@@ -246,3 +246,26 @@ func TestCharacterDisciplinesMigrationBackfill(t *testing.T) {
 		t.Fatalf("expected backfilled zero disciplines, got %+v", got.Disciplines)
 	}
 }
+
+func TestCharacterDisciplinesMissingRowIntegrityError(t *testing.T) {
+	ctx := context.Background()
+	dsn := filepath.Join(t.TempDir(), "missing_disc.db")
+	db, err := Open(ctx, Options{Driver: DriverSQLite, DSN: dsn, Logger: logger.Nop()})
+	if err != nil {
+		t.Fatalf("Open sqlite failed: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	accID, chID := seedTestAccountAndCharacter(t, db, "OrphanHero")
+
+	if _, err := db.sqlDB.ExecContext(ctx, `DELETE FROM character_disciplines WHERE character_id = ?`, chID.String()); err != nil {
+		t.Fatalf("delete character_disciplines row failed: %v", err)
+	}
+
+	if _, ok, err := db.Characters().GetByIDAndAccount(ctx, chID, accID); !errors.Is(err, ErrMissingCharacterDisciplines) || ok {
+		t.Fatalf("GetByIDAndAccount = (ok=%v, err=%v), want (false, ErrMissingCharacterDisciplines)", ok, err)
+	}
+	if _, err := db.Characters().ListByAccount(ctx, accID); !errors.Is(err, ErrMissingCharacterDisciplines) {
+		t.Fatalf("ListByAccount err = %v, want ErrMissingCharacterDisciplines", err)
+	}
+}

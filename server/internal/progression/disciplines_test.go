@@ -11,11 +11,11 @@ func TestDisciplinesZeroValue(t *testing.T) {
 	if !d.IsValid() {
 		t.Fatal("expected zero-value Disciplines to be valid")
 	}
-	if got := d.HighestStratum(); got != Novice {
-		t.Fatalf("expected HighestStratum Novice, got %v", got)
+	if got, err := d.HighestStratum(); err != nil || got != Novice {
+		t.Fatalf("HighestStratum() = (%v, %v), want (Novice, nil)", got, err)
 	}
-	if got := d.SpecializationCapacity(); got != 30 {
-		t.Fatalf("expected SpecializationCapacity 30, got %d", got)
+	if got, err := d.SpecializationCapacity(); err != nil || got != 30 {
+		t.Fatalf("SpecializationCapacity() = (%d, %v), want (30, nil)", got, err)
 	}
 	for _, id := range AllDisciplines() {
 		val, err := d.Get(id)
@@ -152,6 +152,11 @@ func TestDisciplinesAdd(t *testing.T) {
 	if _, err := d.Add("unknown", 10); !errors.Is(err, ErrUnknownDiscipline) {
 		t.Fatalf("expected ErrUnknownDiscipline from Add, got %v", err)
 	}
+
+	invalid := Disciplines{Blades: 1000}
+	if _, err := invalid.Add(DisciplineBlades, 1); !errors.Is(err, ErrInvalidProficiency) {
+		t.Fatalf("expected ErrInvalidProficiency from Add on invalid value, got %v", err)
+	}
 }
 
 func TestStratumAndSpecializationCapacity(t *testing.T) {
@@ -174,9 +179,9 @@ func TestStratumAndSpecializationCapacity(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		gotStratum := StratumFor(tc.prof)
-		if gotStratum != tc.stratum {
-			t.Fatalf("StratumFor(%d) = %v, want %v", tc.prof, gotStratum, tc.stratum)
+		gotStratum, err := StratumFor(tc.prof)
+		if err != nil || gotStratum != tc.stratum {
+			t.Fatalf("StratumFor(%d) = (%v, %v), want (%v, nil)", tc.prof, gotStratum, err, tc.stratum)
 		}
 		if gotStratum.String() != tc.name {
 			t.Fatalf("Stratum(%v).String() = %q, want %q", gotStratum, gotStratum.String(), tc.name)
@@ -189,12 +194,26 @@ func TestStratumAndSpecializationCapacity(t *testing.T) {
 		if err := d.Set(DisciplineWildcraft, tc.prof); err != nil {
 			t.Fatalf("Set failed: %v", err)
 		}
-		if got := d.HighestStratum(); got != tc.stratum {
-			t.Fatalf("HighestStratum(%d) = %v, want %v", tc.prof, got, tc.stratum)
+		if got, err := d.HighestStratum(); err != nil || got != tc.stratum {
+			t.Fatalf("HighestStratum(%d) = (%v, %v), want (%v, nil)", tc.prof, got, err, tc.stratum)
 		}
-		if got := d.SpecializationCapacity(); got != tc.capacity {
-			t.Fatalf("SpecializationCapacity(%d) = %d, want %d", tc.prof, got, tc.capacity)
+		if got, err := d.SpecializationCapacity(); err != nil || got != tc.capacity {
+			t.Fatalf("SpecializationCapacity(%d) = (%d, %v), want (%d, nil)", tc.prof, got, err, tc.capacity)
 		}
+	}
+
+	if _, err := StratumFor(MaxProficiency + 1); !errors.Is(err, ErrInvalidProficiency) {
+		t.Fatalf("expected ErrInvalidProficiency from StratumFor(%d), got %v", MaxProficiency+1, err)
+	}
+	invalid := Disciplines{Arcana: MaxProficiency + 1}
+	if _, err := invalid.Stratum(DisciplineArcana); !errors.Is(err, ErrInvalidProficiency) {
+		t.Fatalf("expected ErrInvalidProficiency from Stratum, got %v", err)
+	}
+	if _, err := invalid.HighestStratum(); !errors.Is(err, ErrInvalidProficiency) {
+		t.Fatalf("expected ErrInvalidProficiency from HighestStratum, got %v", err)
+	}
+	if _, err := invalid.SpecializationCapacity(); !errors.Is(err, ErrInvalidProficiency) {
+		t.Fatalf("expected ErrInvalidProficiency from SpecializationCapacity, got %v", err)
 	}
 }
 

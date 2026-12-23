@@ -15,7 +15,8 @@ import type {
  *
  * The nine disciplines, closed-ring adjacency (`leftId`/`rightId`), adjacent seams,
  * three thematic triads, and all 117 node discovery requirements (81 pure + 36 seam,
- * exact integer multiples of 50) match Freelands' authoritative design.
+ * non-uniform 0–999 integers preserving progression order, strata, and identical
+ * seam pairs) match Freelands' finalized design.
  * Local discovery state, technique previews, and character proficiencies remain
  * mock client-side data until server-side M4 endpoints exist.
  */
@@ -230,159 +231,159 @@ function slugify(name: string): string {
 const PURE_NODE_SPECS: Record<string, PureNodeSpec[]> = {
 	heavy_arms: [
 		{ name: 'Cleave', req: 0 },
-		{ name: 'Overhead Smash', req: 100 },
-		{ name: 'Iron Grip', req: 150, isPassive: true },
-		{ name: 'Sundering Blow', req: 200 },
-		{ name: 'Sweeping Arc', req: 300 },
-		{ name: 'Earthshaker', req: 400 },
-		{ name: 'Momentum Carry', req: 500, isPassive: true },
-		{ name: 'Crushing Verdict', req: 650 },
-		{ name: "Titan's Fall", req: 850 }
+		{ name: 'Overhead Smash', req: 87 },
+		{ name: 'Iron Grip', req: 146, isPassive: true },
+		{ name: 'Sundering Blow', req: 214 },
+		{ name: 'Sweeping Arc', req: 312 },
+		{ name: 'Earthshaker', req: 418 },
+		{ name: 'Momentum Carry', req: 513, isPassive: true },
+		{ name: 'Crushing Verdict', req: 664 },
+		{ name: "Titan's Fall", req: 857 }
 	],
 	defense: [
 		{ name: 'Brace', req: 0 },
-		{ name: 'Shield Bash', req: 50 },
-		{ name: 'Steady Footing', req: 150, isPassive: true },
-		{ name: 'Deflection', req: 200 },
-		{ name: 'Guard Stance', req: 350 },
-		{ name: 'Bulwark', req: 450 },
-		{ name: 'Absorption', req: 550, isPassive: true },
-		{ name: 'Unyielding Wall', req: 700 },
-		{ name: 'Aegis of Stone', req: 900 }
+		{ name: 'Shield Bash', req: 58 },
+		{ name: 'Steady Footing', req: 143, isPassive: true },
+		{ name: 'Deflection', req: 219 },
+		{ name: 'Guard Stance', req: 342 },
+		{ name: 'Bulwark', req: 447 },
+		{ name: 'Absorption', req: 541, isPassive: true },
+		{ name: 'Unyielding Wall', req: 712 },
+		{ name: 'Aegis of Stone', req: 908 }
 	],
 	blades: [
 		{ name: 'Quick Slash', req: 0 },
-		{ name: 'Feint', req: 100 },
-		{ name: 'Edge Alignment', req: 150, isPassive: true },
-		{ name: 'Riposte', req: 250, techniqueIds: ['tech_riposte'] },
-		{ name: 'Lunge', req: 350 },
-		{ name: 'Flowing Cut', req: 450 },
-		{ name: 'Disrupting Strike', req: 550 },
-		{ name: 'Thousand Cuts', req: 650 },
-		{ name: 'Master Stroke', req: 850 }
+		{ name: 'Feint', req: 92 },
+		{ name: 'Edge Alignment', req: 154, isPassive: true },
+		{ name: 'Riposte', req: 263, techniqueIds: ['tech_riposte'] },
+		{ name: 'Lunge', req: 348 },
+		{ name: 'Flowing Cut', req: 456 },
+		{ name: 'Disrupting Strike', req: 558 },
+		{ name: 'Thousand Cuts', req: 672 },
+		{ name: 'Master Stroke', req: 861 }
 	],
 	stealth: [
 		{ name: 'Low Profile', req: 0 },
-		{ name: 'Distract', req: 50 },
-		{ name: 'Soft Step', req: 100, isPassive: true },
-		{ name: 'Smoke Veil', req: 200 },
-		{ name: 'Backstab', req: 300 },
-		{ name: 'Shadow Step', req: 400, techniqueIds: ['tech_shadow_step'] },
-		{ name: 'Blindspot', req: 550, isPassive: true },
-		{ name: 'Vanish', req: 700 },
-		{ name: 'Phantom Presence', req: 900 }
+		{ name: 'Distract', req: 61 },
+		{ name: 'Soft Step', req: 118, isPassive: true },
+		{ name: 'Smoke Veil', req: 209 },
+		{ name: 'Backstab', req: 307 },
+		{ name: 'Shadow Step', req: 414, techniqueIds: ['tech_shadow_step'] },
+		{ name: 'Blindspot', req: 546, isPassive: true },
+		{ name: 'Vanish', req: 694 },
+		{ name: 'Phantom Presence', req: 893 }
 	],
 	marksmanship: [
 		{ name: 'Steady Aim', req: 0 },
-		{ name: 'Snap Shot', req: 100 },
-		{ name: 'Breath Control', req: 150, isPassive: true },
-		{ name: 'Piercing Arrow', req: 250 },
-		{ name: 'Pinning Shot', req: 350 },
-		{ name: 'Volley', req: 450 },
-		{ name: 'Ricochet', req: 500 },
-		{ name: 'Deadeye', req: 650 },
-		{ name: 'Heartseeker', req: 850 }
+		{ name: 'Snap Shot', req: 84 },
+		{ name: 'Breath Control', req: 141, isPassive: true },
+		{ name: 'Piercing Arrow', req: 246 },
+		{ name: 'Pinning Shot', req: 354 },
+		{ name: 'Volley', req: 443 },
+		{ name: 'Ricochet', req: 516 },
+		{ name: 'Deadeye', req: 658 },
+		{ name: 'Heartseeker', req: 847 }
 	],
 	wildcraft: [
 		{ name: 'Track Spoor', req: 0 },
-		{ name: 'Forage', req: 50 },
-		{ name: 'Trail Sense', req: 150, isPassive: true },
-		{ name: 'Snare', req: 200 },
-		{ name: 'Herbal Poultice', req: 300 },
-		{ name: 'Camouflage', req: 400 },
-		{ name: 'Beast Call', req: 500 },
-		{ name: 'Briar Surge', req: 700 },
-		{ name: 'Apex Instinct', req: 900 }
+		{ name: 'Forage', req: 54 },
+		{ name: 'Trail Sense', req: 149, isPassive: true },
+		{ name: 'Snare', req: 207 },
+		{ name: 'Herbal Poultice', req: 296 },
+		{ name: 'Camouflage', req: 409 },
+		{ name: 'Beast Call', req: 508 },
+		{ name: 'Briar Surge', req: 706 },
+		{ name: 'Apex Instinct', req: 914 }
 	],
 	artifice: [
 		{ name: 'Caltrops', req: 0 },
-		{ name: 'Oil Flask', req: 100 },
-		{ name: 'Field Repair', req: 150, isPassive: true },
-		{ name: 'Flash Powder', req: 250 },
-		{ name: 'Tripwire', req: 300 },
-		{ name: 'Alchemical Bomb', req: 450 },
-		{ name: 'Clockwork Decoy', req: 550 },
-		{ name: 'Volatile Coating', req: 650 },
-		{ name: 'Masterwork Detonation', req: 850 }
+		{ name: 'Oil Flask', req: 96 },
+		{ name: 'Field Repair', req: 157, isPassive: true },
+		{ name: 'Flash Powder', req: 242 },
+		{ name: 'Tripwire', req: 316 },
+		{ name: 'Alchemical Bomb', req: 462 },
+		{ name: 'Clockwork Decoy', req: 544 },
+		{ name: 'Volatile Coating', req: 667 },
+		{ name: 'Masterwork Detonation', req: 853 }
 	],
 	arcana: [
 		{ name: 'Spark', req: 0 },
-		{ name: 'Light Orb', req: 50, techniqueIds: ['tech_light_orb'] },
-		{ name: 'Mana Sense', req: 100, isPassive: true },
-		{ name: 'Arcane Bolt', req: 200 },
-		{ name: 'Force Push', req: 350 },
-		{ name: 'Blink', req: 400 },
-		{ name: 'Spell Ward', req: 550 },
-		{ name: 'Rift Tear', req: 700 },
-		{ name: 'Astral Convergence', req: 900 }
+		{ name: 'Light Orb', req: 57, techniqueIds: ['tech_light_orb'] },
+		{ name: 'Mana Sense', req: 114, isPassive: true },
+		{ name: 'Arcane Bolt', req: 211 },
+		{ name: 'Force Push', req: 344 },
+		{ name: 'Blink', req: 417 },
+		{ name: 'Spell Ward', req: 552 },
+		{ name: 'Rift Tear', req: 689 },
+		{ name: 'Astral Convergence', req: 904 }
 	],
 	restoration: [
 		{ name: 'Mend', req: 0 },
-		{ name: 'Soothe', req: 100 },
-		{ name: 'Second Wind', req: 150, isPassive: true },
-		{ name: 'Purify', req: 250 },
-		{ name: 'Revitalize', req: 350 },
-		{ name: 'Sanctuary', req: 450 },
-		{ name: 'Lifebond', req: 550 },
-		{ name: 'Mass Renewal', req: 700 },
-		{ name: 'Miracle of Breath', req: 900, techniqueIds: ['tech_miracle_of_breath'] }
+		{ name: 'Soothe', req: 93 },
+		{ name: 'Second Wind', req: 152, isPassive: true },
+		{ name: 'Purify', req: 248 },
+		{ name: 'Revitalize', req: 357 },
+		{ name: 'Sanctuary', req: 451 },
+		{ name: 'Lifebond', req: 563 },
+		{ name: 'Mass Renewal', req: 714 },
+		{ name: 'Miracle of Breath', req: 911, techniqueIds: ['tech_miracle_of_breath'] }
 	]
 };
 
 const SEAM_NODE_SPECS: Record<string, SeamNodeSpec[]> = {
 	heavy_arms__defense: [
-		{ name: 'Shield Charge', req: 250, techniqueIds: ['tech_shield_charge'] },
-		{ name: 'Staggering Wall', req: 350 },
-		{ name: 'Ironclad Counter', req: 450 },
-		{ name: 'Unstoppable Fortress', req: 850 }
+		{ name: 'Shield Charge', req: 243, techniqueIds: ['tech_shield_charge'] },
+		{ name: 'Staggering Wall', req: 358 },
+		{ name: 'Ironclad Counter', req: 461 },
+		{ name: 'Unstoppable Fortress', req: 862 }
 	],
 	defense__blades: [
-		{ name: 'Parrying Stance', req: 200, techniqueIds: ['tech_riposte'] },
-		{ name: 'Pommel Check', req: 300 },
-		{ name: 'Counterflow', req: 400, techniqueIds: ['tech_counterflow'] },
-		{ name: 'Sovereign Duelist', req: 800 }
+		{ name: 'Parrying Stance', req: 212, techniqueIds: ['tech_riposte'] },
+		{ name: 'Pommel Check', req: 304 },
+		{ name: 'Counterflow', req: 413, techniqueIds: ['tech_counterflow'] },
+		{ name: 'Sovereign Duelist', req: 816 }
 	],
 	blades__stealth: [
-		{ name: 'Hamstring', req: 250 },
-		{ name: 'Throat Cut', req: 350 },
-		{ name: 'Vital Strike', req: 450 },
-		{ name: 'Dance of Shadows', req: 850 }
+		{ name: 'Hamstring', req: 256 },
+		{ name: 'Throat Cut', req: 349 },
+		{ name: 'Vital Strike', req: 458 },
+		{ name: 'Dance of Shadows', req: 848 }
 	],
 	stealth__marksmanship: [
-		{ name: 'Silent Draw', req: 200 },
-		{ name: 'Ambush Shot', req: 300 },
-		{ name: 'Ghost Arrow', req: 400 },
-		{ name: 'Unseen Execution', req: 800 }
+		{ name: 'Silent Draw', req: 208 },
+		{ name: 'Ambush Shot', req: 311 },
+		{ name: 'Ghost Arrow', req: 406 },
+		{ name: 'Unseen Execution', req: 812 }
 	],
 	marksmanship__wildcraft: [
-		{ name: 'Barbed Arrow', req: 250 },
-		{ name: "Hunter's Mark", req: 350 },
-		{ name: 'Thorn Volley', req: 450 },
-		{ name: "Windrunner's Eye", req: 850 }
+		{ name: 'Barbed Arrow', req: 247 },
+		{ name: "Hunter's Mark", req: 346 },
+		{ name: 'Thorn Volley', req: 454 },
+		{ name: "Windrunner's Eye", req: 856 }
 	],
 	wildcraft__artifice: [
-		{ name: 'Venomous Snare', req: 200 },
-		{ name: 'Spore Flask', req: 300 },
-		{ name: 'Acidic Briar', req: 500 },
-		{ name: 'Plague Alchemist', req: 900 }
+		{ name: 'Venomous Snare', req: 216 },
+		{ name: 'Spore Flask', req: 309 },
+		{ name: 'Acidic Briar', req: 512 },
+		{ name: 'Plague Alchemist', req: 896 }
 	],
 	artifice__arcana: [
-		{ name: 'Runed Caltrops', req: 250 },
-		{ name: 'Mana Vial', req: 350 },
-		{ name: 'Arcane Mine', req: 450 },
-		{ name: 'Aether Construct', req: 850 }
+		{ name: 'Runed Caltrops', req: 253 },
+		{ name: 'Mana Vial', req: 351 },
+		{ name: 'Arcane Mine', req: 448 },
+		{ name: 'Aether Construct', req: 844 }
 	],
 	arcana__restoration: [
-		{ name: 'Mana Mend', req: 200 },
-		{ name: 'Ward of Light', req: 300 },
-		{ name: 'Leyline Sanctuary', req: 500 },
-		{ name: 'Conduit of Grace', req: 900 }
+		{ name: 'Mana Mend', req: 204 },
+		{ name: 'Ward of Light', req: 297 },
+		{ name: 'Leyline Sanctuary', req: 496 },
+		{ name: 'Conduit of Grace', req: 903 }
 	],
 	restoration__heavy_arms: [
-		{ name: 'Consecrated Strike', req: 250 },
-		{ name: 'Vow of Endurance', req: 350, isPassive: true },
-		{ name: 'Judgment Hammer', req: 450 },
-		{ name: 'Avatar of Resolve', req: 850 }
+		{ name: 'Consecrated Strike', req: 249 },
+		{ name: 'Vow of Endurance', req: 353, isPassive: true },
+		{ name: 'Judgment Hammer', req: 463 },
+		{ name: 'Avatar of Resolve', req: 868 }
 	]
 };
 
@@ -394,7 +395,7 @@ export const MOCK_TECHNIQUES: Record<string, TechniqueReference> = {
 		description:
 			'Counter-thrust after turning a blow. Illustrates a technique accessible through more than one knowledge node (Blades or Defense — Blades seam).',
 		disciplineIds: ['blades'],
-		proficiencyRequirements: [{ disciplineId: 'blades', minProficiency: 250 }],
+		proficiencyRequirements: [{ disciplineId: 'blades', minProficiency: 263 }],
 		slotKind: 'reactive',
 		globalCost: 30,
 		disciplineAllocations: [{ disciplineId: 'blades', amount: 20 }]
@@ -405,7 +406,7 @@ export const MOCK_TECHNIQUES: Record<string, TechniqueReference> = {
 		description:
 			'Sustained illumination wisp that remains active until manually dismissed to manage cooldown timing.',
 		disciplineIds: ['arcana'],
-		proficiencyRequirements: [{ disciplineId: 'arcana', minProficiency: 50 }],
+		proficiencyRequirements: [{ disciplineId: 'arcana', minProficiency: 57 }],
 		slotKind: 'sustained',
 		globalCost: 20,
 		disciplineAllocations: [{ disciplineId: 'arcana', amount: 15 }]
@@ -416,7 +417,7 @@ export const MOCK_TECHNIQUES: Record<string, TechniqueReference> = {
 		description:
 			'Reactive passive-slot example that triggers automatically when its condition occurs.',
 		disciplineIds: ['stealth'],
-		proficiencyRequirements: [{ disciplineId: 'stealth', minProficiency: 400 }],
+		proficiencyRequirements: [{ disciplineId: 'stealth', minProficiency: 414 }],
 		slotKind: 'reactive',
 		globalCost: 35,
 		disciplineAllocations: [{ disciplineId: 'stealth', amount: 25 }]
@@ -428,8 +429,8 @@ export const MOCK_TECHNIQUES: Record<string, TechniqueReference> = {
 			'Convergent Heavy Arms — Defense technique. Charged once against global capacity while checking both discipline allocations.',
 		disciplineIds: ['heavy_arms', 'defense'],
 		proficiencyRequirements: [
-			{ disciplineId: 'heavy_arms', minProficiency: 250 },
-			{ disciplineId: 'defense', minProficiency: 250 }
+			{ disciplineId: 'heavy_arms', minProficiency: 243 },
+			{ disciplineId: 'defense', minProficiency: 243 }
 		],
 		slotKind: 'active',
 		globalCost: 50,
@@ -445,8 +446,8 @@ export const MOCK_TECHNIQUES: Record<string, TechniqueReference> = {
 			'Convergent Defense — Blades stance linking guarded deflection with fluid blade retaliation.',
 		disciplineIds: ['defense', 'blades'],
 		proficiencyRequirements: [
-			{ disciplineId: 'defense', minProficiency: 400 },
-			{ disciplineId: 'blades', minProficiency: 400 }
+			{ disciplineId: 'defense', minProficiency: 413 },
+			{ disciplineId: 'blades', minProficiency: 413 }
 		],
 		slotKind: 'active',
 		globalCost: 45,
@@ -461,7 +462,7 @@ export const MOCK_TECHNIQUES: Record<string, TechniqueReference> = {
 		description:
 			'Illustrative elite Restoration technique preview; temporary effects persist independently of loadout changes.',
 		disciplineIds: ['restoration'],
-		proficiencyRequirements: [{ disciplineId: 'restoration', minProficiency: 900 }],
+		proficiencyRequirements: [{ disciplineId: 'restoration', minProficiency: 911 }],
 		slotKind: 'passive',
 		globalCost: 50,
 		disciplineAllocations: [{ disciplineId: 'restoration', amount: 35 }]

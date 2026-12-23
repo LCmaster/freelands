@@ -12,12 +12,39 @@ import (
 	"github.com/LCmaster/freelands/server/internal/progression"
 )
 
+var ErrMissingCharacterDisciplines = errors.New("storage: missing character disciplines")
+
 type CharacterStore struct {
 	db *sql.DB
 	d  dialect
 }
 
 var _ character.CharacterRepository = (*CharacterStore)(nil)
+
+func scanDisciplines(charID string, discCharID sql.NullString, cols [9]sql.NullInt64) (progression.Disciplines, error) {
+	if !discCharID.Valid {
+		return progression.Disciplines{}, fmt.Errorf("%w: character %s", ErrMissingCharacterDisciplines, charID)
+	}
+	for _, col := range cols {
+		if !col.Valid {
+			return progression.Disciplines{}, fmt.Errorf("%w: character %s", ErrMissingCharacterDisciplines, charID)
+		}
+		if col.Int64 < 0 || col.Int64 > int64(progression.MaxProficiency) {
+			return progression.Disciplines{}, fmt.Errorf("%w: character %s", character.ErrInvalidDisciplines, charID)
+		}
+	}
+	return progression.Disciplines{
+		HeavyArms:    uint16(cols[0].Int64),
+		Defense:      uint16(cols[1].Int64),
+		Blades:       uint16(cols[2].Int64),
+		Stealth:      uint16(cols[3].Int64),
+		Marksmanship: uint16(cols[4].Int64),
+		Wildcraft:    uint16(cols[5].Int64),
+		Artifice:     uint16(cols[6].Int64),
+		Arcana:       uint16(cols[7].Int64),
+		Restoration:  uint16(cols[8].Int64),
+	}, nil
+}
 
 func (s *CharacterStore) Create(ctx context.Context, ch character.Character) error {
 	if !ch.Disciplines.IsValid() {
@@ -88,11 +115,12 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 		SELECT
 			c.name, c.vigor, c.might, c.quickness, c.acuity, c.resolve,
 			c.wait_period, c.last_respecialized_at, c.created_at,
+			d.character_id,
 			d.heavy_arms, d.defense, d.blades,
 			d.stealth, d.marksmanship, d.wildcraft,
 			d.artifice, d.arcana, d.restoration
 		FROM characters c
-		INNER JOIN character_disciplines d ON d.character_id = c.id
+		LEFT JOIN character_disciplines d ON d.character_id = c.id
 		WHERE c.id = ? AND c.account_id = ?
 	`)
 	var (
@@ -105,14 +133,16 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 		waitPeriod            uint8
 		lastRespecializedAtNs int64
 		createdAtNs           int64
-		disc                  progression.Disciplines
+		discCharID            sql.NullString
+		discCols              [9]sql.NullInt64
 	)
 	err := s.db.QueryRowContext(ctx, query, id.String(), accountID.String()).Scan(
 		&name, &vigor, &might, &quickness, &acuity, &resolve,
 		&waitPeriod, &lastRespecializedAtNs, &createdAtNs,
-		&disc.HeavyArms, &disc.Defense, &disc.Blades,
-		&disc.Stealth, &disc.Marksmanship, &disc.Wildcraft,
-		&disc.Artifice, &disc.Arcana, &disc.Restoration,
+		&discCharID,
+		&discCols[0], &discCols[1], &discCols[2],
+		&discCols[3], &discCols[4], &discCols[5],
+		&discCols[6], &discCols[7], &discCols[8],
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return character.Character{}, false, nil
@@ -120,6 +150,11 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 	if err != nil {
 		return character.Character{}, false,
 			fmt.Errorf("get character: %w", err)
+	}
+
+	disc, err := scanDisciplines(id.String(), discCharID, discCols)
+	if err != nil {
+		return character.Character{}, false, err
 	}
 
 	return character.Character{
@@ -145,11 +180,12 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 		SELECT
 			c.id, c.name, c.vigor, c.might, c.quickness, c.acuity, c.resolve,
 			c.wait_period, c.last_respecialized_at, c.created_at,
+			d.character_id,
 			d.heavy_arms, d.defense, d.blades,
 			d.stealth, d.marksmanship, d.wildcraft,
 			d.artifice, d.arcana, d.restoration
 		FROM characters c
-		INNER JOIN character_disciplines d ON d.character_id = c.id
+		LEFT JOIN character_disciplines d ON d.character_id = c.id
 		WHERE c.account_id = ?
 	`)
 	rows, err := s.db.QueryContext(ctx, query, accountID.String())
@@ -171,15 +207,17 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 			waitPeriod            uint8
 			lastRespecializedAtNs int64
 			createdAtNs           int64
-			disc                  progression.Disciplines
+			discCharID            sql.NullString
+			discCols              [9]sql.NullInt64
 		)
 
 		if err := rows.Scan(
 			&id, &name, &vigor, &might, &quickness, &acuity, &resolve,
 			&waitPeriod, &lastRespecializedAtNs, &createdAtNs,
-			&disc.HeavyArms, &disc.Defense, &disc.Blades,
-			&disc.Stealth, &disc.Marksmanship, &disc.Wildcraft,
-			&disc.Artifice, &disc.Arcana, &disc.Restoration,
+			&discCharID,
+			&discCols[0], &discCols[1], &discCols[2],
+			&discCols[3], &discCols[4], &discCols[5],
+			&discCols[6], &discCols[7], &discCols[8],
 		); err != nil {
 			return nil, fmt.Errorf("scan character: %w", err)
 		}
@@ -187,6 +225,11 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 		parsedID, err := character.ParseCharacterID(id)
 		if err != nil {
 			return nil, fmt.Errorf("parse character ID %q: %w", id, err)
+		}
+
+		disc, err := scanDisciplines(id, discCharID, discCols)
+		if err != nil {
+			return nil, err
 		}
 
 		characters = append(characters, character.Character{

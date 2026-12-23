@@ -28,11 +28,11 @@ Freelands defines five character attributes:
 
 | Attribute | Identity | Primary responsibilities |
 |---|---|---|
-| **Vigor** | Endurance | Maximum Health, Stamina capacity and regeneration, physical condition resistance |
-| **Might** | Force | Physical weapon damage scaling, stagger/posture, carrying capacity |
-| **Quickness** | Tempo | Attack tempo, bow draw tempo, casting tempo, recovery and combat responsiveness |
-| **Acuity** | Precision | Critical damage severity, Arcana/Alchemy potency, including healing and beneficial magic |
-| **Resolve** | Composure | Focus capacity and regeneration, mental condition duration reduction |
+| **Vigor** | Endurance | Health, stamina, physical endurance (maximum Health, Stamina capacity and regeneration, physical condition resistance) |
+| **Might** | Force | Physical damage, impact, carrying capacity |
+| **Quickness** | Tempo | Action tempo, recovery, evasion (attack tempo, bow draw tempo, casting tempo, combat responsiveness) |
+| **Acuity** | Precision | Critical severity, perception, Arcana/Alchemy, healing magnitude |
+| **Resolve** | Composure | Focus and mental resilience (Focus capacity and regeneration, mental condition duration reduction) |
 
 #### Allocation rules
 
@@ -108,7 +108,10 @@ Where `W` is the weapon's scaling coefficient:
 #### Confirmed Principles
 
 - Physical weapon damage uses weapon-specific scaling.
-- Might influences stagger/posture and carrying capacity.
+- **Heavy Arms** and **Blades** damage masteries stack **additively** with **Might** (see [GDD §5.3](../GDD.md#locked-discipline-mastery-catalogue)).
+- **Unarmed** base damage scales with Unarmed proficiency, with **Might** applied afterward.
+- Might influences impact, stagger/posture, and carrying capacity.
+- Attack success is **not** exclusively determined by Might.
 
 #### Deferred Mechanics
 
@@ -130,6 +133,7 @@ Where `W` is the weapon's scaling coefficient:
 #### Confirmed Principles
 
 - Quickness affects attack tempo, bow draw tempo, casting tempo, recovery time, and combat responsiveness.
+- Quickness contributes to **evasion** within the hidden dice-resolution contest, though evasion is **not** exclusively determined by Quickness.
 - Quickness does **not** directly increase ordinary walking speed, raw physical damage, dodge distance, or first-strike initiative.
 
 ---
@@ -145,8 +149,9 @@ Where `W` is the weapon's scaling coefficient:
 
 #### Confirmed Principles
 
-- Acuity governs critical **severity**, not critical frequency.
+- Acuity governs critical **severity**, not critical frequency, and contributes to perception.
 - Potency affects magnitude by default, including offensive damage, healing, ward absorption, and buff magnitude.
+- **Artifice** alchemical potency, **Arcana** potency, and **Restoration** healing potency masteries stack **additively** with **Acuity** (see [GDD §5.3](../GDD.md#locked-discipline-mastery-catalogue)).
 - Critical multipliers must not automatically increase secondary effects such as bleeding duration.
 
 #### Deferred Mechanics
@@ -204,7 +209,10 @@ Stamina represents tactical physical exertion for actions such as:
 
 Rules governing Stamina:
 
-- Basic attacks do **not** consume Stamina.
+- Stamina represents physical exertion.
+- Basic auto-attacks do **not** consume Stamina, and attacks do **not** generate Stamina.
+- Techniques consume Stamina; **Blades** and **Unarmed** secondary masteries reduce Stamina cost for their respective techniques (up to `−25%` at proficiency `999`).
+- Basic blocking and defensive capabilities do **not** require investment in a Defense discipline (Defense was removed and replaced by Unarmed).
 - Holding block prevents Stamina regeneration.
 - Stamina must never prevent ordinary basic attacks.
 - Stamina values are private and only visible to the owning player.
@@ -226,8 +234,9 @@ Focus represents a longer-term resource budget for Arcana and other mental abili
 
 Rules governing Focus:
 
-- Focus regenerates continuously and slowly.
+- Focus represents magical effort and regenerates continuously and slowly.
 - Spending Focus does not introduce a regeneration delay.
+- **Arcana** and **Restoration** secondary masteries reduce Focus cost for their respective spells/techniques (up to `−25%` at proficiency `999`).
 - Focus regeneration continues while casting.
 - Ordinary incoming damage does not interrupt Focus regeneration.
 - Focus persists across consecutive encounters.
@@ -240,7 +249,7 @@ Rules governing Focus:
 
 ---
 
-## 5. Damage Calculation Precision
+## 5. Damage Calculation Precision and Combat Resolution
 
 ### Confirmed Principles
 
@@ -249,6 +258,21 @@ Rules governing Focus:
 - Intermediate attribute multipliers must not be rounded.
 - Damage is rounded once when applied to Health using `math.Round`.
 - Where an attack successfully deals damage, applied damage is clamped to at least `1`.
+
+### Hidden Dice-Resolution Model
+
+Combat uses server-side randomized resolution inspired by tabletop RPG dice mechanics (see [GDD §6.3](../GDD.md#63-combat-resolution-hidden-dice-model)). Players do not see dice, rolls, or probability tables.
+
+- Resolution considers **attack success**, **evasion**, **damage**, and **damage mitigation**, drawing on attributes, equipment, discipline mastery, attack characteristics, and other relevant factors.
+- **Quickness** contributes to evasion, but evasion is not exclusively determined by Quickness.
+- **Attack success** is not exclusively determined by Might.
+- **Mitigation** is not exclusively determined by armor.
+- **Heavy Arms** armor penetration affects armor effectiveness, not hit accuracy.
+- **Marksmanship** accuracy improves the attacker's contribution to the attack/evasion contest.
+- **Evasion** remains a meaningful defensive contribution.
+- Basic blocking and defensive capabilities do not require investment in a Defense discipline.
+
+Exact combat resolution formulas, probability distributions, and detailed damage-resolution rules remain **open**.
 
 ### Balance Considerations (Open)
 
@@ -259,6 +283,7 @@ Rules governing Focus:
 ### Deferred Mechanics
 
 - Final weapon base damage values.
+- Exact hidden dice-resolution formulas and probability distributions.
 
 ---
 
@@ -311,22 +336,22 @@ The following walking speed curve is a provisional balance proposal, not a confi
 
 ### Confirmed Principles
 
+- **Unarmed** is one of the **nine canonical disciplines** (replacing the removed **Defense** discipline), not a separate tenth discipline (see [GDD §5.2](../GDD.md#52-disciplines-and-proficiency)).
 - Every character can fight without owning or equipping a weapon.
 - Unarmed combat is represented by a built-in weapon profile.
 - An empty `MainHand` resolves to the default Unarmed profile.
 - The Unarmed profile is a static combat definition, not an inventory item.
 - The combat pipeline operates on a valid weapon profile rather than requiring special handling for a missing weapon throughout the system.
-- Unarmed attacks use Might for physical damage scaling.
+- Unarmed **base damage** scales with **Unarmed proficiency** (`Proficiency / 999`), rather than relying exclusively on multiplying a tiny fixed bare-hand damage value. **Might** scaling is applied afterward.
 - Unarmed attacks can critically strike using Acuity for critical severity.
-- Basic unarmed attacks do not consume Stamina.
+- Basic unarmed auto-attacks do not consume Stamina; Unarmed's secondary mastery reduces Stamina cost for **Unarmed techniques** (up to `−25%` at proficiency `999`).
+- Unarmed mastery does **not** grant armor bypass, stamina generation from attacks, passive stagger mastery, passive interruption, or reactive combat mechanics.
 
 ### Deferred Mechanics
 
-- Exact Unarmed base damage.
-- Exact attack interval.
-- Exact scaling coefficient.
-- Exact stagger properties.
-- Unarmed discipline/proficiency progression (potential future feature; its identity and relationship to the nine initial disciplines remain open).
+- Exact Unarmed **Novice** and **Elite** base damage endpoints.
+- Exact attack interval, scaling coefficient, and stagger properties.
+- Final Unarmed knowledge-node definitions, affected seam nodes (`Restoration + Unarmed`, `Unarmed + Heavy Arms`), and technique catalogue.
 - Hand wraps, knuckles, and other future unarmed equipment.
 
 ---
@@ -368,12 +393,13 @@ The following design boundaries clarify component ownership without prescribing 
 
 ### Confirmed Principles
 
-- Five attributes (`Vigor`, `Might`, `Quickness`, `Acuity`, `Resolve`), bounded `10–25`, starting at `10` each, `25` distributable points, `75` total; discipline proficiency, knowledge discovery, and technique specialization (not traditional levels/XP) form the progression system.
-- Non-goals and scopes for each attribute (Vigor grants no general mitigation; Quickness grants no walking speed, raw damage, dodge distance, or first-strike initiative; Acuity governs crit severity rather than crit frequency and crit multipliers do not automatically extend secondary effect durations; Resolve reduces mental condition durations rather than potency or periodic damage).
-- Three resources (`Health`, `Stamina`, `Focus`): basic attacks never cost Stamina and Stamina never blocks basic attacks; block prevents Stamina regen; Focus regenerates continuously without spend delay, continues while casting, is uninterrupted by ordinary damage, and persists across encounters.
-- Precision: `int32` Health, `float64` internal damage calculation, no intermediate rounding, single `math.Round` on application, minimum `1` damage on successful hits.
+- Five attributes (`Vigor`, `Might`, `Quickness`, `Acuity`, `Resolve`), bounded `10–25`, starting at `10` each, `25` distributable points, `75` total; nine canonical disciplines (`Heavy Arms`, `Blades`, `Stealth`, `Marksmanship`, `Wildcraft`, `Artifice`, `Arcana`, `Restoration`, `Unarmed` — replacing `Defense`) form the progression foundation.
+- Attribute/mastery interactions: Heavy Arms and Blades damage masteries stack additively with Might; Unarmed base damage scales with Unarmed proficiency with Might applied afterward; Artifice alchemical, Arcana, and Restoration healing potency masteries stack additively with Acuity; Blades and Unarmed cost reductions affect Stamina; Arcana and Restoration cost reductions affect Focus.
+- Non-goals and scopes for each attribute (Vigor grants no general mitigation; Might does not exclusively determine attack success or govern dodge; Quickness contributes to evasion but not exclusively, and grants no walking speed, raw damage, dodge distance, or first-strike initiative; Acuity governs crit severity rather than crit frequency and crit multipliers do not automatically extend secondary effect durations; Resolve reduces mental condition durations rather than potency or periodic damage).
+- Three resources (`Health`, `Stamina`, `Focus`): basic auto-attacks never cost Stamina and never generate Stamina; Stamina never blocks basic attacks; block prevents Stamina regen and requires no Defense discipline; Focus represents magical effort, regenerates continuously without spend delay, continues while casting, is uninterrupted by ordinary damage, and persists across encounters.
+- Precision and resolution: `int32` Health, `float64` internal damage calculation, no intermediate rounding, single `math.Round` on application, minimum `1` damage on successful hits; combat uses a hidden server-side dice-resolution model covering attack success, evasion, damage, and damage mitigation (exact formulas remain open).
 - Shared baseline walking speed independent of attributes and combat-stat calculation; all weight across data and server logic is represented in integer grams (`int32`) with optional floating-point presentation on the client; encumbrance penalizes movement only above Might-based capacity without disabling dodge; future exertion scaling derives from actual equipment weight.
-- Unarmed uses a built-in static fallback profile when `MainHand` is empty, scaling with Might and Acuity crit severity with zero Stamina cost on basic attacks.
+- Unarmed is one of the nine canonical disciplines with a built-in static fallback profile when `MainHand` is empty, proficiency-scaled base damage with Might applied afterward, Acuity crit severity, zero Stamina cost on basic attacks, and no armor bypass mastery.
 - Health is public; Stamina and Focus are private to the owning player in gameplay and protocol replication; derived stats, runtime resources, movement speed, weapon profiles, and public/private replication keep clear ownership boundaries.
 
 ### Provisional Formulas and Proposals
@@ -397,4 +423,5 @@ The following design boundaries clarify component ownership without prescribing 
 - Individual ability potency exceptions, concrete Stamina/Focus ability costs, and `Disrupted` Focus suppression condition.
 - Sprinting implementation and balance.
 - Carrying capacity formula, exact encumbrance thresholds/penalties, and equipment-weight combat exertion formulas.
-- Unarmed base damage, attack interval, scaling coefficient, stagger properties, future unarmed discipline/proficiency progression, and future unarmed gear (hand wraps, knuckles).
+- Unarmed Novice and Elite base damage endpoints, attack interval, scaling coefficient, stagger properties, final Unarmed knowledge nodes/techniques, and future unarmed gear (hand wraps, knuckles).
+- Exact hidden dice-resolution combat formulas and probability distributions.

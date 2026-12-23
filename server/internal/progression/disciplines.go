@@ -60,18 +60,21 @@ func (s Stratum) SpecializationCapacity() uint16 {
 	}
 }
 
-func StratumFor(proficiency uint16) Stratum {
+func StratumFor(proficiency uint16) (Stratum, error) {
+	if proficiency > MaxProficiency {
+		return 0, ErrInvalidProficiency
+	}
 	switch {
 	case proficiency <= NoviceMax:
-		return Novice
+		return Novice, nil
 	case proficiency <= ApprenticeMax:
-		return Apprentice
+		return Apprentice, nil
 	case proficiency <= AdeptMax:
-		return Adept
+		return Adept, nil
 	case proficiency <= VeteranMax:
-		return Veteran
+		return Veteran, nil
 	default:
-		return Elite
+		return Elite, nil
 	}
 }
 
@@ -223,7 +226,10 @@ func (d *Disciplines) Add(id DisciplineID, delta uint16) (uint16, error) {
 		return 0, err
 	}
 	cur := *ptr
-	if cur >= MaxProficiency {
+	if cur > MaxProficiency {
+		return 0, ErrInvalidProficiency
+	}
+	if cur == MaxProficiency {
 		return 0, nil
 	}
 	remaining := MaxProficiency - cur
@@ -240,10 +246,10 @@ func (d Disciplines) Stratum(id DisciplineID) (Stratum, error) {
 	if err != nil {
 		return 0, err
 	}
-	return StratumFor(val), nil
+	return StratumFor(val)
 }
 
-func (d Disciplines) HighestStratum() Stratum {
+func (d Disciplines) HighestStratum() (Stratum, error) {
 	maxVal := d.HeavyArms
 	for _, v := range [...]uint16{
 		d.Defense,
@@ -262,6 +268,10 @@ func (d Disciplines) HighestStratum() Stratum {
 	return StratumFor(maxVal)
 }
 
-func (d Disciplines) SpecializationCapacity() uint16 {
-	return d.HighestStratum().SpecializationCapacity()
+func (d Disciplines) SpecializationCapacity() (uint16, error) {
+	st, err := d.HighestStratum()
+	if err != nil {
+		return 0, err
+	}
+	return st.SpecializationCapacity(), nil
 }
