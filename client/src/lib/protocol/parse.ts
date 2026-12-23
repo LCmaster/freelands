@@ -1,6 +1,8 @@
 import { Action } from './actions';
 import {
+	isDisciplineMasterySnapshot,
 	isEntitySnapshot,
+	isEquippedTechniqueStatusSnapshot,
 	isFiniteNumber,
 	isInventorySlotSnapshot,
 	isItemSummarySnapshot,
@@ -11,6 +13,7 @@ import {
 	isQuat,
 	isRecord,
 	isResourceSnapshot,
+	isStringArray,
 	isVec3
 } from './guards';
 import type { ItemSummarySnapshot, ServerMessage } from './types';
@@ -463,6 +466,120 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 						success: p.success,
 						...(p.message !== undefined ? { message: p.message } : {})
 					}
+				},
+				reqId
+			);
+
+		case Action.PlayerProgression: {
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.stage_id) ||
+				!isNonEmptyString(p.entity_id) ||
+				!isRecord(p.proficiencies) ||
+				!isNonEmptyString(p.highest_stratum) ||
+				!isNonNegativeInt(p.global_capacity) ||
+				!Array.isArray(p.masteries) ||
+				!p.masteries.every(isDisciplineMasterySnapshot) ||
+				!isStringArray(p.discovered_nodes) ||
+				!isStringArray(p.discovered_techniques) ||
+				!isStringArray(p.loadout) ||
+				!Array.isArray(p.equipped_status) ||
+				!p.equipped_status.every(isEquippedTechniqueStatusSnapshot) ||
+				typeof p.at_place_of_contemplation !== 'boolean'
+			) {
+				return null;
+			}
+			const profs: Record<string, number> = {};
+			for (const [k, v] of Object.entries(p.proficiencies)) {
+				if (!isNonNegativeInt(v)) return null;
+				profs[k] = v;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.PlayerProgression,
+					payload: {
+						stage_id: p.stage_id,
+						entity_id: p.entity_id,
+						proficiencies: profs,
+						highest_stratum: p.highest_stratum,
+						global_capacity: p.global_capacity,
+						masteries: p.masteries,
+						discovered_nodes: p.discovered_nodes,
+						discovered_techniques: p.discovered_techniques,
+						loadout: p.loadout,
+						equipped_status: p.equipped_status,
+						at_place_of_contemplation: p.at_place_of_contemplation
+					}
+				},
+				reqId
+			);
+		}
+
+		case Action.KnowledgeDiscover:
+			if (
+				parsed.type !== 'response' ||
+				!isNonEmptyString(p.node_id) ||
+				typeof p.success !== 'boolean'
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.KnowledgeDiscover,
+					payload: { node_id: p.node_id, success: p.success }
+				},
+				reqId
+			);
+
+		case Action.TechniqueDiscover:
+			if (
+				parsed.type !== 'response' ||
+				!isNonEmptyString(p.technique_id) ||
+				typeof p.success !== 'boolean'
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.TechniqueDiscover,
+					payload: { technique_id: p.technique_id, success: p.success }
+				},
+				reqId
+			);
+
+		case Action.LoadoutUpdate:
+			if (
+				parsed.type !== 'response' ||
+				typeof p.success !== 'boolean' ||
+				!isStringArray(p.loadout)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.LoadoutUpdate,
+					payload: { success: p.success, loadout: p.loadout }
+				},
+				reqId
+			);
+
+		case Action.TechniqueToggle:
+			if (
+				parsed.type !== 'response' ||
+				!isNonEmptyString(p.technique_id) ||
+				typeof p.active !== 'boolean'
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.TechniqueToggle,
+					payload: { technique_id: p.technique_id, active: p.active }
 				},
 				reqId
 			);

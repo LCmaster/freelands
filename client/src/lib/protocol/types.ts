@@ -272,6 +272,142 @@ export interface MerchantResponsePayload {
 	offers: MerchantOfferSnapshot[];
 }
 
+export interface KnowledgeDiscoverRequestPayload {
+	node_id: string;
+}
+
+export interface KnowledgeDiscoverResponsePayload {
+	node_id: string;
+	success: boolean;
+}
+
+export interface TechniqueDiscoverRequestPayload {
+	technique_id: string;
+}
+
+export interface TechniqueDiscoverResponsePayload {
+	technique_id: string;
+	success: boolean;
+}
+
+export interface LoadoutUpdateRequestPayload {
+	technique_ids: string[];
+}
+
+export interface LoadoutUpdateResponsePayload {
+	success: boolean;
+	loadout: string[];
+}
+
+export interface TechniqueToggleRequestPayload {
+	technique_id: string;
+	active: boolean;
+}
+
+export interface TechniqueToggleResponsePayload {
+	technique_id: string;
+	active: boolean;
+}
+
+export interface MasteryEffectSnapshot {
+	label: string;
+	qualitative?: boolean;
+	endpoints_pending?: boolean;
+	current_percent?: number;
+	max_percent?: number;
+}
+
+export interface DisciplineMasterySnapshot {
+	discipline_id: string;
+	primary: MasteryEffectSnapshot;
+	secondary: MasteryEffectSnapshot;
+}
+
+export interface EquippedTechniqueStatusSnapshot {
+	technique_id: string;
+	usable: boolean;
+	unavailable_reason?: string;
+	sustained_active?: boolean;
+}
+
+export interface DisciplineMetaSnapshot {
+	id: string;
+	name: string;
+	description: string;
+	left_id: string;
+	right_id: string;
+}
+
+export interface SeamDefSnapshot {
+	id: string;
+	left_id: string;
+	right_id: string;
+	archetype_name: string;
+	theme: string;
+}
+
+export interface DisciplineRequirementSnapshot {
+	discipline_id: string;
+	min_proficiency: number;
+}
+
+export interface DisciplineAllocationSnapshot {
+	discipline_id: string;
+	amount: number;
+}
+
+export interface KnowledgeNodeSnapshot {
+	id: string;
+	name: string;
+	short_summary: string;
+	description: string;
+	stratum: string;
+	is_passive?: boolean;
+	pending_design?: boolean;
+	discipline_ids: string[];
+	seam_id?: string;
+	discipline_requirements: DisciplineRequirementSnapshot[];
+	prerequisite_node_ids: string[];
+	related_node_ids?: string[];
+	technique_ids: string[];
+}
+
+export interface TechniqueDefSnapshot {
+	id: string;
+	name: string;
+	description: string;
+	discipline_ids: string[];
+	discipline_requirements: DisciplineRequirementSnapshot[];
+	lifecycle: string;
+	resource: string;
+	global_cost: number;
+	discipline_allocations: DisciplineAllocationSnapshot[];
+	required_weapon_disciplines?: string[];
+	effect_defined: boolean;
+}
+
+export interface ProgressionCatalogSnapshot {
+	disciplines: DisciplineMetaSnapshot[];
+	seams: SeamDefSnapshot[];
+	nodes: KnowledgeNodeSnapshot[];
+	techniques: TechniqueDefSnapshot[];
+}
+
+export interface PlayerProgressionPayload {
+	stage_id: string;
+	entity_id: string;
+	proficiencies: Record<string, number>;
+	highest_stratum: string;
+	global_capacity: number;
+	masteries: DisciplineMasterySnapshot[];
+	discovered_nodes: string[];
+	discovered_techniques: string[];
+	loadout: string[];
+	equipped_status: EquippedTechniqueStatusSnapshot[];
+	at_place_of_contemplation: boolean;
+	catalog?: ProgressionCatalogSnapshot;
+}
+
 // --- Discriminated envelopes ---
 
 export type ClientRequest =
@@ -346,6 +482,30 @@ export type ClientRequest =
 			action: typeof Action.MerchantSell;
 			request_id?: string;
 			payload: MerchantSellPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.KnowledgeDiscover;
+			request_id?: string;
+			payload: KnowledgeDiscoverRequestPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.TechniqueDiscover;
+			request_id?: string;
+			payload: TechniqueDiscoverRequestPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.LoadoutUpdate;
+			request_id?: string;
+			payload: LoadoutUpdateRequestPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.TechniqueToggle;
+			request_id?: string;
+			payload: TechniqueToggleRequestPayload;
 	  };
 
 export type ServerMessage =
@@ -408,6 +568,36 @@ export type ServerMessage =
 			action: typeof Action.PlayerInventory;
 			request_id?: string;
 			payload: PlayerInventoryPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.PlayerProgression;
+			request_id?: string;
+			payload: PlayerProgressionPayload;
+	  }
+	| {
+			type: 'response';
+			action: typeof Action.KnowledgeDiscover;
+			request_id?: string;
+			payload: KnowledgeDiscoverResponsePayload;
+	  }
+	| {
+			type: 'response';
+			action: typeof Action.TechniqueDiscover;
+			request_id?: string;
+			payload: TechniqueDiscoverResponsePayload;
+	  }
+	| {
+			type: 'response';
+			action: typeof Action.LoadoutUpdate;
+			request_id?: string;
+			payload: LoadoutUpdateResponsePayload;
+	  }
+	| {
+			type: 'response';
+			action: typeof Action.TechniqueToggle;
+			request_id?: string;
+			payload: TechniqueToggleResponsePayload;
 	  }
 	| {
 			type: 'response';

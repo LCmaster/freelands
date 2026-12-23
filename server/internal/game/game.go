@@ -17,6 +17,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -38,6 +39,12 @@ type Options struct {
 	LifecycleInboxSize  int
 	TickLagWarnPercent  float64
 	ItemStore           character.ItemStore
+	CharacterRepo       character.CharacterRepository
+	ProgressionStore    character.ProgressionStore
+	ProgressionCatalog  *progression.Catalog
+	AwardTable          progression.AwardTable
+	UnarmedNoviceBase   float64
+	UnarmedEliteBase    float64
 	Logger              *logger.Logger
 }
 
@@ -67,9 +74,13 @@ type Game struct {
 	stages         map[stage.StageID]*stage.Stage
 	defaultStageID stage.StageID
 	respawnStageID stage.StageID
-	items          *item.Catalog
-	itemStore      character.ItemStore
-	sessions       *sessionRegistry
+	items              *item.Catalog
+	itemStore          character.ItemStore
+	characterRepo      character.CharacterRepository
+	progressionStore   character.ProgressionStore
+	progressionCatalog *progression.Catalog
+	awardTable         progression.AwardTable
+	sessions           *sessionRegistry
 	events         *stage.EventBus
 	router         *router
 	tickSystems    []tickSystem
@@ -121,7 +132,14 @@ func New(opts Options, bus *events.Bus) *Game {
 	sessions := newSessionRegistry()
 	gameEvents := stage.NewEventBus()
 	stages := make(map[stage.StageID]*stage.Stage)
-	attackSys := systems.NewAttack()
+	attackSys := &systems.Attack{
+		UnarmedNoviceBase: opts.UnarmedNoviceBase,
+		UnarmedEliteBase:  opts.UnarmedEliteBase,
+	}
+	progCatalog := opts.ProgressionCatalog
+	if progCatalog == nil {
+		progCatalog = progression.DefaultCatalog()
+	}
 	movementSys := systems.NewMovement()
 	doorSys := systems.NewDoor()
 	dialogueSys := systems.NewDialogue()
@@ -140,7 +158,12 @@ func New(opts Options, bus *events.Bus) *Game {
 		logger:             log,
 		bus:                bus,
 		stages:             stages,
+		items:              nil,
 		itemStore:          opts.ItemStore,
+		characterRepo:      opts.CharacterRepo,
+		progressionStore:   opts.ProgressionStore,
+		progressionCatalog: progCatalog,
+		awardTable:         opts.AwardTable,
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
@@ -159,19 +182,21 @@ func New(opts Options, bus *events.Bus) *Game {
 		faultedWakeCh: make(chan struct{}, 1),
 	}
 	g.router = &router{
-		bus:             bus,
-		sessions:        sessions,
-		stages:          stages,
-		tick:            &g.tick,
-		attack:          attackSys,
-		movement:        movementSys,
-		door:            doorSys,
-		dialogue:        dialogueSys,
-		pickup:          pickupSys,
-		loot:            lootSys,
-		consumable:      consumableSys,
-		onPlayerRemoved: g.cleanupCombatForDepartedPlayer,
-		logger:          log,
+		bus:                bus,
+		sessions:           sessions,
+		stages:             stages,
+		tick:               &g.tick,
+		attack:             attackSys,
+		movement:           movementSys,
+		door:               doorSys,
+		dialogue:           dialogueSys,
+		pickup:             pickupSys,
+		loot:               lootSys,
+		consumable:         consumableSys,
+		progressionCatalog: progCatalog,
+		progressionStore:   opts.ProgressionStore,
+		onPlayerRemoved:    g.cleanupCombatForDepartedPlayer,
+		logger:             log,
 	}
 	g.router.persistPlayer = g.syncAndPersistPlayerState
 
@@ -224,6 +249,9 @@ func New(opts Options, bus *events.Bus) *Game {
 		s, ok := g.stages[evt.StageID]
 		if !ok || s == nil {
 			return
+		}
+		if evt.Damage > 0 && evt.WeaponDiscipline != "" {
+			g.awardPlayerAttackProficiency(s, evt.SourceID, evt.WeaponDiscipline, evt.Damage)
 		}
 		recipients := g.router.stageRecipients(s, character.CharacterID{})
 		if len(recipients) == 0 {
@@ -354,6 +382,10 @@ func (g *Game) subscribeLocked() {
 		onGameplay(g, "merchant.open", func(e gameevents.MerchantOpenRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantOpen),
 		onGameplay(g, "merchant.buy", func(e gameevents.MerchantBuyRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantBuy),
 		onGameplay(g, "merchant.sell", func(e gameevents.MerchantSellRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantSell),
+		onGameplay(g, "knowledge.discover", func(e gameevents.KnowledgeDiscoverRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleKnowledgeDiscover),
+		onGameplay(g, "technique.discover", func(e gameevents.TechniqueDiscoverRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueDiscover),
+		onGameplay(g, "loadout.update", func(e gameevents.LoadoutUpdateRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleLoadoutUpdate),
+		onGameplay(g, "technique.toggle", func(e gameevents.TechniqueToggleRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueToggle),
 	)
 }
 
@@ -861,7 +893,68 @@ func (g *Game) step(dt float64) {
 	}
 
 	g.events.Flush()
+	g.syncContemplationZones()
 	g.broadcastSnapshots()
+}
+
+func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.EntityID, weaponDisc progression.DisciplineID, dealtDamage int32) {
+	if g.awardTable.WeaponHit == 0 && g.awardTable.UnarmedHit == 0 {
+		return
+	}
+	var player *stage.Player
+	for _, p := range s.Players {
+		if p != nil && p.EntityID == attackerID {
+			player = p
+			break
+		}
+	}
+	if player == nil {
+		return
+	}
+	discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, attackerID)
+	if !ok {
+		return
+	}
+	res, err := progression.AwardWeaponAttack(&discCmp.Disciplines, weaponDisc, dealtDamage, g.awardTable)
+	if err != nil || res.Gained == 0 {
+		return
+	}
+	player.Character.Disciplines = discCmp.Disciplines
+	if g.attackSys != nil {
+		g.attackSys.RefreshActiveAttackStats(s, attackerID)
+	}
+	if g.characterRepo != nil {
+		if err := g.characterRepo.UpdateDisciplines(context.Background(), player.ID, discCmp.Disciplines); err != nil {
+			g.logger.Error("Failed to persist awarded discipline proficiency",
+				logger.String("character_id", player.ID.String()),
+				logger.Err(err),
+			)
+		}
+	}
+	if sess, ok := g.sessions.getByPlayer(player.ID); ok {
+		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false)
+	}
+}
+
+func (g *Game) syncContemplationZones() {
+	for _, s := range g.stages {
+		if !s.IsActive() {
+			continue
+		}
+		for _, p := range s.Players {
+			if p == nil || p.EntityID == uuid.Nil {
+				continue
+			}
+			sess, ok := g.sessions.getByPlayer(p.ID)
+			if !ok || !sess.disconnectedAt.IsZero() {
+				continue
+			}
+			atSpot := stage.IsAtPlaceOfContemplation(s, p.EntityID)
+			if !sess.hasSentContemplation || sess.lastAtPlaceOfContemplation != atSpot {
+				publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false)
+			}
+		}
+	}
 }
 
 func (g *Game) broadcastSnapshots() {

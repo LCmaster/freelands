@@ -46,6 +46,13 @@ const (
 	ActionMerchantBuy  Action = "merchant.buy"
 	ActionMerchantSell Action = "merchant.sell"
 
+	// Progression, Knowledge & Specialization (C->S / S->C)
+	ActionPlayerProgression Action = "player.progression"
+	ActionKnowledgeDiscover Action = "knowledge.discover"
+	ActionTechniqueDiscover Action = "technique.discover"
+	ActionLoadoutUpdate     Action = "loadout.update"
+	ActionTechniqueToggle   Action = "technique.toggle"
+
 	// Combat Events (S->C broadcasts)
 	ActionAttackStarted  Action = "attack.started"
 	ActionAttackExecuted Action = "attack.executed"

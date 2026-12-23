@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -103,10 +104,11 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 }
 
 type WeaponStats struct {
-	BaseDamage     float64  `json:"base_damage"`
-	MightScaling   float64  `json:"might_scaling"`
-	AttackInterval Duration `json:"attack_interval"`
-	Range          float64  `json:"range"`
+	Discipline     progression.DisciplineID `json:"discipline,omitempty"`
+	BaseDamage     float64                  `json:"base_damage"`
+	MightScaling   float64                  `json:"might_scaling"`
+	AttackInterval Duration                 `json:"attack_interval"`
+	Range          float64                  `json:"range"`
 }
 
 type ArmorStats struct {
@@ -230,6 +232,9 @@ func (d ItemDefinition) Validate() error {
 		}
 		if d.Weapon.Range <= 0 {
 			return fmt.Errorf("weapon item %q range must be > 0", d.ID)
+		}
+		if d.Weapon.Discipline != "" && !progression.IsValidDiscipline(d.Weapon.Discipline) {
+			return fmt.Errorf("weapon item %q has invalid discipline %q", d.ID, d.Weapon.Discipline)
 		}
 	}
 

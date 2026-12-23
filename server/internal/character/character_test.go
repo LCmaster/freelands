@@ -460,7 +460,6 @@ func TestServiceAndMemoryStoreUpdateDisciplines(t *testing.T) {
 
 	want := progression.Disciplines{
 		HeavyArms:    120,
-		Defense:      250,
 		Blades:       400,
 		Stealth:      50,
 		Marksmanship: 310,
@@ -468,6 +467,7 @@ func TestServiceAndMemoryStoreUpdateDisciplines(t *testing.T) {
 		Artifice:     800,
 		Arcana:       999,
 		Restoration:  10,
+		Unarmed:      250,
 	}
 	if err := svc.UpdateDisciplines(ctx, ch.ID, want); err != nil {
 		t.Fatalf("UpdateDisciplines failed: %v", err)

@@ -32,8 +32,9 @@ type DB struct {
 	now            func() time.Time
 	accounts       *AccountStore
 	tokens         *TokenStore
-	characters     *CharacterStore
-	characterItems *CharacterItemStore
+	characters           *CharacterStore
+	characterItems       *CharacterItemStore
+	characterProgression *CharacterProgressionStore
 }
 
 func Open(ctx context.Context, opts Options) (*DB, error) {
@@ -73,6 +74,7 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 	tokens := &TokenStore{db: sqlDB, d: d, now: nowFn}
 	characters := &CharacterStore{db: sqlDB, d: d}
 	characterItems := &CharacterItemStore{db: sqlDB, d: d}
+	characterProgression := &CharacterProgressionStore{db: sqlDB, d: d}
 
 	pruned, err := tokens.DeleteExpired(ctx, nowFn())
 	if err != nil {
@@ -95,8 +97,9 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 		now:            nowFn,
 		accounts:       accounts,
 		tokens:         tokens,
-		characters:     characters,
-		characterItems: characterItems,
+		characters:           characters,
+		characterItems:       characterItems,
+		characterProgression: characterProgression,
 	}, nil
 }
 
@@ -129,4 +132,8 @@ func (db *DB) Characters() *CharacterStore {
 
 func (db *DB) CharacterItems() *CharacterItemStore {
 	return db.characterItems
+}
+
+func (db *DB) CharacterProgression() *CharacterProgressionStore {
+	return db.characterProgression
 }

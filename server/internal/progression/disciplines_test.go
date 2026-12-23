@@ -42,8 +42,6 @@ func TestDisciplinesIsValidRejectsEachFieldAboveMax(t *testing.T) {
 		switch id {
 		case DisciplineHeavyArms:
 			d.HeavyArms = 1000
-		case DisciplineDefense:
-			d.Defense = 1000
 		case DisciplineBlades:
 			d.Blades = 1000
 		case DisciplineStealth:
@@ -58,6 +56,8 @@ func TestDisciplinesIsValidRejectsEachFieldAboveMax(t *testing.T) {
 			d.Arcana = 1000
 		case DisciplineRestoration:
 			d.Restoration = 1000
+		case DisciplineUnarmed:
+			d.Unarmed = 1000
 		}
 		if d.IsValid() {
 			t.Fatalf("expected IsValid to reject %q = 1000", id)
@@ -101,8 +101,8 @@ func TestDisciplinesGetSet(t *testing.T) {
 		t.Fatalf("failed Set mutated Blades to %d, want 999", got)
 	}
 
-	if _, err := d.Get("unknown"); !errors.Is(err, ErrUnknownDiscipline) {
-		t.Fatalf("expected ErrUnknownDiscipline from Get, got %v", err)
+	if _, err := d.Get("defense"); !errors.Is(err, ErrUnknownDiscipline) {
+		t.Fatalf("expected removed discipline 'defense' to return ErrUnknownDiscipline, got %v", err)
 	}
 	if err := d.Set("unknown", 10); !errors.Is(err, ErrUnknownDiscipline) {
 		t.Fatalf("expected ErrUnknownDiscipline from Set, got %v", err)
@@ -133,12 +133,12 @@ func TestDisciplinesAdd(t *testing.T) {
 		t.Fatalf("Add(50) at max = (%d, %v), want (0, nil)", gained, err)
 	}
 
-	gained, err = d.Add(DisciplineDefense, math.MaxUint16)
+	gained, err = d.Add(DisciplineUnarmed, math.MaxUint16)
 	if err != nil || gained != MaxProficiency {
 		t.Fatalf("Add(MaxUint16) from 0 = (%d, %v), want (%d, nil)", gained, err, MaxProficiency)
 	}
-	if got, _ := d.Get(DisciplineDefense); got != MaxProficiency {
-		t.Fatalf("Defense = %d, want %d", got, MaxProficiency)
+	if got, _ := d.Get(DisciplineUnarmed); got != MaxProficiency {
+		t.Fatalf("Unarmed = %d, want %d", got, MaxProficiency)
 	}
 
 	if err := d.Set(DisciplineStealth, 500); err != nil {
@@ -217,11 +217,10 @@ func TestStratumAndSpecializationCapacity(t *testing.T) {
 	}
 }
 
-func TestRingAdjacency(t *testing.T) {
+func TestRingAdjacencyAndSeams(t *testing.T) {
 	ring := AllDisciplines()
 	want := [9]DisciplineID{
 		DisciplineHeavyArms,
-		DisciplineDefense,
 		DisciplineBlades,
 		DisciplineStealth,
 		DisciplineMarksmanship,
@@ -229,6 +228,7 @@ func TestRingAdjacency(t *testing.T) {
 		DisciplineArtifice,
 		DisciplineArcana,
 		DisciplineRestoration,
+		DisciplineUnarmed,
 	}
 	if ring != want {
 		t.Fatalf("AllDisciplines() = %v, want %v", ring, want)
@@ -250,6 +250,11 @@ func TestRingAdjacency(t *testing.T) {
 			t.Fatalf("Right(%q) = (%q, %v), want (%q, nil)", id, gotRight, err, wantRight)
 		}
 
+		meta := AllDisciplineMeta()[i]
+		if meta.ID != id || meta.LeftID != wantLeft || meta.RightID != wantRight {
+			t.Fatalf("AllDisciplineMeta()[%d] mismatch: %+v", i, meta)
+		}
+
 		if !AreAdjacent(id, wantLeft) || !AreAdjacent(wantLeft, id) {
 			t.Fatalf("expected %q and %q to be symmetrically adjacent", id, wantLeft)
 		}
@@ -259,6 +264,9 @@ func TestRingAdjacency(t *testing.T) {
 		if AreAdjacent(id, id) {
 			t.Fatalf("expected %q not to be adjacent to itself", id)
 		}
+		if _, ok := FindSeam(id, wantRight); !ok {
+			t.Fatalf("expected seam between %q and %q", id, wantRight)
+		}
 
 		for j, other := range ring {
 			if other == id || other == wantLeft || other == wantRight {
@@ -267,11 +275,14 @@ func TestRingAdjacency(t *testing.T) {
 			if AreAdjacent(id, other) || AreAdjacent(other, id) {
 				t.Fatalf("expected ring[%d]=%q and ring[%d]=%q not to be adjacent", i, id, j, other)
 			}
+			if _, ok := FindSeam(id, other); ok {
+				t.Fatalf("expected no seam between non-adjacent %q and %q", id, other)
+			}
 		}
 	}
 
-	if IsValidDiscipline("unknown") {
-		t.Fatal("expected unknown discipline to be invalid")
+	if IsValidDiscipline("defense") {
+		t.Fatal("expected removed discipline 'defense' to be invalid")
 	}
 	if _, err := Left("unknown"); !errors.Is(err, ErrUnknownDiscipline) {
 		t.Fatalf("expected ErrUnknownDiscipline from Left, got %v", err)

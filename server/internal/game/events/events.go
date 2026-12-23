@@ -440,3 +440,158 @@ type MerchantResolved struct {
 	Greeting      string
 	Offers        []MerchantOfferView
 }
+
+// Progression, Knowledge & Specialization events.
+
+type KnowledgeDiscoverRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	NodeID        string
+}
+
+type KnowledgeDiscoverResolved struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	NodeID        string
+	Success       bool
+}
+
+type TechniqueDiscoverRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TechniqueID   string
+}
+
+type TechniqueDiscoverResolved struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TechniqueID   string
+	Success       bool
+}
+
+type LoadoutUpdateRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TechniqueIDs  []string
+}
+
+type LoadoutUpdateResolved struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	Success       bool
+	Loadout       []string
+}
+
+type TechniqueToggleRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TechniqueID   string
+	Active        bool
+}
+
+type TechniqueToggleResolved struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TechniqueID   string
+	Active        bool
+}
+
+type MasteryEffectView struct {
+	Label            string
+	Qualitative      bool
+	EndpointsPending bool
+	CurrentPercent   *float64
+	MaxPercent       *float64
+}
+
+type DisciplineMasteryView struct {
+	DisciplineID string
+	Primary      MasteryEffectView
+	Secondary    MasteryEffectView
+}
+
+type DisciplineMetaView struct {
+	ID          string
+	Name        string
+	Description string
+	LeftID      string
+	RightID     string
+}
+
+type SeamDefView struct {
+	ID            string
+	LeftID        string
+	RightID       string
+	ArchetypeName string
+	Theme         string
+}
+
+type DisciplineRequirementView struct {
+	DisciplineID   string
+	MinProficiency uint16
+}
+
+type DisciplineAllocationView struct {
+	DisciplineID string
+	Amount       uint16
+}
+
+type KnowledgeNodeView struct {
+	ID                  string
+	Name                string
+	ShortSummary        string
+	Description         string
+	Stratum             string
+	IsPassive           bool
+	PendingDesign       bool
+	DisciplineIDs       []string
+	SeamID              string
+	Requirements        []DisciplineRequirementView
+	PrerequisiteNodeIDs []string
+	RelatedNodeIDs      []string
+	TechniqueIDs        []string
+}
+
+type TechniqueDefView struct {
+	ID                        string
+	Name                      string
+	Description               string
+	DisciplineIDs             []string
+	Requirements              []DisciplineRequirementView
+	Lifecycle                 string
+	Resource                  string
+	GlobalCost                uint16
+	Allocations               []DisciplineAllocationView
+	RequiredWeaponDisciplines []string
+	EffectDefined             bool
+}
+
+type ProgressionCatalogView struct {
+	Disciplines []DisciplineMetaView
+	Seams       []SeamDefView
+	Nodes       []KnowledgeNodeView
+	Techniques  []TechniqueDefView
+}
+
+type EquippedTechniqueStatusView struct {
+	TechniqueID       string
+	Usable            bool
+	UnavailableReason string
+	SustainedActive   bool
+}
+
+type PlayerProgressionUpdated struct {
+	SessionID              uuid.UUID
+	StageID                uuid.UUID
+	EntityID               uuid.UUID
+	Proficiencies          map[string]uint16
+	HighestStratum         string
+	GlobalCapacity         uint16
+	Masteries              []DisciplineMasteryView
+	DiscoveredNodes        []string
+	DiscoveredTechniques   []string
+	Loadout                []string
+	EquippedStatus         []EquippedTechniqueStatusView
+	AtPlaceOfContemplation bool
+	Catalog                *ProgressionCatalogView
+}

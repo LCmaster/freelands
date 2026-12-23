@@ -95,6 +95,18 @@ type DisciplinesComponent struct {
 
 func (DisciplinesComponent) ComponentName() string { return "disciplines" }
 
+type ProgressionComponent struct {
+	State progression.CharacterState
+}
+
+func (ProgressionComponent) ComponentName() string { return "progression" }
+
+type ContemplationComponent struct {
+	Radius float64 `json:"radius"`
+}
+
+func (ContemplationComponent) ComponentName() string { return "contemplation" }
+
 type DeathComponent struct {
 	KilledBy         EntityID
 	RespawnAt        time.Time
@@ -198,6 +210,8 @@ type AttackComponent struct {
 	LastAttackPosition Vec3
 	Range              float64
 	Damage             float64
+	ArmorPenetration   float64
+	WeaponDiscipline   progression.DisciplineID
 }
 
 func (AttackComponent) ComponentName() string { return "attack" }

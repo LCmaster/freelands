@@ -208,4 +208,36 @@ export class GameConnection {
 			payload: { target_id: targetId, slot, quantity }
 		});
 	}
+
+	sendKnowledgeDiscover(nodeId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.KnowledgeDiscover,
+			payload: { node_id: nodeId }
+		});
+	}
+
+	sendTechniqueDiscover(techniqueId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.TechniqueDiscover,
+			payload: { technique_id: techniqueId }
+		});
+	}
+
+	sendLoadoutUpdate(techniqueIds: string[]): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.LoadoutUpdate,
+			payload: { technique_ids: techniqueIds }
+		});
+	}
+
+	sendTechniqueToggle(techniqueId: string, active: boolean): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.TechniqueToggle,
+			payload: { technique_id: techniqueId, active }
+		});
+	}
 }

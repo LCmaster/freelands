@@ -1,6 +1,5 @@
 import {
 	evaluateKnowledgeGraph,
-	evaluateTechnique,
 	getConnectedNodeIds,
 	getGlobalCapacityForStratum,
 	getHighestStratum
@@ -24,13 +23,11 @@ const ZOOM_STEP = 1.18;
 const EMPTY_NODE_IDS: Set<string> = new Set();
 
 export class KnowledgeGraphController {
-	readonly dataset: KnowledgeGraphDataset = MOCK_KNOWLEDGE_DATASET;
-
+	dataset = $state<KnowledgeGraphDataset>(MOCK_KNOWLEDGE_DATASET);
 	characterState = $state<CharacterKnowledgeState>(createMockCharacterKnowledgeState());
-	selectedNodeId = $state<string>('seam_defense__blades_parrying_stance');
+	selectedNodeId = $state<string>('blades_quick_slash');
 	hoveredNodeId = $state<string | null>(null);
 	disciplineFilterId = $state<string | null>(null);
-	simulationNotice = $state<string>('');
 
 	panX = $state(0);
 	panY = $state(0);
@@ -56,17 +53,20 @@ export class KnowledgeGraphController {
 		Object.values(this.evaluatedNodes).filter((entry) => entry.state === 'available').length
 	);
 
-	constructor(dataset: KnowledgeGraphDataset = MOCK_KNOWLEDGE_DATASET) {
-		this.dataset = dataset;
-		if (!this.dataset.nodes.some((n) => n.id === this.selectedNodeId)) {
-			this.selectedNodeId = this.dataset.nodes[0]?.id ?? '';
+	syncDataset(nextDataset: KnowledgeGraphDataset): void {
+		this.dataset = nextDataset;
+		if (!nextDataset.nodes.some((n) => n.id === this.selectedNodeId)) {
+			this.selectedNodeId = nextDataset.nodes[0]?.id ?? '';
 		}
+	}
+
+	syncCharacterState(nextState: CharacterKnowledgeState): void {
+		this.characterState = nextState;
 	}
 
 	selectNode = (nodeId: string): void => {
 		if (!this.evaluatedNodes[nodeId]) return;
 		this.selectedNodeId = nodeId;
-		this.simulationNotice = '';
 	};
 
 	setHoveredNode = (nodeId: string | null): void => {
@@ -79,11 +79,6 @@ export class KnowledgeGraphController {
 
 	clearDisciplineFilter = (): void => {
 		this.disciplineFilterId = null;
-	};
-
-	setPan = (x: number, y: number): void => {
-		this.panX = x;
-		this.panY = y;
 	};
 
 	panBy = (dx: number, dy: number): void => {
@@ -131,10 +126,6 @@ export class KnowledgeGraphController {
 		this.fitBounds(this.layout.bounds, viewportWidth, viewportHeight);
 	};
 
-	/**
-	 * Opens the radial wheel at a readable zoom: fits the full wheel when the viewport
-	 * is large enough; otherwise frames the central hub and the active selected sector.
-	 */
 	initViewport = (viewportWidth: number, viewportHeight: number): void => {
 		if (viewportWidth <= 0 || viewportHeight <= 0) return;
 		const fitZoom = Math.min(
@@ -158,7 +149,6 @@ export class KnowledgeGraphController {
 		const layoutNode = this.layout.nodesById[nodeId];
 		if (!layoutNode || !this.evaluatedNodes[nodeId]) return;
 		this.selectedNodeId = nodeId;
-		this.simulationNotice = '';
 		if (viewportWidth <= 0 || viewportHeight <= 0) return;
 		if (this.zoom < 0.62) {
 			this.zoom = 0.72;
@@ -170,42 +160,6 @@ export class KnowledgeGraphController {
 	focusSector = (disciplineId: string, viewportWidth: number, viewportHeight: number): void => {
 		const bounds = computeSectorFocusBounds(disciplineId, this.layout, 145);
 		this.fitBounds(bounds, viewportWidth, viewportHeight, 0.55, 0.95);
-	};
-
-	/** Local mock-only discovery simulation. Does not contact any server or auto-discover techniques. */
-	simulateDiscoverNode = (nodeId: string): void => {
-		const entry = this.evaluatedNodes[nodeId];
-		if (!entry || !entry.canDiscover) return;
-		this.characterState = {
-			...this.characterState,
-			discoveredNodeIds: [...this.characterState.discoveredNodeIds, nodeId]
-		};
-		this.simulationNotice = `Simulated discovery of "${entry.node.name}" locally (not persisted to server).`;
-	};
-
-	/** Local mock-only technique discovery simulation. Discovery never auto-equips a technique. */
-	simulateDiscoverTechnique = (techniqueId: string): void => {
-		const technique = this.dataset.techniques[techniqueId];
-		if (!technique) return;
-		const preview = evaluateTechnique(technique, this.dataset, this.characterState);
-		if (
-			preview.discovered ||
-			!preview.unlockedByAnyDiscoveredNode ||
-			!preview.allProficiencyRequirementsMet
-		) {
-			return;
-		}
-		this.characterState = {
-			...this.characterState,
-			discoveredTechniqueIds: [...this.characterState.discoveredTechniqueIds, techniqueId]
-		};
-		this.simulationNotice = `Simulated discovery of technique "${technique.name}" locally. Discovery does not equip it.`;
-	};
-
-	resetSimulation = (): void => {
-		this.characterState = createMockCharacterKnowledgeState();
-		this.disciplineFilterId = null;
-		this.simulationNotice = 'Local mock simulation reset to initial state.';
 	};
 }
 

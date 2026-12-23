@@ -2,14 +2,17 @@ package stage
 
 import (
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/progression"
 )
 
 type DamageEvent struct {
-	StageID    StageID
-	Target     EntityID
-	Source     EntityID
-	RawAmount  float64
-	FromAttack bool
+	StageID          StageID
+	Target           EntityID
+	Source           EntityID
+	RawAmount        float64
+	ArmorPenetration float64
+	WeaponDiscipline progression.DisciplineID
+	FromAttack       bool
 }
 
 type AttackStartedEvent struct {
@@ -19,10 +22,11 @@ type AttackStartedEvent struct {
 }
 
 type AttackExecutedEvent struct {
-	StageID  StageID
-	SourceID EntityID
-	TargetID EntityID
-	Damage   int32
+	StageID          StageID
+	SourceID         EntityID
+	TargetID         EntityID
+	Damage           int32
+	WeaponDiscipline progression.DisciplineID
 }
 
 type AttackStoppedEvent struct {

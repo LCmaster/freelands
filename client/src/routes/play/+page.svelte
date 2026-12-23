@@ -102,7 +102,18 @@
 				onClose={world.closeInventory}
 			/>
 
-			<KnowledgeAtlasModal open={world.knowledgeOpen} onClose={world.closeKnowledge} />
+			<KnowledgeAtlasModal
+				open={world.knowledgeOpen}
+				progression={world.progression}
+				catalog={world.progressionCatalog}
+				feedback={world.progressionFeedback}
+				feedbackKind={world.progressionFeedbackKind}
+				onDiscoverNode={world.discoverNode}
+				onDiscoverTechnique={world.discoverTechnique}
+				onUpdateLoadout={world.updateLoadout}
+				onToggleTechnique={world.toggleTechnique}
+				onClose={world.closeKnowledge}
+			/>
 
 			<StageChat
 				messages={world.messages}

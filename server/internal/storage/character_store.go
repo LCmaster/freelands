@@ -35,14 +35,14 @@ func scanDisciplines(charID string, discCharID sql.NullString, cols [9]sql.NullI
 	}
 	return progression.Disciplines{
 		HeavyArms:    uint16(cols[0].Int64),
-		Defense:      uint16(cols[1].Int64),
-		Blades:       uint16(cols[2].Int64),
-		Stealth:      uint16(cols[3].Int64),
-		Marksmanship: uint16(cols[4].Int64),
-		Wildcraft:    uint16(cols[5].Int64),
-		Artifice:     uint16(cols[6].Int64),
-		Arcana:       uint16(cols[7].Int64),
-		Restoration:  uint16(cols[8].Int64),
+		Blades:       uint16(cols[1].Int64),
+		Stealth:      uint16(cols[2].Int64),
+		Marksmanship: uint16(cols[3].Int64),
+		Wildcraft:    uint16(cols[4].Int64),
+		Artifice:     uint16(cols[5].Int64),
+		Arcana:       uint16(cols[6].Int64),
+		Restoration:  uint16(cols[7].Int64),
+		Unarmed:      uint16(cols[8].Int64),
 	}, nil
 }
 
@@ -84,15 +84,14 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 	discQuery := s.d.rebind(`
 		INSERT INTO character_disciplines (
 			character_id,
-			heavy_arms, defense, blades,
-			stealth, marksmanship, wildcraft,
-			artifice, arcana, restoration
+			heavy_arms, blades, stealth,
+			marksmanship, wildcraft, artifice,
+			arcana, restoration, unarmed
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if _, err := tx.ExecContext(ctx, discQuery,
 		ch.ID.String(),
 		ch.Disciplines.HeavyArms,
-		ch.Disciplines.Defense,
 		ch.Disciplines.Blades,
 		ch.Disciplines.Stealth,
 		ch.Disciplines.Marksmanship,
@@ -100,6 +99,7 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 		ch.Disciplines.Artifice,
 		ch.Disciplines.Arcana,
 		ch.Disciplines.Restoration,
+		ch.Disciplines.Unarmed,
 	); err != nil {
 		return fmt.Errorf("insert character disciplines: %w", err)
 	}
@@ -116,9 +116,9 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 			c.name, c.vigor, c.might, c.quickness, c.acuity, c.resolve,
 			c.wait_period, c.last_respecialized_at, c.created_at,
 			d.character_id,
-			d.heavy_arms, d.defense, d.blades,
-			d.stealth, d.marksmanship, d.wildcraft,
-			d.artifice, d.arcana, d.restoration
+			d.heavy_arms, d.blades, d.stealth,
+			d.marksmanship, d.wildcraft, d.artifice,
+			d.arcana, d.restoration, d.unarmed
 		FROM characters c
 		LEFT JOIN character_disciplines d ON d.character_id = c.id
 		WHERE c.id = ? AND c.account_id = ?
@@ -181,9 +181,9 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 			c.id, c.name, c.vigor, c.might, c.quickness, c.acuity, c.resolve,
 			c.wait_period, c.last_respecialized_at, c.created_at,
 			d.character_id,
-			d.heavy_arms, d.defense, d.blades,
-			d.stealth, d.marksmanship, d.wildcraft,
-			d.artifice, d.arcana, d.restoration
+			d.heavy_arms, d.blades, d.stealth,
+			d.marksmanship, d.wildcraft, d.artifice,
+			d.arcana, d.restoration, d.unarmed
 		FROM characters c
 		LEFT JOIN character_disciplines d ON d.character_id = c.id
 		WHERE c.account_id = ?
@@ -275,14 +275,13 @@ func (s *CharacterStore) UpdateDisciplines(ctx context.Context, id character.Cha
 	query := s.d.rebind(`
 		UPDATE character_disciplines
 		SET
-			heavy_arms = ?, defense = ?, blades = ?,
-			stealth = ?, marksmanship = ?, wildcraft = ?,
-			artifice = ?, arcana = ?, restoration = ?
+			heavy_arms = ?, blades = ?, stealth = ?,
+			marksmanship = ?, wildcraft = ?, artifice = ?,
+			arcana = ?, restoration = ?, unarmed = ?
 		WHERE character_id = ?
 	`)
 	res, err := tx.ExecContext(ctx, query,
 		disciplines.HeavyArms,
-		disciplines.Defense,
 		disciplines.Blades,
 		disciplines.Stealth,
 		disciplines.Marksmanship,
@@ -290,6 +289,7 @@ func (s *CharacterStore) UpdateDisciplines(ctx context.Context, id character.Cha
 		disciplines.Artifice,
 		disciplines.Arcana,
 		disciplines.Restoration,
+		disciplines.Unarmed,
 		id.String(),
 	)
 	if err != nil {

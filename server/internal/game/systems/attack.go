@@ -7,6 +7,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -28,7 +29,12 @@ var targetQuery = stage.NewQuery(
 	stage.Comp[stage.TargetComponent](),
 )
 
-type Attack struct{}
+type Attack struct {
+	// Optional finalized Unarmed base damage endpoints.
+	// While unset (<= 0), Unarmed falls back to unarmedProfile.BaseDamage.
+	UnarmedNoviceBase float64
+	UnarmedEliteBase  float64
+}
 
 func NewAttack() *Attack { return &Attack{} }
 
@@ -180,11 +186,13 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 			// Execute attacks.
 			if s.Events != nil {
 				s.Events.Emit(stage.DamageEvent{
-					StageID:    s.ID,
-					Target:     targetID,
-					Source:     attackerID,
-					RawAmount:  dmg,
-					FromAttack: true,
+					StageID:          s.ID,
+					Target:           targetID,
+					Source:           attackerID,
+					RawAmount:        dmg,
+					ArmorPenetration: attackCmp.ArmorPenetration,
+					WeaponDiscipline: attackCmp.WeaponDiscipline,
+					FromAttack:       true,
 				})
 			}
 			stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: now})
@@ -194,14 +202,58 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 }
 
 func resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown time.Duration, attackRange, damage float64) {
+	var zero Attack
+	cooldown, attackRange, damage, _, _ = zero.resolveAttackStats(s, attackerID)
+	return cooldown, attackRange, damage
+}
+
+func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown time.Duration, attackRange, damage, armorPen float64, weaponDisc progression.DisciplineID) {
 	if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, attackerID); ok && ident.Kind == stage.EntityPlayer {
 		profile := resolveWeaponProfile(s, attackerID)
 		cooldown = profile.AttackInterval
 		attackRange = profile.AttackRange
-		damage = profile.BaseDamage
+		baseDamage := profile.BaseDamage
+		weaponDisc = profile.Discipline
 
+		var prof uint16
+		var hasDisc bool
+		if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, attackerID); ok && weaponDisc != "" {
+			if v, err := discCmp.Disciplines.Get(weaponDisc); err == nil {
+				prof = v
+				hasDisc = true
+			}
+		}
+
+		// Unarmed mastery scales base damage directly when finalized endpoints are configured;
+		// Might is applied afterward.
+		if weaponDisc == progression.DisciplineUnarmed && hasDisc && a != nil && a.UnarmedNoviceBase > 0 && a.UnarmedEliteBase >= a.UnarmedNoviceBase {
+			if scaled, err := progression.UnarmedBaseDamage(prof, a.UnarmedNoviceBase, a.UnarmedEliteBase); err == nil {
+				baseDamage = scaled
+			}
+		}
+
+		var masteryDmgBonus float64
+		if hasDisc {
+			switch weaponDisc {
+			case progression.DisciplineHeavyArms:
+				masteryDmgBonus, _ = progression.HeavyArmsDamageBonus(prof)
+				armorPen, _ = progression.HeavyArmsArmorPenetration(prof)
+			case progression.DisciplineBlades:
+				masteryDmgBonus, _ = progression.BladesDamageBonus(prof)
+			case progression.DisciplineMarksmanship:
+				masteryDmgBonus, _ = progression.MarksmanshipDamageBonus(prof)
+			}
+		}
+
+		damage = baseDamage * (1.0 + masteryDmgBonus)
 		if attr, ok := stage.Get[stage.AttributesComponent](s.ECS, attackerID); ok {
-			damage = profile.BaseDamage * character.WeaponDamageMultiplier(attr.Might, profile.MightScaling)
+			if weaponDisc == progression.DisciplineUnarmed {
+				// Might applies after proficiency-scaled unarmed base damage.
+				damage = baseDamage * character.WeaponDamageMultiplier(attr.Might, profile.MightScaling)
+			} else {
+				// Heavy Arms, Blades, and Marksmanship damage masteries stack additively with Might.
+				damage = baseDamage * progression.PhysicalWeaponDamageMultiplier(attr.Might, profile.MightScaling, masteryDmgBonus)
+			}
 			if speedMult := character.ActionSpeedMultiplier(attr.Quickness); speedMult > 0 {
 				scaled := time.Duration(math.Round(float64(profile.AttackInterval) / speedMult))
 				if scaled > 0 {
@@ -209,7 +261,7 @@ func resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown tim
 				}
 			}
 		}
-		return cooldown, attackRange, damage
+		return cooldown, attackRange, damage, armorPen, weaponDisc
 	}
 
 	cooldown = defaultAttackCooldown
@@ -226,11 +278,11 @@ func resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown tim
 			damage = stats.Damage
 		}
 	}
-	return cooldown, attackRange, damage
+	return cooldown, attackRange, damage, 0, ""
 }
 
 // RefreshActiveAttackStats recalculates an attacker's active AttackComponent stats
-// (e.g. after equipping or unequipping a weapon) while keeping AttackCooldownComponent intact.
+// (e.g. after equipping/unequipping a weapon or gaining proficiency) while keeping AttackCooldownComponent intact.
 func (a *Attack) RefreshActiveAttackStats(s *stage.Stage, attackerID stage.EntityID) {
 	if s == nil || s.ECS == nil {
 		return
@@ -239,10 +291,12 @@ func (a *Attack) RefreshActiveAttackStats(s *stage.Stage, attackerID stage.Entit
 	if !ok {
 		return
 	}
-	cooldown, attackRange, damage := resolveAttackStats(s, attackerID)
+	cooldown, attackRange, damage, armorPen, weaponDisc := a.resolveAttackStats(s, attackerID)
 	attackCmp.Cooldown = cooldown
 	attackCmp.Range = attackRange
 	attackCmp.Damage = damage
+	attackCmp.ArmorPenetration = armorPen
+	attackCmp.WeaponDiscipline = weaponDisc
 }
 
 func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) error {
@@ -295,7 +349,7 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		return fmt.Errorf("target entity %s is out of interaction range", targetID)
 	}
 
-	cooldown, attackRange, damage := resolveAttackStats(s, attackerID)
+	cooldown, attackRange, damage, armorPen, weaponDisc := a.resolveAttackStats(s, attackerID)
 
 	if attackCmp, ok := stage.Get[stage.AttackComponent](s.ECS, attackerID); ok {
 		if targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, attackerID); ok && targetCmp.TargetID != targetID {
@@ -312,6 +366,8 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 			attackCmp.Cooldown = cooldown
 			attackCmp.Range = attackRange
 			attackCmp.Damage = damage
+			attackCmp.ArmorPenetration = armorPen
+			attackCmp.WeaponDiscipline = weaponDisc
 			if s.Events != nil {
 				s.Events.Emit(stage.AttackStartedEvent{
 					StageID:  s.ID,
@@ -331,6 +387,8 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		LastAttackPosition: attackerTransform.Position,
 		Range:              attackRange,
 		Damage:             damage,
+		ArmorPenetration:   armorPen,
+		WeaponDiscipline:   weaponDisc,
 	})
 
 	if s.Events != nil {
@@ -376,7 +434,7 @@ func (a *Attack) Engage(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		mc.NextWaypoint = 0
 	}
 
-	cooldown, attackRange, damage := resolveAttackStats(s, attackerID)
+	cooldown, attackRange, damage, armorPen, weaponDisc := a.resolveAttackStats(s, attackerID)
 	chaseRadius := defaultChaseRadius
 	if behavior, ok := stage.Get[stage.AIBehaviorComponent](s.ECS, attackerID); ok && behavior.LeashRange > 0 {
 		// Use 2*LeashRange so rolling LastAttackPosition does not break chase before AI leash checks SpawnOrigin.
@@ -395,6 +453,8 @@ func (a *Attack) Engage(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		LastAttackPosition: attackerTransform.Position,
 		Range:              attackRange,
 		Damage:             damage,
+		ArmorPenetration:   armorPen,
+		WeaponDiscipline:   weaponDisc,
 	})
 
 	if s.Events != nil {

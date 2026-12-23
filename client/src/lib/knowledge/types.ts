@@ -1,13 +1,13 @@
 export type Stratum = 'novice' | 'apprentice' | 'adept' | 'veteran' | 'elite';
 
-export type NodeDiscoveryState = 'locked' | 'available' | 'discovered';
+export type NodeDiscoveryState = 'locked' | 'available' | 'discovered' | 'pending';
 
 export type ThematicTriadId = 'frontline' | 'skirmish_and_field' | 'craft_and_mystic';
 
 export type DisciplineSigil =
-	'axe' | 'shield' | 'blade' | 'stealth' | 'bow' | 'leaf' | 'anvil' | 'rune' | 'restoration';
+	'axe' | 'blade' | 'stealth' | 'bow' | 'leaf' | 'anvil' | 'rune' | 'restoration' | 'unarmed';
 
-export type TechniqueSlotKind = 'active' | 'passive' | 'sustained' | 'reactive';
+export type TechniqueSlotKind = 'one_time' | 'active' | 'passive' | 'sustained' | 'reactive';
 
 /** Presentation metadata and closed-ring adjacency for a canonical discipline. */
 export interface DisciplinePresentation {
@@ -16,12 +16,12 @@ export interface DisciplinePresentation {
 	description: string;
 	leftId: string;
 	rightId: string;
-	triadId: ThematicTriadId;
+	triadId?: ThematicTriadId;
 	accentColor: string;
 	sigil: DisciplineSigil;
 }
 
-/** Broad thematic grouping of three consecutive disciplines on the closed ring. */
+/** Optional broad thematic grouping of disciplines on the closed ring. */
 export interface ThematicTriadPresentation {
 	id: ThematicTriadId;
 	name: string;
@@ -58,7 +58,7 @@ export interface KnowledgeConnection {
 	isPrerequisite: boolean;
 }
 
-/** Preview data for a technique that can be discovered through one or more knowledge nodes. */
+/** Authoritative technique definition linked to one or more knowledge nodes. */
 export interface TechniqueReference {
 	id: string;
 	name: string;
@@ -66,8 +66,11 @@ export interface TechniqueReference {
 	disciplineIds: string[];
 	proficiencyRequirements: DisciplineRequirement[];
 	slotKind: TechniqueSlotKind;
+	resource?: string;
 	globalCost: number;
 	disciplineAllocations: TechniqueDisciplineAllocation[];
+	requiredWeaponDisciplines?: string[];
+	effectDefined?: boolean;
 }
 
 /** A knowledge node in the graph. Distinct from the techniques it makes available. */
@@ -76,10 +79,13 @@ export interface KnowledgeNode {
 	name: string;
 	shortSummary: string;
 	description: string;
+	stratum?: Stratum;
 	isPassive?: boolean;
+	pendingDesign?: boolean;
 	disciplineIds: string[];
 	disciplineRequirements: DisciplineRequirement[];
 	prerequisiteNodeIds: string[];
+	relatedNodeIds?: string[];
 	techniqueIds: string[];
 	position: {
 		x: number;

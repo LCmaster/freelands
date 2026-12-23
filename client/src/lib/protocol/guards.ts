@@ -1,10 +1,13 @@
 import type {
+	DisciplineMasterySnapshot,
 	DoorSnapshot,
 	EntitySnapshot,
+	EquippedTechniqueStatusSnapshot,
 	HealthSnapshot,
 	InteractableSnapshot,
 	InventorySlotSnapshot,
 	ItemSummarySnapshot,
+	MasteryEffectSnapshot,
 	MerchantOfferSnapshot,
 	QuatPayload,
 	ResourceSnapshot,
@@ -140,5 +143,41 @@ export function isEntitySnapshot(value: unknown): value is EntitySnapshot {
 		(value.health === undefined || isHealthSnapshot(value.health)) &&
 		(value.interactable === undefined || isInteractableSnapshot(value.interactable)) &&
 		(value.door === undefined || isDoorSnapshot(value.door))
+	);
+}
+
+export function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((v) => typeof v === 'string');
+}
+
+export function isMasteryEffectSnapshot(value: unknown): value is MasteryEffectSnapshot {
+	if (!isRecord(value)) return false;
+	return (
+		typeof value.label === 'string' &&
+		(value.qualitative === undefined || typeof value.qualitative === 'boolean') &&
+		(value.endpoints_pending === undefined || typeof value.endpoints_pending === 'boolean') &&
+		(value.current_percent === undefined || isFiniteNumber(value.current_percent)) &&
+		(value.max_percent === undefined || isFiniteNumber(value.max_percent))
+	);
+}
+
+export function isDisciplineMasterySnapshot(value: unknown): value is DisciplineMasterySnapshot {
+	return (
+		isRecord(value) &&
+		isNonEmptyString(value.discipline_id) &&
+		isMasteryEffectSnapshot(value.primary) &&
+		isMasteryEffectSnapshot(value.secondary)
+	);
+}
+
+export function isEquippedTechniqueStatusSnapshot(
+	value: unknown
+): value is EquippedTechniqueStatusSnapshot {
+	return (
+		isRecord(value) &&
+		isNonEmptyString(value.technique_id) &&
+		typeof value.usable === 'boolean' &&
+		(value.unavailable_reason === undefined || typeof value.unavailable_reason === 'string') &&
+		(value.sustained_active === undefined || typeof value.sustained_active === 'boolean')
 	);
 }

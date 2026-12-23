@@ -1,6 +1,7 @@
 package game
 
 import (
+	"context"
 	"errors"
 
 	"github.com/LCmaster/freelands/server/internal/character"
@@ -10,6 +11,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -25,8 +27,10 @@ type router struct {
 	pickup          *systems.Pickup
 	loot            *systems.Loot
 	merchant        *systems.Merchant
-	consumable      *systems.Consumable
-	persistPlayer   func(s *stage.Stage, p *stage.Player) error
+	consumable         *systems.Consumable
+	progressionCatalog *progression.Catalog
+	progressionStore   character.ProgressionStore
+	persistPlayer      func(s *stage.Stage, p *stage.Player) error
 	onPlayerRemoved func(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID)
 	logger          *logger.Logger
 }
@@ -86,6 +90,7 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 	})
 	publishPlayerResources(r.bus, s, sess, true, true)
 	publishPlayerInventory(r.bus, s, sess)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
 
 	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
 		r.bus.Publish(gameevents.PlayerJoinedStage{
@@ -345,7 +350,153 @@ func (r *router) handleEquipmentChange(
 	if r.attack != nil {
 		r.attack.RefreshActiveAttackStats(s, sess.player.EntityID)
 	}
+	if progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID); ok {
+		weaponDisc := resolveEquippedWeaponDiscipline(s, sess.player.EntityID)
+		progCmp.State.OnEquipmentChanged(r.progressionCatalog, weaponDisc)
+		sess.player.Progression = progCmp.State.Clone()
+	}
 	publishPlayerInventory(r.bus, s, sess)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+}
+
+func (r *router) handleKnowledgeDiscover(evt gameevents.KnowledgeDiscoverRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	discCmp, hasDisc := stage.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID)
+	progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
+	if !hasDisc || !hasProg {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Progression state unavailable.")
+		return
+	}
+	nodeID := progression.NodeID(evt.NodeID)
+	if err := progression.CanDiscoverNode(r.progressionCatalog, nodeID, discCmp.Disciplines, progCmp.State.DiscoveredNodes); err != nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, err.Error())
+		return
+	}
+	if r.progressionStore != nil {
+		if err := r.progressionStore.AddDiscoveredNode(context.Background(), sess.player.ID, nodeID); err != nil {
+			r.logger.Error("Failed to persist discovered node", logger.String("character_id", sess.player.ID.String()), logger.Err(err))
+			r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Failed to persist discovery.")
+			return
+		}
+	}
+	progCmp.State.DiscoveredNodes[nodeID] = true
+	sess.player.Progression = progCmp.State.Clone()
+
+	r.bus.Publish(gameevents.KnowledgeDiscoverResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		NodeID:        string(nodeID),
+		Success:       true,
+	})
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+}
+
+func (r *router) handleTechniqueDiscover(evt gameevents.TechniqueDiscoverRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	discCmp, hasDisc := stage.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID)
+	progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
+	if !hasDisc || !hasProg {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Progression state unavailable.")
+		return
+	}
+	techID := progression.TechniqueID(evt.TechniqueID)
+	if err := progression.CanDiscoverTechnique(r.progressionCatalog, techID, discCmp.Disciplines, progCmp.State.DiscoveredNodes, progCmp.State.DiscoveredTechniques); err != nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, err.Error())
+		return
+	}
+	if r.progressionStore != nil {
+		if err := r.progressionStore.AddDiscoveredTechnique(context.Background(), sess.player.ID, techID); err != nil {
+			r.logger.Error("Failed to persist discovered technique", logger.String("character_id", sess.player.ID.String()), logger.Err(err))
+			r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Failed to persist technique discovery.")
+			return
+		}
+	}
+	progCmp.State.DiscoveredTechniques[techID] = true
+	sess.player.Progression = progCmp.State.Clone()
+
+	r.bus.Publish(gameevents.TechniqueDiscoverResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		TechniqueID:   string(techID),
+		Success:       true,
+	})
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+}
+
+func (r *router) handleLoadoutUpdate(evt gameevents.LoadoutUpdateRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	discCmp, hasDisc := stage.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID)
+	progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
+	if !hasDisc || !hasProg {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Progression state unavailable.")
+		return
+	}
+	proposed := make([]progression.TechniqueID, len(evt.TechniqueIDs))
+	for i, raw := range evt.TechniqueIDs {
+		proposed[i] = progression.TechniqueID(raw)
+	}
+	atSpot := stage.IsAtPlaceOfContemplation(s, sess.player.EntityID)
+	if err := progression.ValidateLoadout(r.progressionCatalog, proposed, discCmp.Disciplines, progCmp.State.DiscoveredTechniques, atSpot); err != nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, err.Error())
+		return
+	}
+	if r.progressionStore != nil {
+		if err := r.progressionStore.SaveLoadout(context.Background(), sess.player.ID, proposed); err != nil {
+			r.logger.Error("Failed to persist loadout update", logger.String("character_id", sess.player.ID.String()), logger.Err(err))
+			r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Failed to persist loadout.")
+			return
+		}
+	}
+	progCmp.State.ApplyLoadout(proposed)
+	sess.player.Progression = progCmp.State.Clone()
+
+	out := make([]string, len(proposed))
+	for i, id := range proposed {
+		out[i] = string(id)
+	}
+	r.bus.Publish(gameevents.LoadoutUpdateResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Success:       true,
+		Loadout:       out,
+	})
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+}
+
+func (r *router) handleTechniqueToggle(evt gameevents.TechniqueToggleRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
+	if !hasProg {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Progression state unavailable.")
+		return
+	}
+	techID := progression.TechniqueID(evt.TechniqueID)
+	weaponDisc := resolveEquippedWeaponDiscipline(s, sess.player.EntityID)
+	if err := progCmp.State.ToggleSustained(r.progressionCatalog, techID, evt.Active, weaponDisc); err != nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, err.Error())
+		return
+	}
+	sess.player.Progression = progCmp.State.Clone()
+
+	r.bus.Publish(gameevents.TechniqueToggleResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		TechniqueID:   string(techID),
+		Active:        evt.Active,
+	})
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
 }
 
 func (r *router) handleInventoryUse(evt gameevents.InventoryUseRequested) {

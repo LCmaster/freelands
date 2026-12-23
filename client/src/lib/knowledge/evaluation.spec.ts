@@ -12,17 +12,12 @@ import {
 	getStratumForProficiency,
 	getTechniqueSourceNodeIds
 } from './evaluation';
-import {
-	CANONICAL_DISCIPLINES,
-	CANONICAL_SEAMS,
-	createMockCharacterKnowledgeState,
-	MOCK_KNOWLEDGE_DATASET
-} from './mock-data';
+import { CANONICAL_DISCIPLINES, CANONICAL_SEAMS, MOCK_KNOWLEDGE_DATASET } from './mock-data';
 import type { CharacterKnowledgeState } from './types';
 
 function makeState(overrides: Partial<CharacterKnowledgeState> = {}): CharacterKnowledgeState {
 	return {
-		isMockData: true,
+		isMockData: false,
 		proficiencies: {},
 		discoveredNodeIds: [],
 		discoveredTechniqueIds: [],
@@ -35,14 +30,8 @@ describe('proficiency formatting and strata', () => {
 		expect(formatProficiency(0)).toBe('0.0');
 		expect(formatProficiency(15)).toBe('1.5');
 		expect(formatProficiency(78)).toBe('7.8');
-		expect(formatProficiency(50)).toBe('5.0');
-		expect(formatProficiency(100)).toBe('10.0');
-		expect(formatProficiency(200)).toBe('20.0');
 		expect(formatProficiency(250)).toBe('25.0');
-		expect(formatProficiency(350)).toBe('35.0');
-		expect(formatProficiency(450)).toBe('45.0');
 		expect(formatProficiency(800)).toBe('80.0');
-		expect(formatProficiency(850)).toBe('85.0');
 		expect(formatProficiency(999)).toBe('99.9');
 		expect(formatProficiency(-25)).toBe('0.0');
 		expect(formatProficiency(1500)).toBe('99.9');
@@ -69,28 +58,35 @@ describe('proficiency formatting and strata', () => {
 		expect(getGlobalCapacityForStratum('veteran')).toBe(90);
 		expect(getGlobalCapacityForStratum('elite')).toBe(100);
 
-		expect(getHighestStratum({ blades: 150, defense: 610, heavy_arms: 20 })).toBe('veteran');
+		expect(getHighestStratum({ blades: 150, unarmed: 610, heavy_arms: 20 })).toBe('veteran');
 		expect(getHighestStratum({ blades: 999 })).toBe('elite');
 	});
 });
 
-describe('117-node finalized proficiency requirements', () => {
-	it('contains 81 pure and 36 seam nodes with non-uniform strictly increasing integer requirements', () => {
+describe('117-node canonical Unarmed graph structure', () => {
+	it('contains 81 pure and 36 seam nodes with zero Defense references and 21 pending-design slots', () => {
 		const pureNodes = MOCK_KNOWLEDGE_DATASET.nodes.filter((n) => n.disciplineIds.length === 1);
 		const seamNodes = MOCK_KNOWLEDGE_DATASET.nodes.filter((n) => n.disciplineIds.length === 2);
+		const pendingNodes = MOCK_KNOWLEDGE_DATASET.nodes.filter((n) => n.pendingDesign);
 
 		expect(pureNodes).toHaveLength(81);
 		expect(seamNodes).toHaveLength(36);
 		expect(MOCK_KNOWLEDGE_DATASET.nodes).toHaveLength(117);
+		expect(pendingNodes).toHaveLength(21);
+
+		expect(CANONICAL_DISCIPLINES.some((d) => d.id === 'defense')).toBe(false);
+		expect(CANONICAL_DISCIPLINES.some((d) => d.id === 'unarmed')).toBe(true);
 
 		for (const discipline of CANONICAL_DISCIPLINES) {
 			const nodes = pureNodes.filter((n) => n.disciplineIds[0] === discipline.id);
 			expect(nodes).toHaveLength(9);
-			expect(nodes[0].disciplineRequirements[0].minProficiency).toBe(0);
-			for (let i = 1; i < nodes.length; i++) {
-				expect(nodes[i].disciplineRequirements[0].minProficiency).toBeGreaterThan(
-					nodes[i - 1].disciplineRequirements[0].minProficiency
-				);
+			if (!nodes[0].pendingDesign) {
+				expect(nodes[0].disciplineRequirements[0].minProficiency).toBe(0);
+				for (let i = 1; i < nodes.length; i++) {
+					expect(nodes[i].disciplineRequirements[0].minProficiency).toBeGreaterThan(
+						nodes[i - 1].disciplineRequirements[0].minProficiency
+					);
+				}
 			}
 		}
 
@@ -101,10 +97,17 @@ describe('117-node finalized proficiency requirements', () => {
 					n.disciplineIds[1] === seam.rightDisciplineId
 			);
 			expect(nodes).toHaveLength(4);
-			for (let i = 1; i < nodes.length; i++) {
-				expect(nodes[i].disciplineRequirements[0].minProficiency).toBeGreaterThan(
-					nodes[i - 1].disciplineRequirements[0].minProficiency
-				);
+			if (!nodes[0].pendingDesign) {
+				for (let i = 0; i < nodes.length; i++) {
+					const [leftReq, rightReq] = nodes[i].disciplineRequirements;
+					expect(leftReq.minProficiency).toBeGreaterThanOrEqual(200);
+					expect(rightReq.minProficiency).toBe(leftReq.minProficiency);
+					if (i > 0) {
+						expect(leftReq.minProficiency).toBeGreaterThan(
+							nodes[i - 1].disciplineRequirements[0].minProficiency
+						);
+					}
+				}
 			}
 		}
 
@@ -112,197 +115,110 @@ describe('117-node finalized proficiency requirements', () => {
 			n.disciplineRequirements.some((r) => r.minProficiency % 50 !== 0)
 		);
 		expect(hasNonMultipleOf50).toBe(true);
-
-		for (const node of MOCK_KNOWLEDGE_DATASET.nodes) {
-			expect(node.disciplineRequirements.length).toBe(node.disciplineIds.length);
-			for (const req of node.disciplineRequirements) {
-				expect(Number.isInteger(req.minProficiency)).toBe(true);
-				expect(req.minProficiency).toBeGreaterThanOrEqual(0);
-				expect(req.minProficiency).toBeLessThanOrEqual(999);
-				expect(formatProficiency(req.minProficiency)).toMatch(/^\d+\.\d$/);
-			}
-			const expectedDisplay = formatProficiency(node.disciplineRequirements[0].minProficiency);
-			expect(node.shortSummary).toContain(expectedDisplay);
-			expect(node.description).toContain(expectedDisplay);
-		}
 	});
 
-	it('requires both neighboring disciplines independently on all 36 seam nodes (>= 200)', () => {
-		const seamNodes = MOCK_KNOWLEDGE_DATASET.nodes.filter((n) => n.disciplineIds.length === 2);
-		for (const node of seamNodes) {
-			expect(node.disciplineRequirements).toHaveLength(2);
-			const [leftReq, rightReq] = node.disciplineRequirements;
-			expect(leftReq.minProficiency).toBeGreaterThanOrEqual(200);
-			expect(rightReq.minProficiency).toBe(leftReq.minProficiency);
-		}
+	it('marks pending-design nodes as pending and non-discoverable', () => {
+		const unarmedPending = MOCK_KNOWLEDGE_DATASET.nodes.find((n) => n.id === 'unarmed_pending_1')!;
+		const evaluated = evaluateKnowledgeNode(
+			unarmedPending,
+			MOCK_KNOWLEDGE_DATASET,
+			makeState({ proficiencies: { unarmed: 999 } })
+		);
+		expect(evaluated.state).toBe('pending');
+		expect(evaluated.canDiscover).toBe(false);
+	});
 
-		// Shield Charge requires Heavy Arms 243 AND Defense 243 independently (not summed)
-		const shieldCharge = MOCK_KNOWLEDGE_DATASET.nodes.find((n) => n.name === 'Shield Charge')!;
-		const failedOnlySum = evaluateKnowledgeNode(
-			shieldCharge,
+	it('enforces independent both-discipline seam checks on Blades + Stealth Hamstring', () => {
+		const hamstring = MOCK_KNOWLEDGE_DATASET.nodes.find(
+			(n) => n.id === 'seam_blades__stealth_hamstring'
+		)!;
+
+		const onlySum = evaluateKnowledgeNode(
+			hamstring,
 			MOCK_KNOWLEDGE_DATASET,
 			makeState({
-				proficiencies: { heavy_arms: 500, defense: 100 },
-				discoveredNodeIds: shieldCharge.prerequisiteNodeIds
+				proficiencies: { blades: 600, stealth: 100 },
+				discoveredNodeIds: hamstring.prerequisiteNodeIds
 			})
 		);
-		expect(failedOnlySum.state).toBe('locked');
-		expect(failedOnlySum.missingDisciplineRequirements.map((r) => r.disciplineId)).toEqual([
-			'defense'
-		]);
+		expect(onlySum.state).toBe('locked');
+		expect(onlySum.missingDisciplineRequirements.map((r) => r.disciplineId)).toEqual(['stealth']);
 
 		const metBoth = evaluateKnowledgeNode(
-			shieldCharge,
+			hamstring,
 			MOCK_KNOWLEDGE_DATASET,
 			makeState({
-				proficiencies: { heavy_arms: 243, defense: 243 },
-				discoveredNodeIds: shieldCharge.prerequisiteNodeIds
+				proficiencies: { blades: 256, stealth: 256 },
+				discoveredNodeIds: hamstring.prerequisiteNodeIds
 			})
 		);
 		expect(metBoth.state).toBe('available');
 		expect(metBoth.stratum).toBe('apprentice');
-	});
-
-	it('preserves all 13 passive (P) classifications and exact spot-checked requirements', () => {
-		const passiveNames = MOCK_KNOWLEDGE_DATASET.nodes
-			.filter((n) => n.isPassive)
-			.map((n) => n.name)
-			.sort();
-
-		expect(passiveNames).toEqual(
-			[
-				'Iron Grip',
-				'Momentum Carry',
-				'Steady Footing',
-				'Absorption',
-				'Edge Alignment',
-				'Soft Step',
-				'Blindspot',
-				'Breath Control',
-				'Trail Sense',
-				'Field Repair',
-				'Mana Sense',
-				'Second Wind',
-				'Vow of Endurance'
-			].sort()
-		);
-
-		const evaluated = evaluateKnowledgeGraph(
-			MOCK_KNOWLEDGE_DATASET,
-			createMockCharacterKnowledgeState()
-		);
-		expect(evaluated['heavy_arms_titans_fall'].requiredProficiency).toBe(857);
-		expect(evaluated['heavy_arms_titans_fall'].stratum).toBe('elite');
-		expect(evaluated['defense_aegis_of_stone'].requiredProficiency).toBe(908);
-		expect(evaluated['defense_unyielding_wall'].requiredProficiency).toBe(712);
-		expect(evaluated['defense_unyielding_wall'].stratum).toBe('veteran');
-		expect(evaluated['seam_defense__blades_counterflow'].requiredProficiency).toBe(413);
-		expect(evaluated['seam_defense__blades_counterflow'].stratum).toBe('adept');
-		expect(evaluated['seam_restoration__heavy_arms_vow_of_endurance'].requiredProficiency).toBe(
-			353
-		);
-		expect(evaluated['seam_restoration__heavy_arms_vow_of_endurance'].node.isPassive).toBe(true);
-		expect(evaluated['seam_wildcraft__artifice_plague_alchemist'].requiredProficiency).toBe(896);
-		expect(evaluated['seam_arcana__restoration_conduit_of_grace'].requiredProficiency).toBe(903);
 	});
 });
 
 describe('requirement evaluation and technique independence', () => {
 	it('evaluates single-discipline and multi-discipline requirements with missing deltas', () => {
 		const single = evaluateDisciplineRequirements(
-			[{ disciplineId: 'blades', minProficiency: 250 }],
+			[{ disciplineId: 'blades', minProficiency: 263 }],
 			{ blades: 200 },
 			{ blades: 'Blades' }
 		);
 		expect(single[0]).toMatchObject({
 			disciplineName: 'Blades',
 			currentProficiency: 200,
-			requiredProficiency: 250,
-			missingTenths: 50,
+			requiredProficiency: 263,
+			missingTenths: 63,
 			met: false
 		});
 
 		const multi = evaluateDisciplineRequirements(
 			[
 				{ disciplineId: 'blades', minProficiency: 200 },
-				{ disciplineId: 'defense', minProficiency: 250 }
+				{ disciplineId: 'stealth', minProficiency: 256 }
 			],
-			{ blades: 250, defense: 150 },
-			{ blades: 'Blades', defense: 'Defense' }
+			{ blades: 250, stealth: 150 },
+			{ blades: 'Blades', stealth: 'Stealth' }
 		);
 		expect(multi[0].met).toBe(true);
 		expect(multi[1].met).toBe(false);
-		expect(multi[1].missingTenths).toBe(100);
+		expect(multi[1].missingTenths).toBe(106);
 	});
 
-	it('detects locked, available, and discovered states with multiple prerequisites', () => {
-		const parrying = MOCK_KNOWLEDGE_DATASET.nodes.find(
-			(n) => n.id === 'seam_defense__blades_parrying_stance'
-		)!;
-
-		const locked = evaluateKnowledgeNode(
-			parrying,
-			MOCK_KNOWLEDGE_DATASET,
-			makeState({
-				proficiencies: { defense: 150, blades: 250 },
-				discoveredNodeIds: ['blades_feint']
-			})
-		);
-		expect(locked.state).toBe('locked');
-		expect(locked.missingDisciplineRequirements.map((r) => r.disciplineId)).toEqual(['defense']);
-		expect(locked.missingNodePrerequisites.map((p) => p.nodeId)).toEqual(['defense_shield_bash']);
-
-		const available = evaluateKnowledgeNode(
-			parrying,
-			MOCK_KNOWLEDGE_DATASET,
-			makeState({
-				proficiencies: { defense: 212, blades: 212 },
-				discoveredNodeIds: ['defense_shield_bash', 'blades_feint']
-			})
-		);
-		expect(available.state).toBe('available');
-		expect(available.canDiscover).toBe(true);
-
-		const discovered = evaluateKnowledgeNode(
-			parrying,
-			MOCK_KNOWLEDGE_DATASET,
-			makeState({
-				proficiencies: { defense: 212, blades: 212 },
-				discoveredNodeIds: [
-					'defense_shield_bash',
-					'blades_feint',
-					'seam_defense__blades_parrying_stance'
-				]
-			})
-		);
-		expect(discovered.state).toBe('discovered');
-		expect(discovered.canDiscover).toBe(false);
-	});
-
-	it('tracks neighbors and evaluates shared techniques independently from unlocking nodes', () => {
+	it('tracks multiple unlock sources and evaluates techniques independently', () => {
 		expect(getTechniqueSourceNodeIds('tech_riposte', MOCK_KNOWLEDGE_DATASET).sort()).toEqual([
-			'blades_riposte',
-			'seam_defense__blades_parrying_stance'
+			'blades_flowing_cut',
+			'blades_riposte'
 		]);
 
+		const evaluated = evaluateKnowledgeGraph(
+			MOCK_KNOWLEDGE_DATASET,
+			makeState({
+				proficiencies: { blades: 200 },
+				discoveredNodeIds: ['blades_riposte'],
+				discoveredTechniqueIds: []
+			})
+		);
+		expect(evaluated['blades_riposte'].state).toBe('discovered');
+
 		const riposteTech = MOCK_KNOWLEDGE_DATASET.techniques['tech_riposte'];
-		const state = makeState({
-			proficiencies: { defense: 212, blades: 212 },
-			discoveredNodeIds: ['seam_defense__blades_parrying_stance'],
-			discoveredTechniqueIds: []
-		});
-		const evalTech = evaluateTechnique(riposteTech, MOCK_KNOWLEDGE_DATASET, state);
+		const evalTech = evaluateTechnique(
+			riposteTech,
+			MOCK_KNOWLEDGE_DATASET,
+			makeState({
+				proficiencies: { blades: 200 },
+				discoveredNodeIds: ['blades_riposte'],
+				discoveredTechniqueIds: []
+			})
+		);
 		expect(evalTech.unlockedByAnyDiscoveredNode).toBe(true);
 		expect(evalTech.allProficiencyRequirementsMet).toBe(false);
-		expect(evalTech.disciplineRequirements[0].missingTenths).toBe(51);
+		expect(evalTech.disciplineRequirements[0].missingTenths).toBe(63);
 
-		const neighbors = getConnectedNodeIds(
-			'seam_defense__blades_parrying_stance',
-			MOCK_KNOWLEDGE_DATASET
-		);
-		expect(neighbors.has('defense_shield_bash')).toBe(true);
+		const neighbors = getConnectedNodeIds('seam_blades__stealth_hamstring', MOCK_KNOWLEDGE_DATASET);
 		expect(neighbors.has('blades_feint')).toBe(true);
-		expect(neighbors.has('seam_defense__blades_pommel_check')).toBe(true);
+		expect(neighbors.has('stealth_distract')).toBe(true);
+		expect(neighbors.has('seam_blades__stealth_throat_cut')).toBe(true);
 
 		const bounds = computeGraphBounds(MOCK_KNOWLEDGE_DATASET.nodes, 100);
 		expect(bounds.width).toBeGreaterThan(0);

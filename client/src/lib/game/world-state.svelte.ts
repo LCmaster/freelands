@@ -8,6 +8,7 @@ import type { StageChatMessage } from '#lib/components/play/StageChat.svelte';
 import { loadSelectedCharacter, saveSelectedCharacter } from '#lib/characters/selection.ts';
 import { totalCurrencyGold, totalInventoryCount } from '#lib/game/shop.ts';
 import { fetchCharacters, type CharacterAttributes } from '#lib/net/characters.ts';
+import { fetchProgressionCatalog } from '#lib/net/progression.ts';
 import { GameConnection } from '#lib/net/connection.ts';
 import {
 	Action,
@@ -17,6 +18,8 @@ import {
 	type InventorySlotSnapshot,
 	type ItemSummarySnapshot,
 	type MerchantOfferSnapshot,
+	type PlayerProgressionPayload,
+	type ProgressionCatalogSnapshot,
 	type ResourceSnapshot,
 	type ServerMessage
 } from '#lib/protocol/index.ts';
@@ -58,6 +61,10 @@ export class WorldController {
 	inventoryCapacity = $state(20);
 	inventorySlots = $state<InventorySlotSnapshot[]>([]);
 	playerEquipment = $state<Record<string, ItemSummarySnapshot>>({});
+	progression = $state<PlayerProgressionPayload | null>(null);
+	progressionCatalog = $state<ProgressionCatalogSnapshot | null>(null);
+	progressionFeedback = $state('');
+	progressionFeedbackKind = $state<'info' | 'error'>('info');
 	consumableCooldownUntil = $state(0);
 	consumableCooldownSeconds = $state(0);
 	playerGold = $derived(totalCurrencyGold(this.inventorySlots));
@@ -112,6 +119,7 @@ export class WorldController {
 	init(): void {
 		if (authSession.isAuthenticated) {
 			void this.hydrateCharacterAttributes();
+			void this.hydrateProgressionCatalog();
 			this.connect();
 		}
 	}
@@ -174,6 +182,30 @@ export class WorldController {
 
 	closeKnowledge = (): void => {
 		this.knowledgeOpen = false;
+	};
+
+	discoverNode = (nodeId: string): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.progressionFeedback = '';
+		this.connection.sendKnowledgeDiscover(nodeId);
+	};
+
+	discoverTechnique = (techniqueId: string): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.progressionFeedback = '';
+		this.connection.sendTechniqueDiscover(techniqueId);
+	};
+
+	updateLoadout = (techniqueIds: string[]): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.progressionFeedback = '';
+		this.connection.sendLoadoutUpdate(techniqueIds);
+	};
+
+	toggleTechnique = (techniqueId: string, active: boolean): void => {
+		if (this.status !== 'in_stage' || this.isDead) return;
+		this.progressionFeedback = '';
+		this.connection.sendTechniqueToggle(techniqueId, active);
 	};
 
 	closeShop = (): void => {
@@ -317,11 +349,24 @@ export class WorldController {
 		this.isDead = false;
 		this.shopOpen = false;
 		this.knowledgeOpen = false;
+		this.progressionFeedback = '';
 		this.attackTargetId = '';
 		this.recentHits = {};
 		this.consumableCooldownUntil = 0;
 		this.consumableCooldownSeconds = 0;
 		this.stopCooldownTimer();
+	}
+
+	private async hydrateProgressionCatalog(): Promise<void> {
+		try {
+			this.progressionCatalog = await fetchProgressionCatalog(PUBLIC_API_URL);
+		} catch (err) {
+			this.addLog(
+				'error',
+				'Progression',
+				err instanceof Error ? err.message : 'Failed to load progression catalog.'
+			);
+		}
 	}
 
 	private async hydrateCharacterAttributes(): Promise<void> {
@@ -464,6 +509,38 @@ export class WorldController {
 				}
 				break;
 
+			case Action.PlayerProgression:
+				if (!this.localEntityId || msg.payload.entity_id === this.localEntityId) {
+					this.progression = msg.payload;
+				}
+				break;
+
+			case Action.KnowledgeDiscover:
+				if (msg.payload.success) {
+					this.progressionFeedbackKind = 'info';
+					this.progressionFeedback = `Discovered knowledge node (${msg.payload.node_id}).`;
+				}
+				break;
+
+			case Action.TechniqueDiscover:
+				if (msg.payload.success) {
+					this.progressionFeedbackKind = 'info';
+					this.progressionFeedback = `Discovered technique (${msg.payload.technique_id}).`;
+				}
+				break;
+
+			case Action.LoadoutUpdate:
+				if (msg.payload.success) {
+					this.progressionFeedbackKind = 'info';
+					this.progressionFeedback = `Loadout saved (${msg.payload.loadout.length}/5 equipped).`;
+				}
+				break;
+
+			case Action.TechniqueToggle:
+				this.progressionFeedbackKind = 'info';
+				this.progressionFeedback = `${msg.payload.technique_id} ${msg.payload.active ? 'activated' : 'deactivated'}.`;
+				break;
+
 			case Action.ContainerOpen:
 			case Action.ContainerTake:
 				this.lootTargetId = msg.payload.target_id;
@@ -544,6 +621,10 @@ export class WorldController {
 
 			case Action.Error:
 				this.addLog('error', 'Error', `[${msg.payload.code}] ${msg.payload.message}`);
+				if (this.knowledgeOpen) {
+					this.progressionFeedbackKind = 'error';
+					this.progressionFeedback = msg.payload.message;
+				}
 				if (
 					msg.payload.code === ErrorCode.Unauthorized ||
 					msg.payload.code === ErrorCode.AuthTimeout

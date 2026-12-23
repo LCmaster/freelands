@@ -183,6 +183,8 @@ export function evaluateKnowledgeNode(
 	let discoveryState: NodeDiscoveryState;
 	if (discoveredNodes.has(node.id)) {
 		discoveryState = 'discovered';
+	} else if (node.pendingDesign) {
+		discoveryState = 'pending';
 	} else if (missingDisciplineRequirements.length === 0 && missingNodePrerequisites.length === 0) {
 		discoveryState = 'available';
 	} else {
@@ -204,7 +206,7 @@ export function evaluateKnowledgeNode(
 	}
 
 	const requiredProficiency = getNodeRequiredProficiency(node);
-	const stratum = getStratumForProficiency(requiredProficiency);
+	const stratum = node.stratum ?? getStratumForProficiency(requiredProficiency);
 
 	return {
 		node,

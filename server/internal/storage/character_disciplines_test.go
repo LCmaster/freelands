@@ -56,7 +56,6 @@ func TestCharacterDisciplinesRoundTripUpdateAndCascade(t *testing.T) {
 	}
 	chSeeded.Disciplines = progression.Disciplines{
 		HeavyArms:    100,
-		Defense:      200,
 		Blades:       300,
 		Stealth:      400,
 		Marksmanship: 500,
@@ -64,6 +63,7 @@ func TestCharacterDisciplinesRoundTripUpdateAndCascade(t *testing.T) {
 		Artifice:     700,
 		Arcana:       800,
 		Restoration:  999,
+		Unarmed:      200,
 	}
 	if err := db.Characters().Create(ctx, chSeeded); err != nil {
 		t.Fatalf("Create seeded character failed: %v", err)
@@ -85,7 +85,6 @@ func TestCharacterDisciplinesRoundTripUpdateAndCascade(t *testing.T) {
 	// Update disciplines on chZero.
 	updated := progression.Disciplines{
 		HeavyArms:    15,
-		Defense:      199,
 		Blades:       200,
 		Stealth:      399,
 		Marksmanship: 400,
@@ -93,6 +92,7 @@ func TestCharacterDisciplinesRoundTripUpdateAndCascade(t *testing.T) {
 		Artifice:     600,
 		Arcana:       799,
 		Restoration:  800,
+		Unarmed:      199,
 	}
 	if err := db.Characters().UpdateDisciplines(ctx, chZero.ID, updated); err != nil {
 		t.Fatalf("UpdateDisciplines failed: %v", err)

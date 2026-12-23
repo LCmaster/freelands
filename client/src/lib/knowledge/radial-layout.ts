@@ -222,8 +222,42 @@ export function computeRadialLayout(dataset: KnowledgeGraphDataset): RadialGraph
 	const sectorBuckets = new Map<string, KnowledgeNode[]>();
 	const seamBuckets = new Map<string, KnowledgeNode[]>();
 
+	// Pre-assign deterministic display radii for pending-design nodes (which have no finalized requirements)
+	// by sorting node IDs per sector/seam so the layout stays strictly independent of input array order.
+	const pendingPureOffsets = [0, 75, 145, 220, 320, 425, 525, 680, 880];
+	const pendingSeamOffsets = [225, 325, 455, 860];
+	const pendingPureByKey = new Map<string, KnowledgeNode[]>();
+	const pendingSeamByKey = new Map<string, KnowledgeNode[]>();
 	for (const node of dataset.nodes) {
-		const req = getNodeRequiredProficiency(node);
+		if (!node.pendingDesign || node.disciplineRequirements.length > 0) continue;
+		const matchedSeam = findAdjacentSeam(node.disciplineIds, dataset);
+		if (matchedSeam && seamsById[matchedSeam.id]) {
+			const list = pendingSeamByKey.get(matchedSeam.id);
+			if (list) list.push(node);
+			else pendingSeamByKey.set(matchedSeam.id, [node]);
+		} else {
+			const pId = node.disciplineIds[0] ?? orderedDisciplines[0]?.id ?? '';
+			const list = pendingPureByKey.get(pId);
+			if (list) list.push(node);
+			else pendingPureByKey.set(pId, [node]);
+		}
+	}
+	const layoutReqByNodeId = new Map<string, number>();
+	for (const list of pendingPureByKey.values()) {
+		list.sort((a, b) => a.id.localeCompare(b.id));
+		list.forEach((n, idx) =>
+			layoutReqByNodeId.set(n.id, pendingPureOffsets[idx % pendingPureOffsets.length])
+		);
+	}
+	for (const list of pendingSeamByKey.values()) {
+		list.sort((a, b) => a.id.localeCompare(b.id));
+		list.forEach((n, idx) =>
+			layoutReqByNodeId.set(n.id, pendingSeamOffsets[idx % pendingSeamOffsets.length])
+		);
+	}
+
+	for (const node of dataset.nodes) {
+		const req = layoutReqByNodeId.get(node.id) ?? getNodeRequiredProficiency(node);
 		reqValuesSet.add(req);
 
 		const matchedSeam = findAdjacentSeam(node.disciplineIds, dataset);

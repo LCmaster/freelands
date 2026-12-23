@@ -5,19 +5,17 @@
 		formatStratumLabel,
 		getStratumForProficiency
 	} from '#lib/knowledge/evaluation.ts';
-	import type {
-		DisciplinePresentation,
-		Stratum,
-		ThematicTriadPresentation
-	} from '#lib/knowledge/types.ts';
+	import type { DisciplinePresentation, Stratum } from '#lib/knowledge/types.ts';
+	import type { DisciplineMasterySnapshot, MasteryEffectSnapshot } from '#lib/protocol/index.ts';
 
 	interface Props {
 		disciplines: DisciplinePresentation[];
-		triads: ThematicTriadPresentation[];
 		proficiencies: Record<string, number>;
+		masteries?: DisciplineMasterySnapshot[];
 		activeFilterId: string | null;
 		highestStratum: Stratum;
 		globalCapacity: number;
+		globalUsed?: number;
 		discoveredNodeCount: number;
 		totalNodeCount: number;
 		onToggleFilter: (disciplineId: string) => void;
@@ -26,24 +24,49 @@
 
 	let {
 		disciplines,
-		triads,
 		proficiencies,
+		masteries = [],
 		activeFilterId,
 		highestStratum,
 		globalCapacity,
+		globalUsed = 0,
 		discoveredNodeCount,
 		totalNodeCount,
 		onToggleFilter,
 		onClearFilter
 	}: Props = $props();
 
-	let disciplinesById = $derived.by(() => {
-		const map: Record<string, DisciplinePresentation> = {};
-		for (const d of disciplines) {
-			map[d.id] = d;
+	let masteryByDiscipline = $derived.by(() => {
+		const map: Record<string, DisciplineMasterySnapshot> = {};
+		for (const m of masteries) {
+			map[m.discipline_id] = m;
 		}
 		return map;
 	});
+
+	function formatEffect(effect: MasteryEffectSnapshot): string {
+		if (effect.endpoints_pending) return `${effect.label} (endpoints pending)`;
+		if (effect.qualitative) return `${effect.label} (qualitative)`;
+		if (effect.current_percent !== undefined) {
+			const sign = effect.current_percent >= 0 ? '+' : '';
+			const maxStr =
+				effect.max_percent !== undefined
+					? ` / ${effect.max_percent >= 0 ? '+' : ''}${effect.max_percent.toFixed(0)}%`
+					: '';
+			return `${effect.label}: ${sign}${effect.current_percent.toFixed(1)}%${maxStr}`;
+		}
+		return effect.label;
+	}
+
+	function shortEffectValue(effect: MasteryEffectSnapshot): string {
+		if (effect.endpoints_pending) return 'Pending';
+		if (effect.qualitative) return 'Qual.';
+		if (effect.current_percent !== undefined) {
+			const sign = effect.current_percent >= 0 ? '+' : '';
+			return `${sign}${effect.current_percent.toFixed(1)}%`;
+		}
+		return '—';
+	}
 </script>
 
 <div class="fl-iron border-x-0 px-3 py-2">
@@ -56,9 +79,10 @@
 			</span>
 			<span
 				class="rounded-xs border border-[#6e5a3e] bg-[#17120d]/90 px-2 py-0.5 text-[#dfd2b8]"
-				title="Global specialization capacity derived from highest Stratum reached (loadout management is not part of this preview)."
+				title="Global specialization capacity derived from highest Stratum reached (max 100 at 80.0 proficiency)."
 			>
-				Global Capacity: <strong class="text-[#f3d48c]">{globalCapacity}</strong>
+				Capacity: <strong class="text-[#f3d48c]">{globalUsed} / {globalCapacity}</strong>
+				<span class="ml-1 text-[#9e9079]">({Math.max(0, globalCapacity - globalUsed)} left)</span>
 			</span>
 			<span class="rounded-xs border border-[#4c4236] bg-[#13100d]/90 px-2 py-0.5 text-[#bfb198]">
 				Nodes: <strong class="text-[#ece4d3]">{discoveredNodeCount}/{totalNodeCount}</strong> Discovered
@@ -76,58 +100,49 @@
 		{/if}
 	</div>
 
-	<div class="grid grid-cols-1 gap-2 lg:grid-cols-3">
-		{#each triads as triad (triad.id)}
-			<div
-				class="rounded-xs border bg-[#120f0c]/65 p-1"
-				style="border-color: {triad.accentColor}44;"
+	<div class="grid grid-cols-3 gap-1 sm:grid-cols-5 lg:grid-cols-9">
+		{#each disciplines as discipline (discipline.id)}
+			{@const value = proficiencies[discipline.id] ?? 0}
+			{@const stratum = getStratumForProficiency(value)}
+			{@const isActive = activeFilterId === discipline.id}
+			{@const mastery = masteryByDiscipline[discipline.id]}
+			{@const tooltip = mastery
+				? `${discipline.name} — ${formatProficiency(value)} (${formatStratumLabel(stratum)})\n• ${formatEffect(mastery.primary)}\n• ${formatEffect(mastery.secondary)}`
+				: `${discipline.name} — ${formatProficiency(value)} (${formatStratumLabel(stratum)}). Click to highlight sector.`}
+			<button
+				type="button"
+				onclick={() => onToggleFilter(discipline.id)}
+				aria-pressed={isActive}
+				title={tooltip}
+				class="group flex items-center gap-1.5 rounded-xs border px-1.5 py-1 text-left transition-all focus:ring-1 focus:ring-[#e8c16b] focus:outline-none {isActive
+					? 'border-[#f0c76e] bg-[#302215] shadow-[0_0_10px_rgba(240,199,110,0.3)]'
+					: 'border-[#4d4236] bg-[#15120f]/90 hover:border-[#947244] hover:bg-[#1e1812]'}"
 			>
-				<div
-					class="mb-1 flex items-center justify-between px-1 text-[9px] font-semibold tracking-[0.12em] uppercase"
-					style="color: {triad.accentColor};"
+				<span
+					class="flex h-5 w-5 shrink-0 items-center justify-center rounded-xs border bg-[#0e0b08]"
+					style="border-color: {discipline.accentColor}88; color: {discipline.accentColor};"
 				>
-					<span>{triad.name}</span>
+					<DisciplineSigilSvg sigil={discipline.sigil} class="h-3.5 w-3.5" />
+				</span>
+				<div class="min-w-0 flex-1">
+					<div class="truncate text-[9.5px] leading-tight font-semibold text-[#ece4d3]">
+						{discipline.name}
+					</div>
+					<div class="flex items-baseline justify-between gap-1 text-[9px] leading-tight">
+						<span class="font-mono font-semibold text-[#f1cc7a]">
+							{formatProficiency(value)}
+						</span>
+						<span class="truncate text-[8px] text-[#a79981]">
+							{formatStratumLabel(stratum)}
+						</span>
+					</div>
+					{#if mastery}
+						<div class="mt-0.5 truncate font-mono text-[8px] text-[#9b8d75]">
+							{shortEffectValue(mastery.primary)} · {shortEffectValue(mastery.secondary)}
+						</div>
+					{/if}
 				</div>
-				<div class="grid grid-cols-3 gap-1">
-					{#each triad.disciplineIds as dId (dId)}
-						{@const discipline = disciplinesById[dId]}
-						{#if discipline}
-							{@const value = proficiencies[discipline.id] ?? 0}
-							{@const stratum = getStratumForProficiency(value)}
-							{@const isActive = activeFilterId === discipline.id}
-							<button
-								type="button"
-								onclick={() => onToggleFilter(discipline.id)}
-								aria-pressed={isActive}
-								title={`${discipline.name} — ${formatProficiency(value)} (${formatStratumLabel(stratum)}). Click to highlight sector.`}
-								class="group flex items-center gap-1.5 rounded-xs border px-1.5 py-1 text-left transition-all focus:ring-1 focus:ring-[#e8c16b] focus:outline-none {isActive
-									? 'border-[#f0c76e] bg-[#302215] shadow-[0_0_10px_rgba(240,199,110,0.3)]'
-									: 'border-[#4d4236] bg-[#15120f]/90 hover:border-[#947244] hover:bg-[#1e1812]'}"
-							>
-								<span
-									class="flex h-5 w-5 shrink-0 items-center justify-center rounded-xs border bg-[#0e0b08]"
-									style="border-color: {discipline.accentColor}88; color: {discipline.accentColor};"
-								>
-									<DisciplineSigilSvg sigil={discipline.sigil} class="h-3.5 w-3.5" />
-								</span>
-								<div class="min-w-0 flex-1">
-									<div class="truncate text-[9.5px] leading-tight font-semibold text-[#ece4d3]">
-										{discipline.name}
-									</div>
-									<div class="flex items-baseline justify-between gap-1 text-[9px] leading-tight">
-										<span class="font-mono font-semibold text-[#f1cc7a]">
-											{formatProficiency(value)}
-										</span>
-										<span class="truncate text-[8.5px] text-[#a79981]">
-											{formatStratumLabel(stratum)}
-										</span>
-									</div>
-								</div>
-							</button>
-						{/if}
-					{/each}
-				</div>
-			</div>
+			</button>
 		{/each}
 	</div>
 </div>

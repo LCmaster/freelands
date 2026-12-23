@@ -897,7 +897,6 @@ func TestAddPlayerAttachesDisciplinesComponent(t *testing.T) {
 	}
 	ch.Disciplines = progression.Disciplines{
 		HeavyArms:    50,
-		Defense:      100,
 		Blades:       150,
 		Stealth:      200,
 		Marksmanship: 350,
@@ -905,6 +904,7 @@ func TestAddPlayerAttachesDisciplinesComponent(t *testing.T) {
 		Artifice:     500,
 		Arcana:       650,
 		Restoration:  800,
+		Unarmed:      100,
 	}
 
 	p := &stage.Player{Character: ch}

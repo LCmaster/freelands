@@ -768,4 +768,105 @@ describe('shared protocol fixtures', () => {
 			expect(dropResp.payload.bag_id).toBe('cccccccc-0000-4000-8000-000000000001');
 		}
 	});
+
+	it('encodes and parses M4 progression, knowledge, loadout, and toggle messages', () => {
+		expect(
+			JSON.parse(
+				encodeClientRequest({
+					type: 'request',
+					action: Action.KnowledgeDiscover,
+					request_id: 'k1',
+					payload: { node_id: 'blades_quick_slash' }
+				})
+			)
+		).toMatchObject({ action: 'knowledge.discover', payload: { node_id: 'blades_quick_slash' } });
+
+		expect(
+			JSON.parse(
+				encodeClientRequest({
+					type: 'request',
+					action: Action.TechniqueDiscover,
+					request_id: 't1',
+					payload: { technique_id: 'tech_riposte' }
+				})
+			)
+		).toMatchObject({ action: 'technique.discover', payload: { technique_id: 'tech_riposte' } });
+
+		expect(
+			JSON.parse(
+				encodeClientRequest({
+					type: 'request',
+					action: Action.LoadoutUpdate,
+					request_id: 'l1',
+					payload: { technique_ids: ['tech_riposte', 'tech_light_orb'] }
+				})
+			)
+		).toMatchObject({
+			action: 'loadout.update',
+			payload: { technique_ids: ['tech_riposte', 'tech_light_orb'] }
+		});
+
+		expect(
+			JSON.parse(
+				encodeClientRequest({
+					type: 'request',
+					action: Action.TechniqueToggle,
+					request_id: 'g1',
+					payload: { technique_id: 'tech_light_orb', active: true }
+				})
+			)
+		).toMatchObject({
+			action: 'technique.toggle',
+			payload: { technique_id: 'tech_light_orb', active: true }
+		});
+
+		const progEvt = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'player.progression',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111',
+					proficiencies: {
+						heavy_arms: 0,
+						blades: 263,
+						stealth: 0,
+						marksmanship: 0,
+						wildcraft: 0,
+						artifice: 0,
+						arcana: 57,
+						restoration: 0,
+						unarmed: 0
+					},
+					highest_stratum: 'apprentice',
+					global_capacity: 55,
+					masteries: [
+						{
+							discipline_id: 'unarmed',
+							primary: { label: 'Unarmed base', endpoints_pending: true },
+							secondary: { label: 'Stamina cost', current_percent: 0, max_percent: -25 }
+						}
+					],
+					discovered_nodes: ['blades_quick_slash'],
+					discovered_techniques: ['tech_riposte'],
+					loadout: ['tech_riposte'],
+					equipped_status: [
+						{
+							technique_id: 'tech_riposte',
+							usable: false,
+							unavailable_reason: 'Requires compatible weapon (blades)',
+							sustained_active: false
+						}
+					],
+					at_place_of_contemplation: true
+				}
+			})
+		);
+		expect(progEvt?.action).toBe('player.progression');
+		if (progEvt?.action === 'player.progression') {
+			expect(progEvt.payload.global_capacity).toBe(55);
+			expect(progEvt.payload.equipped_status[0].usable).toBe(false);
+			expect(progEvt.payload.at_place_of_contemplation).toBe(true);
+		}
+	});
 });

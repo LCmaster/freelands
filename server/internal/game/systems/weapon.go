@@ -5,9 +5,11 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/LCmaster/freelands/server/internal/progression"
 )
 
 type WeaponProfile struct {
+	Discipline     progression.DisciplineID
 	BaseDamage     float64
 	MightScaling   float64
 	AttackInterval time.Duration
@@ -15,6 +17,7 @@ type WeaponProfile struct {
 }
 
 var unarmedProfile = WeaponProfile{
+	Discipline:     progression.DisciplineUnarmed,
 	BaseDamage:     7.5,
 	MightScaling:   0.5,
 	AttackInterval: 1500 * time.Millisecond,
@@ -38,6 +41,7 @@ func resolveWeaponProfile(s *stage.Stage, attackerID stage.EntityID) WeaponProfi
 		return unarmedProfile
 	}
 	return WeaponProfile{
+		Discipline:     def.Weapon.Discipline,
 		BaseDamage:     def.Weapon.BaseDamage,
 		MightScaling:   def.Weapon.MightScaling,
 		AttackInterval: time.Duration(def.Weapon.AttackInterval),

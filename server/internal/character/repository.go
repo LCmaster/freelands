@@ -36,3 +36,16 @@ type ItemStore interface {
 	LoadCharacterItems(ctx context.Context, characterID CharacterID) ([]ItemRecord, error)
 	SaveCharacterState(ctx context.Context, characterID CharacterID, records []ItemRecord) error
 }
+
+type ProgressionRecord struct {
+	DiscoveredNodes      []progression.NodeID
+	DiscoveredTechniques []progression.TechniqueID
+	Loadout              []progression.TechniqueID
+}
+
+type ProgressionStore interface {
+	LoadCharacterProgression(ctx context.Context, characterID CharacterID) (ProgressionRecord, error)
+	AddDiscoveredNode(ctx context.Context, characterID CharacterID, nodeID progression.NodeID) error
+	AddDiscoveredTechnique(ctx context.Context, characterID CharacterID, techniqueID progression.TechniqueID) error
+	SaveLoadout(ctx context.Context, characterID CharacterID, loadout []progression.TechniqueID) error
+}

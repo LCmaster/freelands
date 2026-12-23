@@ -30,14 +30,19 @@
 	{:else if stateBadge === 'discovered'}
 		<circle cx="12" cy="12" r="8.5" />
 		<path d="M8.2 12.3l2.6 2.7 5.1-5.6" />
+	{:else if stateBadge === 'pending'}
+		<circle cx="12" cy="12" r="8.5" stroke-dasharray="3 2.5" />
+		<path d="M12 8v4M12 15.5h.01" />
 	{:else if sigil === 'blade'}
 		<path d="M19 4l-9.5 9.5" />
 		<path d="M19 4l-3.5 1-8 8 2.5 2.5 8-8 1-3.5z" />
 		<path d="M7.5 12.5l4 4" />
 		<path d="M5 19l3.5-3.5" />
-	{:else if sigil === 'shield'}
-		<path d="M12 3l7 2.8v5.7c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V5.8L12 3z" />
-		<path d="M12 6.5v10.5" />
+	{:else if sigil === 'unarmed'}
+		<path d="M7 13V8.5a1.5 1.5 0 0 1 3 0V11" />
+		<path d="M10 11V7.5a1.5 1.5 0 0 1 3 0V11" />
+		<path d="M13 11V8.5a1.5 1.5 0 0 1 3 0V12" />
+		<path d="M16 12v-.5a1.5 1.5 0 0 1 3 0V15a5 5 0 0 1-5 5h-2.5A4.5 4.5 0 0 1 7 15.5V13z" />
 	{:else if sigil === 'axe'}
 		<path d="M5 19L16 8" />
 		<path d="M13 4.5c3.5.3 5.5 2.3 5.8 5.8l-3.5 2-4.3-4.3 2-3.5z" />

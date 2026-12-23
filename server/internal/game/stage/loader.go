@@ -147,6 +147,7 @@ func newComponentRegistry() map[string]componentApplier {
 	registerDataComponent[AttackStatsComponent](reg)
 	registerDataComponent[SpawnOriginComponent](reg)
 	registerDataComponent[LootContainerComponent](reg)
+	registerDataComponent[ContemplationComponent](reg)
 	return reg
 }
 

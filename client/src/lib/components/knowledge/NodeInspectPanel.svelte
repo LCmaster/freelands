@@ -16,10 +16,11 @@
 		selectedSeam?: DisciplineSeamPresentation | null;
 		disciplinesById: Record<string, DisciplinePresentation>;
 		nodeNamesById: Record<string, string>;
-		simulationNotice: string;
+		feedback: string;
+		feedbackKind: 'info' | 'error';
 		onSelectNode: (nodeId: string) => void;
-		onSimulateDiscoverNode: (nodeId: string) => void;
-		onSimulateDiscoverTechnique: (techniqueId: string) => void;
+		onDiscoverNode: (nodeId: string) => void;
+		onDiscoverTechnique: (techniqueId: string) => void;
 	}
 
 	let {
@@ -27,13 +28,15 @@
 		selectedSeam = null,
 		disciplinesById,
 		nodeNamesById,
-		simulationNotice,
+		feedback,
+		feedbackKind,
 		onSelectNode,
-		onSimulateDiscoverNode,
-		onSimulateDiscoverTechnique
+		onDiscoverNode,
+		onDiscoverTechnique
 	}: Props = $props();
 
 	const SLOT_KIND_LABELS: Record<TechniqueSlotKind, string> = {
+		one_time: 'One-Time',
 		active: 'Active',
 		passive: 'Passive Slot',
 		sustained: 'Sustained',
@@ -54,12 +57,14 @@
 	</header>
 
 	<div class="flex-1 overflow-y-auto p-3">
-		{#if simulationNotice}
+		{#if feedback}
 			<div
 				role="status"
-				class="mb-2.5 rounded-xs border border-[#b88b42]/80 bg-[#3a2813]/90 px-2.5 py-1.5 text-[11px] text-[#f4dfb4]"
+				class="mb-2.5 rounded-xs border px-2.5 py-1.5 text-[11px] {feedbackKind === 'error'
+					? 'border-red-700/80 bg-red-950/60 text-red-200'
+					: 'border-[#b88b42]/80 bg-[#3a2813]/90 text-[#f4dfb4]'}"
 			>
-				{simulationNotice}
+				{feedback}
 			</div>
 		{/if}
 
@@ -89,9 +94,9 @@
 						<span
 							class="rounded-xs border border-[#7c6544] bg-[#211910] px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#ebd198] uppercase"
 						>
-							{formatStratumLabel(selectedNode.stratum)} · Req {formatProficiency(
-								selectedNode.requiredProficiency
-							)}
+							{formatStratumLabel(selectedNode.stratum)}{selectedNode.state === 'pending'
+								? ' · Pending Design'
+								: ` · Req ${formatProficiency(selectedNode.requiredProficiency)}`}
 						</span>
 						{#if node.isPassive}
 							<span
@@ -220,17 +225,29 @@
 
 					<!-- State Action / Feedback -->
 					<div class="mt-3 border-t border-[#4c3826] pt-2.5">
-						{#if selectedNode.state === 'available'}
+						{#if selectedNode.state === 'pending'}
+							<div
+								class="rounded-xs border border-[#7c6544] bg-[#221b14] px-2.5 py-2 text-[11px] text-[#dfc79f]"
+							>
+								<strong class="block font-display text-[10px] tracking-wider uppercase">
+									Pending Design
+								</strong>
+								<p class="mt-1 text-[10px]">
+									This structural slot is reserved for the Unarmed / Defense replacement redesign.
+									It cannot be discovered until finalized.
+								</p>
+							</div>
+						{:else if selectedNode.state === 'available'}
 							<MetalButton
 								variant="brass"
 								size="sm"
 								fullWidth
-								onclick={() => onSimulateDiscoverNode(node.id)}
+								onclick={() => onDiscoverNode(node.id)}
 							>
-								Simulate Node Discovery
+								Discover Knowledge Node
 							</MetalButton>
 							<p class="mt-1.5 text-center text-[10px] text-[#a5967e] italic">
-								Local mock simulation — no server state is persisted.
+								Permanent discovery validated and persisted by the server.
 							</p>
 						{:else if selectedNode.state === 'locked'}
 							<div
@@ -391,9 +408,9 @@
 												variant="iron"
 												size="sm"
 												fullWidth
-												onclick={() => onSimulateDiscoverTechnique(tech.id)}
+												onclick={() => onDiscoverTechnique(tech.id)}
 											>
-												Simulate Technique Discovery (Local)
+												Discover Technique
 											</MetalButton>
 										</div>
 									{/if}

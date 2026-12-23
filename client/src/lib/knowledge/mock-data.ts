@@ -6,214 +6,173 @@ import type {
 	KnowledgeConnection,
 	KnowledgeGraphDataset,
 	KnowledgeNode,
+	Stratum,
 	TechniqueReference,
 	ThematicTriadPresentation
 } from './types';
 
 /**
- * CANONICAL 9-DISCIPLINE TOPOLOGY & 117-NODE PROFICIENCY REQUIREMENTS
+ * CANONICAL 9-DISCIPLINE TOPOLOGY (UNARMED REPLACING DEFENSE)
  *
- * The nine disciplines, closed-ring adjacency (`leftId`/`rightId`), adjacent seams,
- * three thematic triads, and all 117 node discovery requirements (81 pure + 36 seam,
- * non-uniform 0–999 integers preserving progression order, strata, and identical
- * seam pairs) match Freelands' finalized design.
- * Local discovery state, technique previews, and character proficiencies remain
- * mock client-side data until server-side M4 endpoints exist.
+ * Mirrors `server/internal/progression/catalog.go` for unit tests and initial empty-state
+ * rendering before `GET /api/progression/catalog` resolves.
+ * Live gameplay consumes authoritative catalog and character state from the server.
  */
-export const MOCK_DATA_BANNER =
-	'Mock Knowledge State — Authoritative 117-Node Ring (Local Simulation Only)';
+export const MOCK_DATA_BANNER = 'Loading live server progression catalog…';
 
 export const CANONICAL_DISCIPLINES: DisciplinePresentation[] = [
 	{
 		id: 'heavy_arms',
 		name: 'Heavy Arms',
-		description: 'Heavy weapons, sweeping force, stagger, and frontline impact.',
-		leftId: 'restoration',
-		rightId: 'defense',
-		triadId: 'frontline',
+		description: 'Heavy weapons, crushing force, and armor penetration.',
+		leftId: 'unarmed',
+		rightId: 'blades',
 		accentColor: '#b56045',
 		sigil: 'axe'
 	},
 	{
-		id: 'defense',
-		name: 'Defense',
-		description: 'Shield discipline, guard posture, bracing, and frontline anchoring.',
-		leftId: 'heavy_arms',
-		rightId: 'blades',
-		triadId: 'frontline',
-		accentColor: '#6c8c9e',
-		sigil: 'shield'
-	},
-	{
 		id: 'blades',
 		name: 'Blades',
-		description: 'Light and balanced bladed weaponry, precision cuts, and counter-play.',
-		leftId: 'defense',
+		description: 'Balanced bladed weaponry, precision strikes, and stamina efficiency.',
+		leftId: 'heavy_arms',
 		rightId: 'stealth',
-		triadId: 'frontline',
 		accentColor: '#c48a47',
 		sigil: 'blade'
 	},
 	{
 		id: 'stealth',
 		name: 'Stealth',
-		description: 'Evasion, shadow movement, positioning, and opportunistic ambushes.',
+		description: 'Concealment, reduced detection, and ambush precision.',
 		leftId: 'blades',
 		rightId: 'marksmanship',
-		triadId: 'skirmish_and_field',
 		accentColor: '#78718a',
 		sigil: 'stealth'
 	},
 	{
 		id: 'marksmanship',
 		name: 'Marksmanship',
-		description: 'Ranged precision, bowcraft, sightlines, and controlled distance.',
+		description: 'Ranged precision, bowcraft, and attack accuracy.',
 		leftId: 'stealth',
 		rightId: 'wildcraft',
-		triadId: 'skirmish_and_field',
 		accentColor: '#7b9a62',
 		sigil: 'bow'
 	},
 	{
 		id: 'wildcraft',
 		name: 'Wildcraft',
-		description: 'Tracking, terrain mastery, survival instinct, and field foraging.',
+		description: 'Gathering, foraging, tracking, and wilderness survival.',
 		leftId: 'marksmanship',
 		rightId: 'artifice',
-		triadId: 'skirmish_and_field',
 		accentColor: '#5d8d6e',
 		sigil: 'leaf'
 	},
 	{
 		id: 'artifice',
 		name: 'Artifice',
-		description: 'Crafted tools, concoctions, traps, runes, and prepared devices.',
+		description: 'Traps, alchemy, coatings, and equipment maintenance.',
 		leftId: 'wildcraft',
 		rightId: 'arcana',
-		triadId: 'craft_and_mystic',
 		accentColor: '#b58c56',
 		sigil: 'anvil'
 	},
 	{
 		id: 'arcana',
 		name: 'Arcana',
-		description: 'Focused spellcasting, arcane theory, wards, and mystical manipulation.',
+		description: 'Spellcasting potency and focused arcane theory.',
 		leftId: 'artifice',
 		rightId: 'restoration',
-		triadId: 'craft_and_mystic',
 		accentColor: '#8d74a8',
 		sigil: 'rune'
 	},
 	{
 		id: 'restoration',
 		name: 'Restoration',
-		description: 'Sustain, wards, resilience, and recovery-focused mystical arts.',
+		description: 'Healing potency, cleansing, and sustained recovery.',
 		leftId: 'arcana',
-		rightId: 'heavy_arms',
-		triadId: 'craft_and_mystic',
+		rightId: 'unarmed',
 		accentColor: '#c9a659',
 		sigil: 'restoration'
+	},
+	{
+		id: 'unarmed',
+		name: 'Unarmed',
+		description: 'Bare-handed combat mastery and physical conditioning.',
+		leftId: 'restoration',
+		rightId: 'heavy_arms',
+		accentColor: '#a85c52',
+		sigil: 'unarmed'
 	}
 ];
 
-export const CANONICAL_TRIADS: ThematicTriadPresentation[] = [
-	{
-		id: 'frontline',
-		name: 'Frontline',
-		description: 'Direct melee engagement, mitigation, and weapon mastery.',
-		disciplineIds: ['heavy_arms', 'defense', 'blades'],
-		accentColor: '#b97b4c'
-	},
-	{
-		id: 'skirmish_and_field',
-		name: 'Skirmish & Field',
-		description: 'Evasion, range, and environmental control.',
-		disciplineIds: ['stealth', 'marksmanship', 'wildcraft'],
-		accentColor: '#6f9271'
-	},
-	{
-		id: 'craft_and_mystic',
-		name: 'Craft & Mystic',
-		description: 'Preparation, magic, and sustain.',
-		disciplineIds: ['artifice', 'arcana', 'restoration'],
-		accentColor: '#9b83a8'
-	}
-];
+export const CANONICAL_TRIADS: ThematicTriadPresentation[] = [];
 
 export const CANONICAL_SEAMS: DisciplineSeamPresentation[] = [
 	{
-		id: 'heavy_arms__defense',
+		id: 'heavy_arms__blades',
 		leftDisciplineId: 'heavy_arms',
-		rightDisciplineId: 'defense',
-		archetypeName: 'Juggernaut / Guardian',
-		theme: 'Heavy armor, stagger, frontline anchoring'
-	},
-	{
-		id: 'defense__blades',
-		leftDisciplineId: 'defense',
 		rightDisciplineId: 'blades',
-		archetypeName: 'Knight / Duelist',
-		theme: 'Sword-and-board, parries, Counterflow'
+		archetypeName: 'Knight / Vanguard',
+		theme: 'Martial weapon mastery and frontline versatility'
 	},
 	{
 		id: 'blades__stealth',
 		leftDisciplineId: 'blades',
 		rightDisciplineId: 'stealth',
 		archetypeName: 'Assassin / Rogue',
-		theme: 'Precision strikes, ambushes, mobility'
+		theme: 'Precision strikes, ambushes, and mobility'
 	},
 	{
 		id: 'stealth__marksmanship',
 		leftDisciplineId: 'stealth',
 		rightDisciplineId: 'marksmanship',
 		archetypeName: 'Sniper / Stalker',
-		theme: 'Positioning, unseen ranged takedowns'
+		theme: 'Positioning and unseen ranged takedowns'
 	},
 	{
 		id: 'marksmanship__wildcraft',
 		leftDisciplineId: 'marksmanship',
 		rightDisciplineId: 'wildcraft',
 		archetypeName: 'Ranger / Hunter',
-		theme: 'Tracking, terrain mastery, bowcraft'
+		theme: 'Tracking, terrain mastery, and bowcraft'
 	},
 	{
 		id: 'wildcraft__artifice',
 		leftDisciplineId: 'wildcraft',
 		rightDisciplineId: 'artifice',
 		archetypeName: 'Trapper / Alchemist',
-		theme: 'Poisons, snares, field concoctions'
+		theme: 'Poisons, snares, and field concoctions'
 	},
 	{
 		id: 'artifice__arcana',
 		leftDisciplineId: 'artifice',
 		rightDisciplineId: 'arcana',
 		archetypeName: 'Spellwright / Enchanter',
-		theme: 'Runes, arcane devices, infused gear'
+		theme: 'Runes, arcane devices, and infused gear'
 	},
 	{
 		id: 'arcana__restoration',
 		leftDisciplineId: 'arcana',
 		rightDisciplineId: 'restoration',
 		archetypeName: 'Sage / Mystic',
-		theme: 'Pure spellcasting, wards, mana-driven recovery'
+		theme: 'Focused spellcasting, wards, and recovery'
 	},
 	{
-		id: 'restoration__heavy_arms',
+		id: 'restoration__unarmed',
 		leftDisciplineId: 'restoration',
+		rightDisciplineId: 'unarmed',
+		archetypeName: 'Ascetic / Monk',
+		theme: 'Body discipline, endurance, and inner restoration'
+	},
+	{
+		id: 'unarmed__heavy_arms',
+		leftDisciplineId: 'unarmed',
 		rightDisciplineId: 'heavy_arms',
-		archetypeName: 'Templar / Cleric',
-		theme: 'Blunt weapons, resilience, battle-healing'
+		archetypeName: 'Brawler / Grappler',
+		theme: 'Raw close-quarters power and brutal impact'
 	}
 ];
 
-interface PureNodeSpec {
-	name: string;
-	req: number;
-	isPassive?: boolean;
-	techniqueIds?: string[];
-}
-
-interface SeamNodeSpec {
+interface NodeSpec {
 	name: string;
 	req: number;
 	isPassive?: boolean;
@@ -228,7 +187,7 @@ function slugify(name: string): string {
 		.replaceAll(/^_+|_+$/g, '');
 }
 
-const PURE_NODE_SPECS: Record<string, PureNodeSpec[]> = {
+const PURE_NODE_SPECS: Partial<Record<string, NodeSpec[]>> = {
 	heavy_arms: [
 		{ name: 'Cleave', req: 0 },
 		{ name: 'Overhead Smash', req: 87 },
@@ -240,24 +199,13 @@ const PURE_NODE_SPECS: Record<string, PureNodeSpec[]> = {
 		{ name: 'Crushing Verdict', req: 664 },
 		{ name: "Titan's Fall", req: 857 }
 	],
-	defense: [
-		{ name: 'Brace', req: 0 },
-		{ name: 'Shield Bash', req: 58 },
-		{ name: 'Steady Footing', req: 143, isPassive: true },
-		{ name: 'Deflection', req: 219 },
-		{ name: 'Guard Stance', req: 342 },
-		{ name: 'Bulwark', req: 447 },
-		{ name: 'Absorption', req: 541, isPassive: true },
-		{ name: 'Unyielding Wall', req: 712 },
-		{ name: 'Aegis of Stone', req: 908 }
-	],
 	blades: [
 		{ name: 'Quick Slash', req: 0 },
 		{ name: 'Feint', req: 92 },
 		{ name: 'Edge Alignment', req: 154, isPassive: true },
 		{ name: 'Riposte', req: 263, techniqueIds: ['tech_riposte'] },
 		{ name: 'Lunge', req: 348 },
-		{ name: 'Flowing Cut', req: 456 },
+		{ name: 'Flowing Cut', req: 456, techniqueIds: ['tech_riposte'] },
 		{ name: 'Disrupting Strike', req: 558 },
 		{ name: 'Thousand Cuts', req: 672 },
 		{ name: 'Master Stroke', req: 861 }
@@ -330,23 +278,11 @@ const PURE_NODE_SPECS: Record<string, PureNodeSpec[]> = {
 	]
 };
 
-const SEAM_NODE_SPECS: Record<string, SeamNodeSpec[]> = {
-	heavy_arms__defense: [
-		{ name: 'Shield Charge', req: 243, techniqueIds: ['tech_shield_charge'] },
-		{ name: 'Staggering Wall', req: 358 },
-		{ name: 'Ironclad Counter', req: 461 },
-		{ name: 'Unstoppable Fortress', req: 862 }
-	],
-	defense__blades: [
-		{ name: 'Parrying Stance', req: 212, techniqueIds: ['tech_riposte'] },
-		{ name: 'Pommel Check', req: 304 },
-		{ name: 'Counterflow', req: 413, techniqueIds: ['tech_counterflow'] },
-		{ name: 'Sovereign Duelist', req: 816 }
-	],
+const SEAM_NODE_SPECS: Partial<Record<string, NodeSpec[]>> = {
 	blades__stealth: [
 		{ name: 'Hamstring', req: 256 },
 		{ name: 'Throat Cut', req: 349 },
-		{ name: 'Vital Strike', req: 458 },
+		{ name: 'Vital Strike', req: 458, techniqueIds: ['tech_vital_strike'] },
 		{ name: 'Dance of Shadows', req: 848 }
 	],
 	stealth__marksmanship: [
@@ -378,94 +314,92 @@ const SEAM_NODE_SPECS: Record<string, SeamNodeSpec[]> = {
 		{ name: 'Ward of Light', req: 297 },
 		{ name: 'Leyline Sanctuary', req: 496 },
 		{ name: 'Conduit of Grace', req: 903 }
-	],
-	restoration__heavy_arms: [
-		{ name: 'Consecrated Strike', req: 249 },
-		{ name: 'Vow of Endurance', req: 353, isPassive: true },
-		{ name: 'Judgment Hammer', req: 463 },
-		{ name: 'Avatar of Resolve', req: 868 }
 	]
 };
 
-/** Illustrative technique previews (distinct from knowledge node discovery requirements). */
+const PURE_STRATA: Stratum[] = [
+	'novice',
+	'novice',
+	'novice',
+	'apprentice',
+	'apprentice',
+	'adept',
+	'adept',
+	'veteran',
+	'elite'
+];
+
+const SEAM_STRATA: Stratum[] = ['apprentice', 'apprentice', 'adept', 'elite'];
+
 export const MOCK_TECHNIQUES: Record<string, TechniqueReference> = {
 	tech_riposte: {
 		id: 'tech_riposte',
 		name: 'Riposte',
-		description:
-			'Counter-thrust after turning a blow. Illustrates a technique accessible through more than one knowledge node (Blades or Defense — Blades seam).',
+		description: 'Blade counter-technique requiring a blade weapon equipped to remain usable.',
 		disciplineIds: ['blades'],
 		proficiencyRequirements: [{ disciplineId: 'blades', minProficiency: 263 }],
 		slotKind: 'reactive',
+		resource: 'stamina',
 		globalCost: 30,
-		disciplineAllocations: [{ disciplineId: 'blades', amount: 20 }]
+		disciplineAllocations: [{ disciplineId: 'blades', amount: 20 }],
+		requiredWeaponDisciplines: ['blades'],
+		effectDefined: false
 	},
 	tech_light_orb: {
 		id: 'tech_light_orb',
 		name: 'Light Orb',
-		description:
-			'Sustained illumination wisp that remains active until manually dismissed to manage cooldown timing.',
+		description: 'Sustained arcane illumination technique that can be toggled on and off.',
 		disciplineIds: ['arcana'],
 		proficiencyRequirements: [{ disciplineId: 'arcana', minProficiency: 57 }],
 		slotKind: 'sustained',
+		resource: 'focus',
 		globalCost: 20,
-		disciplineAllocations: [{ disciplineId: 'arcana', amount: 15 }]
+		disciplineAllocations: [{ disciplineId: 'arcana', amount: 15 }],
+		effectDefined: false
 	},
 	tech_shadow_step: {
 		id: 'tech_shadow_step',
 		name: 'Shadow Step',
-		description:
-			'Reactive passive-slot example that triggers automatically when its condition occurs.',
+		description: 'Reactive stealth technique; runtime combat effect pending finalization.',
 		disciplineIds: ['stealth'],
 		proficiencyRequirements: [{ disciplineId: 'stealth', minProficiency: 414 }],
 		slotKind: 'reactive',
+		resource: 'stamina',
 		globalCost: 35,
-		disciplineAllocations: [{ disciplineId: 'stealth', amount: 25 }]
+		disciplineAllocations: [{ disciplineId: 'stealth', amount: 25 }],
+		effectDefined: false
 	},
-	tech_shield_charge: {
-		id: 'tech_shield_charge',
-		name: 'Shield Charge',
+	tech_vital_strike: {
+		id: 'tech_vital_strike',
+		name: 'Vital Strike',
 		description:
-			'Convergent Heavy Arms — Defense technique. Charged once against global capacity while checking both discipline allocations.',
-		disciplineIds: ['heavy_arms', 'defense'],
+			'Convergent Blades — Stealth strike. Global specialization cost is counted once while allocating across both disciplines.',
+		disciplineIds: ['blades', 'stealth'],
 		proficiencyRequirements: [
-			{ disciplineId: 'heavy_arms', minProficiency: 243 },
-			{ disciplineId: 'defense', minProficiency: 243 }
+			{ disciplineId: 'blades', minProficiency: 458 },
+			{ disciplineId: 'stealth', minProficiency: 458 }
 		],
-		slotKind: 'active',
+		slotKind: 'one_time',
+		resource: 'stamina',
 		globalCost: 50,
 		disciplineAllocations: [
-			{ disciplineId: 'heavy_arms', amount: 25 },
-			{ disciplineId: 'defense', amount: 25 }
-		]
-	},
-	tech_counterflow: {
-		id: 'tech_counterflow',
-		name: 'Counterflow',
-		description:
-			'Convergent Defense — Blades stance linking guarded deflection with fluid blade retaliation.',
-		disciplineIds: ['defense', 'blades'],
-		proficiencyRequirements: [
-			{ disciplineId: 'defense', minProficiency: 413 },
-			{ disciplineId: 'blades', minProficiency: 413 }
+			{ disciplineId: 'blades', amount: 25 },
+			{ disciplineId: 'stealth', amount: 25 }
 		],
-		slotKind: 'active',
-		globalCost: 45,
-		disciplineAllocations: [
-			{ disciplineId: 'defense', amount: 20 },
-			{ disciplineId: 'blades', amount: 25 }
-		]
+		requiredWeaponDisciplines: ['blades'],
+		effectDefined: false
 	},
 	tech_miracle_of_breath: {
 		id: 'tech_miracle_of_breath',
 		name: 'Miracle of Breath',
-		description:
-			'Illustrative elite Restoration technique preview; temporary effects persist independently of loadout changes.',
+		description: 'Elite Restoration passive technique; runtime effect pending finalization.',
 		disciplineIds: ['restoration'],
 		proficiencyRequirements: [{ disciplineId: 'restoration', minProficiency: 911 }],
 		slotKind: 'passive',
+		resource: 'focus',
 		globalCost: 50,
-		disciplineAllocations: [{ disciplineId: 'restoration', amount: 35 }]
+		disciplineAllocations: [{ disciplineId: 'restoration', amount: 35 }],
+		effectDefined: false
 	}
 };
 
@@ -473,9 +407,32 @@ function buildNodes(): KnowledgeNode[] {
 	const pureIdsByDiscipline: Record<string, string[]> = {};
 	const nodes: KnowledgeNode[] = [];
 
-	// 81 Pure Discipline Nodes (9 per discipline)
 	for (const discipline of CANONICAL_DISCIPLINES) {
-		const specs = PURE_NODE_SPECS[discipline.id] ?? [];
+		const specs = PURE_NODE_SPECS[discipline.id];
+		if (!specs) {
+			const ids: string[] = [];
+			for (let i = 0; i < 9; i++) {
+				const id = `${discipline.id}_pending_${i + 1}`;
+				ids.push(id);
+				nodes.push({
+					id,
+					name: `${discipline.name} Node ${i + 1} (Pending)`,
+					shortSummary:
+						'Pending design — final node definition and requirements are not yet finalized.',
+					description: `Structural ${discipline.name} ${PURE_STRATA[i]} slot preserved in the 117-node knowledge graph.`,
+					stratum: PURE_STRATA[i],
+					pendingDesign: true,
+					disciplineIds: [discipline.id],
+					disciplineRequirements: [],
+					prerequisiteNodeIds: [],
+					techniqueIds: [],
+					position: { x: 0, y: 0 }
+				});
+			}
+			pureIdsByDiscipline[discipline.id] = ids;
+			continue;
+		}
+
 		const ids = specs.map((spec) => `${discipline.id}_${slugify(spec.name)}`);
 		pureIdsByDiscipline[discipline.id] = ids;
 
@@ -493,8 +450,9 @@ function buildNodes(): KnowledgeNode[] {
 			nodes.push({
 				id: ids[i],
 				name: spec.name,
-				shortSummary: `${discipline.name} discovery node (${spec.isPassive ? 'Passive · ' : ''}req. ${displayReq}).`,
-				description: `Authoritative ${discipline.name} knowledge node requiring ${discipline.name} proficiency ${displayReq}${spec.isPassive ? '. Classified as a passive (P) node.' : '.'}`,
+				shortSummary: `${discipline.name} discovery node (req. ${displayReq}).`,
+				description: `${discipline.name} knowledge node requiring ${discipline.name} proficiency ${displayReq}${spec.isPassive ? '. Classified as a passive (P) node.' : '.'}`,
+				stratum: PURE_STRATA[i],
 				isPassive: Boolean(spec.isPassive),
 				disciplineIds: [discipline.id],
 				disciplineRequirements: [{ disciplineId: discipline.id, minProficiency: spec.req }],
@@ -505,9 +463,27 @@ function buildNodes(): KnowledgeNode[] {
 		}
 	}
 
-	// 36 Adjacent Seam Nodes (4 per seam)
 	for (const seam of CANONICAL_SEAMS) {
-		const specs = SEAM_NODE_SPECS[seam.id] ?? [];
+		const specs = SEAM_NODE_SPECS[seam.id];
+		if (!specs) {
+			for (let i = 0; i < 4; i++) {
+				nodes.push({
+					id: `seam_${seam.id}_pending_${i + 1}`,
+					name: `${seam.archetypeName} ${i + 1} (Pending)`,
+					shortSummary: 'Pending redesign — Defense replacement seam node awaits finalization.',
+					description: `Structural ${seam.archetypeName} ${SEAM_STRATA[i]} slot preserved in the 117-node knowledge graph.`,
+					stratum: SEAM_STRATA[i],
+					pendingDesign: true,
+					disciplineIds: [seam.leftDisciplineId, seam.rightDisciplineId],
+					disciplineRequirements: [],
+					prerequisiteNodeIds: [],
+					techniqueIds: [],
+					position: { x: 0, y: 0 }
+				});
+			}
+			continue;
+		}
+
 		const leftDisc = CANONICAL_DISCIPLINES.find((d) => d.id === seam.leftDisciplineId)!;
 		const rightDisc = CANONICAL_DISCIPLINES.find((d) => d.id === seam.rightDisciplineId)!;
 		const leftIds = pureIdsByDiscipline[seam.leftDisciplineId] ?? [];
@@ -535,7 +511,8 @@ function buildNodes(): KnowledgeNode[] {
 				id: seamIds[i],
 				name: spec.name,
 				shortSummary: `${seam.archetypeName} seam node (req. ${displayReq} in both).`,
-				description: `Adjacent-seam knowledge node on ${leftDisc.name} — ${rightDisc.name} (${seam.archetypeName}: ${seam.theme}). Independently requires ${leftDisc.name} ${displayReq} and ${rightDisc.name} ${displayReq}${spec.isPassive ? '. Classified as a passive (P) node.' : '.'}`,
+				description: `Adjacent-seam node on ${leftDisc.name} — ${rightDisc.name} (${seam.archetypeName}: ${seam.theme}). Independently requires ${leftDisc.name} ${displayReq} and ${rightDisc.name} ${displayReq}.`,
+				stratum: SEAM_STRATA[i],
 				isPassive: Boolean(spec.isPassive),
 				disciplineIds: [seam.leftDisciplineId, seam.rightDisciplineId],
 				disciplineRequirements: [
@@ -573,36 +550,21 @@ export const MOCK_KNOWLEDGE_DATASET: KnowledgeGraphDataset = {
 	techniques: MOCK_TECHNIQUES
 };
 
-/**
- * Creates a fresh local mock character knowledge state for prototyping.
- * Highest discipline proficiency is Arcana `450` (Adept -> 75 global capacity).
- */
 export function createMockCharacterKnowledgeState(): CharacterKnowledgeState {
 	return {
 		isMockData: true,
 		proficiencies: {
-			heavy_arms: 250, // Apprentice
-			defense: 300, // Apprentice
-			blades: 350, // Apprentice
-			stealth: 150, // Novice
-			marksmanship: 100, // Novice
-			wildcraft: 50, // Novice
-			artifice: 150, // Novice
-			arcana: 450, // Adept (highest -> 75 global capacity)
-			restoration: 200 // Apprentice
+			heavy_arms: 0,
+			blades: 0,
+			stealth: 0,
+			marksmanship: 0,
+			wildcraft: 0,
+			artifice: 0,
+			arcana: 0,
+			restoration: 0,
+			unarmed: 0
 		},
-		discoveredNodeIds: [
-			'heavy_arms_cleave',
-			'heavy_arms_overhead_smash',
-			'defense_brace',
-			'defense_shield_bash',
-			'blades_quick_slash',
-			'blades_feint',
-			'blades_edge_alignment',
-			'arcana_spark',
-			'arcana_light_orb',
-			'restoration_mend'
-		],
-		discoveredTechniqueIds: ['tech_light_orb']
+		discoveredNodeIds: [],
+		discoveredTechniqueIds: []
 	};
 }

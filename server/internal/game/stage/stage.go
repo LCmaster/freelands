@@ -10,6 +10,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -84,6 +85,7 @@ type Player struct {
 	Focus             FocusComponent
 	Inventory         InventoryComponent
 	Equipment         EquipmentComponent
+	Progression       progression.CharacterState
 	ConsumableReadyAt time.Time
 }
 
@@ -411,6 +413,10 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	}
 
 	Set(s.ECS, entityID, DisciplinesComponent{Disciplines: p.Character.Disciplines})
+	if p.Progression.DiscoveredNodes == nil || p.Progression.DiscoveredTechniques == nil || p.Progression.ActiveSustained == nil {
+		p.Progression = progression.NewCharacterState()
+	}
+	Set(s.ECS, entityID, ProgressionComponent{State: p.Progression.Clone()})
 
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
 	Set(s.ECS, entityID, AttackableComponent{})
@@ -432,6 +438,39 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	p.EntityID = entityID
 	s.Players[p.ID] = p
 	return entityID
+}
+
+var contemplationQuery = NewQuery(
+	Comp[ContemplationComponent](),
+	Comp[Transform](),
+)
+
+// IsAtPlaceOfContemplation reports whether entityID is within the radius of any
+// Place of Contemplation entity in the stage.
+func IsAtPlaceOfContemplation(s *Stage, entityID EntityID) bool {
+	if s == nil || s.ECS == nil || entityID == uuid.Nil {
+		return false
+	}
+	actorTr, ok := s.WorldTransform(entityID)
+	if !ok {
+		return false
+	}
+	for spotID := range contemplationQuery.Iter(s.ECS) {
+		spot, ok := Get[ContemplationComponent](s.ECS, spotID)
+		if !ok || spot.Radius <= 0 {
+			continue
+		}
+		spotTr, ok := s.WorldTransform(spotID)
+		if !ok {
+			continue
+		}
+		dx := actorTr.Position.X - spotTr.Position.X
+		dz := actorTr.Position.Z - spotTr.Position.Z
+		if dx*dx+dz*dz <= spot.Radius*spot.Radius {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {

@@ -194,3 +194,86 @@ func (s *MemoryItemStore) DeleteCharacterItems(_ context.Context, characterID Ch
 	defer s.mu.Unlock()
 	delete(s.items, characterID)
 }
+
+type MemoryProgressionStore struct {
+	mu          sync.RWMutex
+	nodes       map[CharacterID]map[progression.NodeID]bool
+	techniques  map[CharacterID]map[progression.TechniqueID]bool
+	loadouts    map[CharacterID][]progression.TechniqueID
+}
+
+var _ ProgressionStore = (*MemoryProgressionStore)(nil)
+
+func NewMemoryProgressionStore() *MemoryProgressionStore {
+	return &MemoryProgressionStore{
+		nodes:      make(map[CharacterID]map[progression.NodeID]bool),
+		techniques: make(map[CharacterID]map[progression.TechniqueID]bool),
+		loadouts:   make(map[CharacterID][]progression.TechniqueID),
+	}
+}
+
+func (s *MemoryProgressionStore) LoadCharacterProgression(_ context.Context, characterID CharacterID) (ProgressionRecord, error) {
+	if characterID.IsNil() {
+		return ProgressionRecord{}, ErrInvalidCharacterId
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var rec ProgressionRecord
+	for id := range s.nodes[characterID] {
+		rec.DiscoveredNodes = append(rec.DiscoveredNodes, id)
+	}
+	for id := range s.techniques[characterID] {
+		rec.DiscoveredTechniques = append(rec.DiscoveredTechniques, id)
+	}
+	if lo := s.loadouts[characterID]; len(lo) > 0 {
+		rec.Loadout = append([]progression.TechniqueID(nil), lo...)
+	}
+	return rec, nil
+}
+
+func (s *MemoryProgressionStore) AddDiscoveredNode(_ context.Context, characterID CharacterID, nodeID progression.NodeID) error {
+	if characterID.IsNil() {
+		return ErrInvalidCharacterId
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.nodes[characterID] == nil {
+		s.nodes[characterID] = make(map[progression.NodeID]bool)
+	}
+	s.nodes[characterID][nodeID] = true
+	return nil
+}
+
+func (s *MemoryProgressionStore) AddDiscoveredTechnique(_ context.Context, characterID CharacterID, techniqueID progression.TechniqueID) error {
+	if characterID.IsNil() {
+		return ErrInvalidCharacterId
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.techniques[characterID] == nil {
+		s.techniques[characterID] = make(map[progression.TechniqueID]bool)
+	}
+	s.techniques[characterID][techniqueID] = true
+	return nil
+}
+
+func (s *MemoryProgressionStore) SaveLoadout(_ context.Context, characterID CharacterID, loadout []progression.TechniqueID) error {
+	if characterID.IsNil() {
+		return ErrInvalidCharacterId
+	}
+	if len(loadout) > progression.MaxEquippedTechniques {
+		return progression.ErrTooManyTechniques
+	}
+	seen := make(map[progression.TechniqueID]bool, len(loadout))
+	for _, id := range loadout {
+		if seen[id] {
+			return progression.ErrDuplicateTechnique
+		}
+		seen[id] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadouts[characterID] = append([]progression.TechniqueID(nil), loadout...)
+	return nil
+}

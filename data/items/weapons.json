@@ -12,6 +12,7 @@
       "max_stack": 1,
       "value": 10,
       "weapon": {
+        "discipline": "blades",
         "base_damage": 10,
         "might_scaling": 0.5,
         "attack_interval": "1.1s",
@@ -29,6 +30,7 @@
       "max_stack": 1,
       "value": 25,
       "weapon": {
+        "discipline": "blades",
         "base_damage": 14,
         "might_scaling": 1.0,
         "attack_interval": "1.4s",
@@ -46,6 +48,7 @@
       "max_stack": 1,
       "value": 45,
       "weapon": {
+        "discipline": "heavy_arms",
         "base_damage": 18,
         "might_scaling": 1.5,
         "attack_interval": "1.8s",

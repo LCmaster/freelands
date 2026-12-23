@@ -23,9 +23,11 @@ type playerSession struct {
 	pendingStageID   stage.StageID
 	pendingSpawn     stage.SpawnPointID
 	state            sessionState
-	disconnectedAt   time.Time
-	hasSentResources bool
-	lastSentStamina  gameevents.ResourceView
+	disconnectedAt             time.Time
+	hasSentResources           bool
+	lastSentStamina            gameevents.ResourceView
+	hasSentContemplation       bool
+	lastAtPlaceOfContemplation bool
 }
 
 type sessionRegistry struct {

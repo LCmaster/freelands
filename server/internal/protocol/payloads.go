@@ -419,3 +419,187 @@ type MerchantResponsePayload struct {
 	Greeting string                  `json:"greeting,omitempty"`
 	Offers   []MerchantOfferSnapshot `json:"offers"`
 }
+
+type KnowledgeDiscoverRequestPayload struct {
+	NodeID string `json:"node_id"`
+}
+
+func (p *KnowledgeDiscoverRequestPayload) Validate() error {
+	p.NodeID = strings.TrimSpace(p.NodeID)
+	if p.NodeID == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "node_id is required."}
+	}
+	return nil
+}
+
+type KnowledgeDiscoverResponsePayload struct {
+	NodeID  string `json:"node_id"`
+	Success bool   `json:"success"`
+}
+
+type TechniqueDiscoverRequestPayload struct {
+	TechniqueID string `json:"technique_id"`
+}
+
+func (p *TechniqueDiscoverRequestPayload) Validate() error {
+	p.TechniqueID = strings.TrimSpace(p.TechniqueID)
+	if p.TechniqueID == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "technique_id is required."}
+	}
+	return nil
+}
+
+type TechniqueDiscoverResponsePayload struct {
+	TechniqueID string `json:"technique_id"`
+	Success     bool   `json:"success"`
+}
+
+type LoadoutUpdateRequestPayload struct {
+	TechniqueIDs []string `json:"technique_ids"`
+}
+
+func (p *LoadoutUpdateRequestPayload) Validate() error {
+	if len(p.TechniqueIDs) > 5 {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "Cannot equip more than 5 techniques."}
+	}
+	seen := make(map[string]struct{}, len(p.TechniqueIDs))
+	cleaned := make([]string, len(p.TechniqueIDs))
+	for i, raw := range p.TechniqueIDs {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			return &ProtocolError{Code: ErrInvalidPayload, Message: "technique_id cannot be empty."}
+		}
+		if _, dup := seen[id]; dup {
+			return &ProtocolError{Code: ErrInvalidPayload, Message: "Duplicate technique in loadout."}
+		}
+		seen[id] = struct{}{}
+		cleaned[i] = id
+	}
+	p.TechniqueIDs = cleaned
+	return nil
+}
+
+type LoadoutUpdateResponsePayload struct {
+	Success bool     `json:"success"`
+	Loadout []string `json:"loadout"`
+}
+
+type TechniqueToggleRequestPayload struct {
+	TechniqueID string `json:"technique_id"`
+	Active      *bool  `json:"active"`
+}
+
+func (p *TechniqueToggleRequestPayload) Validate() error {
+	p.TechniqueID = strings.TrimSpace(p.TechniqueID)
+	if p.TechniqueID == "" {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "technique_id is required."}
+	}
+	if p.Active == nil {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "active is required."}
+	}
+	return nil
+}
+
+type TechniqueToggleResponsePayload struct {
+	TechniqueID string `json:"technique_id"`
+	Active      bool   `json:"active"`
+}
+
+type MasteryEffectSnapshot struct {
+	Label            string   `json:"label"`
+	Qualitative      bool     `json:"qualitative,omitempty"`
+	EndpointsPending bool     `json:"endpoints_pending,omitempty"`
+	CurrentPercent   *float64 `json:"current_percent,omitempty"`
+	MaxPercent       *float64 `json:"max_percent,omitempty"`
+}
+
+type DisciplineMasterySnapshot struct {
+	DisciplineID string                `json:"discipline_id"`
+	Primary      MasteryEffectSnapshot `json:"primary"`
+	Secondary    MasteryEffectSnapshot `json:"secondary"`
+}
+
+type DisciplineMetaSnapshot struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	LeftID      string `json:"left_id"`
+	RightID     string `json:"right_id"`
+}
+
+type SeamDefSnapshot struct {
+	ID            string `json:"id"`
+	LeftID        string `json:"left_id"`
+	RightID       string `json:"right_id"`
+	ArchetypeName string `json:"archetype_name"`
+	Theme         string `json:"theme"`
+}
+
+type DisciplineRequirementSnapshot struct {
+	DisciplineID   string `json:"discipline_id"`
+	MinProficiency uint16 `json:"min_proficiency"`
+}
+
+type DisciplineAllocationSnapshot struct {
+	DisciplineID string `json:"discipline_id"`
+	Amount       uint16 `json:"amount"`
+}
+
+type KnowledgeNodeSnapshot struct {
+	ID                  string                          `json:"id"`
+	Name                string                          `json:"name"`
+	ShortSummary        string                          `json:"short_summary"`
+	Description         string                          `json:"description"`
+	Stratum             string                          `json:"stratum"`
+	IsPassive           bool                            `json:"is_passive,omitempty"`
+	PendingDesign       bool                            `json:"pending_design,omitempty"`
+	DisciplineIDs       []string                        `json:"discipline_ids"`
+	SeamID              string                          `json:"seam_id,omitempty"`
+	Requirements        []DisciplineRequirementSnapshot `json:"discipline_requirements"`
+	PrerequisiteNodeIDs []string                        `json:"prerequisite_node_ids"`
+	RelatedNodeIDs      []string                        `json:"related_node_ids,omitempty"`
+	TechniqueIDs        []string                        `json:"technique_ids"`
+}
+
+type TechniqueDefSnapshot struct {
+	ID                        string                          `json:"id"`
+	Name                      string                          `json:"name"`
+	Description               string                          `json:"description"`
+	DisciplineIDs             []string                        `json:"discipline_ids"`
+	Requirements              []DisciplineRequirementSnapshot `json:"discipline_requirements"`
+	Lifecycle                 string                          `json:"lifecycle"`
+	Resource                  string                          `json:"resource"`
+	GlobalCost                uint16                          `json:"global_cost"`
+	Allocations               []DisciplineAllocationSnapshot  `json:"discipline_allocations"`
+	RequiredWeaponDisciplines []string                        `json:"required_weapon_disciplines,omitempty"`
+	EffectDefined             bool                            `json:"effect_defined"`
+}
+
+type ProgressionCatalogSnapshot struct {
+	Disciplines []DisciplineMetaSnapshot `json:"disciplines"`
+	Seams       []SeamDefSnapshot        `json:"seams"`
+	Nodes       []KnowledgeNodeSnapshot  `json:"nodes"`
+	Techniques  []TechniqueDefSnapshot   `json:"techniques"`
+}
+
+type EquippedTechniqueStatusSnapshot struct {
+	TechniqueID       string `json:"technique_id"`
+	Usable            bool   `json:"usable"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+	SustainedActive   bool   `json:"sustained_active,omitempty"`
+}
+
+type PlayerProgressionPayload struct {
+	StageID                string                            `json:"stage_id"`
+	EntityID               string                            `json:"entity_id"`
+	Proficiencies          map[string]uint16                 `json:"proficiencies"`
+	HighestStratum         string                            `json:"highest_stratum"`
+	GlobalCapacity         uint16                            `json:"global_capacity"`
+	Masteries              []DisciplineMasterySnapshot       `json:"masteries"`
+	DiscoveredNodes        []string                          `json:"discovered_nodes"`
+	DiscoveredTechniques   []string                          `json:"discovered_techniques"`
+	Loadout                []string                          `json:"loadout"`
+	EquippedStatus         []EquippedTechniqueStatusSnapshot `json:"equipped_status"`
+	AtPlaceOfContemplation bool                              `json:"at_place_of_contemplation"`
+	Catalog                *ProgressionCatalogSnapshot       `json:"catalog,omitempty"`
+}

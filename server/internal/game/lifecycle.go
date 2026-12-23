@@ -7,6 +7,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -57,8 +58,10 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	var carriedHealth stage.HealthComponent
 	var carriedInv stage.InventoryComponent
 	var carriedEq stage.EquipmentComponent
+	var carriedProg progression.CharacterState
 	var carriedConsumableReadyAt time.Time
 	hasCarriedItems := false
+	hasCarriedProg := false
 
 	prev, hasPrev := g.sessions.getByPlayer(evt.Character.ID)
 	canCarry := hasPrev && !prev.disconnectedAt.IsZero() && prev.player != nil &&
@@ -79,9 +82,25 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			})
 			return
 		}
+		loadedProg, err := loadPlayerProgressionState(g.progressionStore, evt.Character)
+		if err != nil {
+			g.logger.Error("Failed to load character progression on session connect",
+				logger.String("session_id", evt.SessionID.String()),
+				logger.String("character_id", evt.Character.ID.String()),
+				logger.Err(err),
+			)
+			g.bus.Publish(gameevents.SessionRejected{
+				SessionID: evt.SessionID,
+				Code:      gameevents.RejectionInternal,
+				Message:   "Failed to load character progression.",
+			})
+			return
+		}
 		carriedInv = loadedInv
 		carriedEq = loadedEq
+		carriedProg = loadedProg
 		hasCarriedItems = true
+		hasCarriedProg = true
 	}
 
 	if hasPrev {
@@ -97,8 +116,10 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 				if prev.player != nil {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
+					carriedProg = prev.player.Progression.Clone()
 					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
+					hasCarriedProg = true
 				}
 				if !wasDead && prev.player != nil && !prev.player.Health.IsDead() {
 					if s, exists := g.stages[prevStageID]; exists {
@@ -126,8 +147,10 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 				if prev.player != nil {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
+					carriedProg = prev.player.Progression.Clone()
 					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
+					hasCarriedProg = true
 				}
 			}
 		} else {
@@ -139,6 +162,9 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 		carriedInv = stage.NewInventory(stage.DefaultInventoryCapacity)
 		carriedEq = stage.NewEquipment()
 	}
+	if !hasCarriedProg {
+		carriedProg = progression.NewCharacterState()
+	}
 
 	sess := &playerSession{
 		sessionID: evt.SessionID,
@@ -147,6 +173,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			Health:            carriedHealth,
 			Inventory:         carriedInv,
 			Equipment:         carriedEq,
+			Progression:       carriedProg,
 			ConsumableReadyAt: carriedConsumableReadyAt,
 		},
 		pendingStageID: targetStage.ID,

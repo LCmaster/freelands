@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -43,7 +44,8 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	}
 
 	mitigation := resolveArmorMitigation(s, evt.Target)
-	multiplier := float64(100) / float64(100+mitigation)
+	effectiveMitigation := progression.ApplyArmorPenetration(mitigation, evt.ArmorPenetration)
+	multiplier := float64(100) / (float64(100) + effectiveMitigation)
 	damage := math.Max(1, math.Round(evt.RawAmount*multiplier))
 	if damage > float64(health.Current) {
 		damage = float64(health.Current)
@@ -68,10 +70,11 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 
 	if evt.FromAttack && s.Events != nil {
 		s.Events.Emit(stage.AttackExecutedEvent{
-			StageID:  s.ID,
-			SourceID: evt.Source,
-			TargetID: evt.Target,
-			Damage:   applied,
+			StageID:          s.ID,
+			SourceID:         evt.Source,
+			TargetID:         evt.Target,
+			Damage:           applied,
+			WeaponDiscipline: evt.WeaponDiscipline,
 		})
 	}
 
