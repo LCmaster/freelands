@@ -6,6 +6,7 @@
             "name": "Rabbit",
             "kind": "creature",
             "category": "wildlife",
+            "proficiency_reward": 1,
             "components": {
                 "movement": {
                     "speed": 2.0
@@ -35,6 +36,7 @@
             "name": "Rat",
             "kind": "creature",
             "category": "wildlife",
+            "proficiency_reward": 2,
             "components": {
                 "movement": {
                     "speed": 2.5
@@ -69,6 +71,7 @@
             "name": "Wolf",
             "kind": "creature",
             "category": "wildlife",
+            "proficiency_reward": 3,
             "components": {
                 "attackable": {},
                 "interactable": {

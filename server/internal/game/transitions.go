@@ -27,6 +27,7 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 	if g.lootSys != nil {
 		g.lootSys.GenerateForCreature(stg, evt.EntityID)
 	}
+	g.awardPlayerKillProficiency(stg, evt.KillerEntityID, evt.EntityID, evt.WeaponDiscipline)
 
 	recipients := g.router.stageRecipients(stg, character.CharacterID{})
 	if len(recipients) == 0 {

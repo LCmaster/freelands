@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
@@ -73,9 +74,10 @@ type ArchetypeDef struct {
 	Name       string                     `json:"name"`
 	Kind       EntityKind                 `json:"kind"`
 	Category   string                     `json:"category,omitempty"`
-	Model      string                     `json:"model,omitempty"`
-	Thumbnail  string                     `json:"thumbnail,omitempty"`
-	Loot       []LootEntryDef             `json:"loot,omitempty"`
+	Model             string                     `json:"model,omitempty"`
+	Thumbnail         string                     `json:"thumbnail,omitempty"`
+	ProficiencyReward uint16                     `json:"proficiency_reward,omitempty"`
+	Loot              []LootEntryDef             `json:"loot,omitempty"`
 	Components map[string]json.RawMessage `json:"components,omitempty"`
 }
 
@@ -279,6 +281,9 @@ func loadArchetypes(root string, items *item.Catalog, reg map[string]componentAp
 					return fmt.Errorf("archetypes %q: archetype %q: %w", path, arch.ID, err)
 				}
 				scratchStore.DestroyEntity(scratchID)
+				if arch.ProficiencyReward > progression.MaxProficiency {
+					return fmt.Errorf("archetypes %q: archetype %q proficiency_reward %d exceeds max %d", path, arch.ID, arch.ProficiencyReward, progression.MaxProficiency)
+				}
 				for _, lootEntry := range arch.Loot {
 					if lootEntry.Chance <= 0 || lootEntry.Chance > 1 {
 						return fmt.Errorf("archetypes %q: archetype %q loot %q invalid chance %v", path, arch.ID, lootEntry.ItemID, lootEntry.Chance)

@@ -206,3 +206,153 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 		t.Fatalf("expected HeavyArms 10 after reconnect, got %d", lastProg.Proficiencies["heavy_arms"])
 	}
 }
+
+func TestCreatureKillProficiencyAwards(t *testing.T) {
+	ctx := context.Background()
+	bus := events.NewBus()
+	defer bus.Close()
+
+	charRepo := character.NewMemoryCharacterStore()
+	progStore := character.NewMemoryProgressionStore()
+	itemStore := character.NewMemoryItemStore()
+
+	// Default zero AwardTable matches cmd/server/main.go.
+	g := New(Options{
+		TickRateHz:       20,
+		DataDir:          "../../../data",
+		DefaultStage:     "town_square",
+		ItemStore:        itemStore,
+		CharacterRepo:    charRepo,
+		ProgressionStore: progStore,
+	}, bus)
+
+	if err := g.Start(ctx); err != nil {
+		t.Fatalf("Game.Start: %v", err)
+	}
+
+	var lastProg gameevents.PlayerProgressionUpdated
+	var progUpdates int
+	events.On(bus, func(evt gameevents.PlayerProgressionUpdated) {
+		lastProg = evt
+		progUpdates++
+	})
+
+	ch, err := character.NewCharacter(
+		character.AccountID(uuid.New()),
+		"Hunter",
+		character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15},
+	)
+	if err != nil {
+		t.Fatalf("NewCharacter: %v", err)
+	}
+	if err := charRepo.Create(ctx, ch); err != nil {
+		t.Fatalf("Create character: %v", err)
+	}
+
+	sessID := uuid.New()
+	g.handleConnect(netevents.SessionConnected{SessionID: sessID, Character: ch})
+	s := g.stages[g.defaultStageID]
+	g.router.handleStageLoaded(gameevents.StageLoadedRequested{
+		SessionID:     sessID,
+		CorrelationID: "load-1",
+		StageID:       uuid.UUID(s.ID),
+	})
+	sess, ok := g.sessions.getBySession(sessID)
+	if !ok {
+		t.Fatal("expected player session")
+	}
+
+	// Verify wildlife archetypes loaded expected proficiency rewards.
+	for archID, want := range map[string]uint16{
+		"/creatures/wildlife/rabbit": 1,
+		"/creatures/wildlife/rat":    2,
+		"/creatures/wildlife/wolf":   3,
+	} {
+		arch, ok := s.Archetypes[archID]
+		if !ok {
+			t.Fatalf("missing archetype %q", archID)
+		}
+		if arch.ProficiencyReward != want {
+			t.Fatalf("archetype %q ProficiencyReward = %d, want %d", archID, arch.ProficiencyReward, want)
+		}
+	}
+
+	spawnCreature := func(archID string) stage.EntityID {
+		id := s.ECS.CreateEntity(uuid.New())
+		stage.Set(s.ECS, id, stage.IdentityComponent{
+			Kind:        stage.EntityCreature,
+			ArchetypeID: archID,
+			Name:        archID,
+		})
+		stage.Set(s.ECS, id, stage.Transform{Position: stage.Vec3{X: 1, Y: 0, Z: 1}})
+		stage.Set(s.ECS, id, stage.HealthComponent{Current: 10, Maximum: 10})
+		return id
+	}
+
+	// Kill rabbit (1), rat (2), and wolf (3) unarmed -> total 6.
+	initialUpdates := progUpdates
+	for _, tc := range []struct {
+		archID string
+		want   uint16
+	}{
+		{archID: "/creatures/wildlife/rabbit", want: 1},
+		{archID: "/creatures/wildlife/rat", want: 3},
+		{archID: "/creatures/wildlife/wolf", want: 6},
+	} {
+		victimID := spawnCreature(tc.archID)
+		g.damageSys.Apply(s, stage.DamageEvent{
+			StageID:          s.ID,
+			Target:           victimID,
+			Source:           sess.player.EntityID,
+			RawAmount:        100,
+			WeaponDiscipline: progression.DisciplineUnarmed,
+			FromAttack:       true,
+		})
+		g.events.Flush()
+
+		if lastProg.Proficiencies["unarmed"] != tc.want {
+			t.Fatalf("after killing %s, published unarmed = %d, want %d", tc.archID, lastProg.Proficiencies["unarmed"], tc.want)
+		}
+		stored, _, err := charRepo.GetByIDAndAccount(ctx, ch.ID, ch.OwnerID)
+		if err != nil {
+			t.Fatalf("GetByIDAndAccount: %v", err)
+		}
+		if stored.Disciplines.Unarmed != tc.want {
+			t.Fatalf("after killing %s, persisted unarmed = %d, want %d", tc.archID, stored.Disciplines.Unarmed, tc.want)
+		}
+	}
+	if progUpdates-initialUpdates != 3 {
+		t.Fatalf("expected 3 progression updates for 3 kills, got %d", progUpdates-initialUpdates)
+	}
+
+	// Killing with a specific weapon discipline (blades) credits blades instead of unarmed.
+	rabbitID := spawnCreature("/creatures/wildlife/rabbit")
+	g.damageSys.Apply(s, stage.DamageEvent{
+		StageID:          s.ID,
+		Target:           rabbitID,
+		Source:           sess.player.EntityID,
+		RawAmount:        100,
+		WeaponDiscipline: progression.DisciplineBlades,
+		FromAttack:       true,
+	})
+	g.events.Flush()
+	if lastProg.Proficiencies["blades"] != 1 || lastProg.Proficiencies["unarmed"] != 6 {
+		t.Fatalf("expected blades=1 unarmed=6, got blades=%d unarmed=%d", lastProg.Proficiencies["blades"], lastProg.Proficiencies["unarmed"])
+	}
+
+	// Non-player killer awards nothing.
+	otherCreature := spawnCreature("/creatures/wildlife/wolf")
+	victimWolf := spawnCreature("/creatures/wildlife/wolf")
+	g.damageSys.Apply(s, stage.DamageEvent{
+		StageID:          s.ID,
+		Target:           victimWolf,
+		Source:           otherCreature,
+		RawAmount:        100,
+		WeaponDiscipline: progression.DisciplineBlades,
+		FromAttack:       true,
+	})
+	g.events.Flush()
+	if lastProg.Proficiencies["blades"] != 1 || lastProg.Proficiencies["unarmed"] != 6 {
+		t.Fatalf("expected non-player kill to award nothing, got blades=%d unarmed=%d", lastProg.Proficiencies["blades"], lastProg.Proficiencies["unarmed"])
+	}
+}

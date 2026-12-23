@@ -119,9 +119,10 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 
 		if s.Events != nil {
 			s.Events.Emit(stage.EntityDiedEvent{
-				StageID:        s.ID,
-				EntityID:       evt.Target,
-				KillerEntityID: evt.Source,
+				StageID:          s.ID,
+				EntityID:         evt.Target,
+				KillerEntityID:   evt.Source,
+				WeaponDiscipline: evt.WeaponDiscipline,
 			})
 		}
 	} else if s.Events != nil {

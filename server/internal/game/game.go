@@ -897,6 +897,24 @@ func (g *Game) step(dt float64) {
 	g.broadcastSnapshots()
 }
 
+func (g *Game) applyPlayerDisciplineAward(s *stage.Stage, player *stage.Player, discCmp *stage.DisciplinesComponent) {
+	player.Character.Disciplines = discCmp.Disciplines
+	if g.attackSys != nil {
+		g.attackSys.RefreshActiveAttackStats(s, player.EntityID)
+	}
+	if g.characterRepo != nil {
+		if err := g.characterRepo.UpdateDisciplines(context.Background(), player.ID, discCmp.Disciplines); err != nil {
+			g.logger.Error("Failed to persist awarded discipline proficiency",
+				logger.String("character_id", player.ID.String()),
+				logger.Err(err),
+			)
+		}
+	}
+	if sess, ok := g.sessions.getByPlayer(player.ID); ok {
+		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false)
+	}
+}
+
 func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.EntityID, weaponDisc progression.DisciplineID, dealtDamage int32) {
 	if g.awardTable.WeaponHit == 0 && g.awardTable.UnarmedHit == 0 {
 		return
@@ -919,21 +937,43 @@ func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.Ent
 	if err != nil || res.Gained == 0 {
 		return
 	}
-	player.Character.Disciplines = discCmp.Disciplines
-	if g.attackSys != nil {
-		g.attackSys.RefreshActiveAttackStats(s, attackerID)
+	g.applyPlayerDisciplineAward(s, player, discCmp)
+}
+
+func (g *Game) awardPlayerKillProficiency(s *stage.Stage, killerID, victimID stage.EntityID, weaponDisc progression.DisciplineID) {
+	if s == nil || s.ECS == nil || killerID == uuid.Nil || victimID == uuid.Nil {
+		return
 	}
-	if g.characterRepo != nil {
-		if err := g.characterRepo.UpdateDisciplines(context.Background(), player.ID, discCmp.Disciplines); err != nil {
-			g.logger.Error("Failed to persist awarded discipline proficiency",
-				logger.String("character_id", player.ID.String()),
-				logger.Err(err),
-			)
+	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, victimID)
+	if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID == "" {
+		return
+	}
+	arch, ok := s.Archetypes[ident.ArchetypeID]
+	if !ok || arch.ProficiencyReward == 0 {
+		return
+	}
+	var player *stage.Player
+	for _, p := range s.Players {
+		if p != nil && p.EntityID == killerID {
+			player = p
+			break
 		}
 	}
-	if sess, ok := g.sessions.getByPlayer(player.ID); ok {
-		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false)
+	if player == nil {
+		return
 	}
+	discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, killerID)
+	if !ok {
+		return
+	}
+	if weaponDisc == "" {
+		weaponDisc = resolveEquippedWeaponDiscipline(s, killerID)
+	}
+	res, err := progression.AwardCreatureKill(&discCmp.Disciplines, weaponDisc, arch.ProficiencyReward)
+	if err != nil || res.Gained == 0 {
+		return
+	}
+	g.applyPlayerDisciplineAward(s, player, discCmp)
 }
 
 func (g *Game) syncContemplationZones() {

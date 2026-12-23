@@ -59,3 +59,23 @@ func AwardEffectiveHealing(d *Disciplines, restoredHealth int32, table AwardTabl
 		NewValue:   newVal,
 	}, nil
 }
+
+// AwardCreatureKill grants a fixed proficiency reward for killing a creature using the given discipline.
+func AwardCreatureKill(d *Disciplines, discipline DisciplineID, reward uint16) (AwardResult, error) {
+	if d == nil || reward == 0 {
+		return AwardResult{}, nil
+	}
+	if !IsValidDiscipline(discipline) {
+		return AwardResult{}, ErrUnknownDiscipline
+	}
+	gained, err := d.Add(discipline, reward)
+	if err != nil {
+		return AwardResult{}, err
+	}
+	newVal, _ := d.Get(discipline)
+	return AwardResult{
+		Discipline: discipline,
+		Gained:     gained,
+		NewValue:   newVal,
+	}, nil
+}

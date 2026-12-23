@@ -54,3 +54,40 @@ func TestProficiencyAwards(t *testing.T) {
 		t.Fatalf("effective heal AwardEffectiveHealing = (%+v, %v)", resHeal, err)
 	}
 }
+
+func TestAwardCreatureKill(t *testing.T) {
+	var d Disciplines
+
+	// Zero reward awards nothing.
+	res, err := AwardCreatureKill(&d, DisciplineBlades, 0)
+	if err != nil || res.Gained != 0 || d.Blades != 0 {
+		t.Fatalf("zero reward AwardCreatureKill = (%+v, %v), blades=%d", res, err, d.Blades)
+	}
+
+	// Rabbit (1), rat (2), wolf (3).
+	for _, tc := range []struct {
+		reward uint16
+		want   uint16
+	}{
+		{reward: 1, want: 1},
+		{reward: 2, want: 3},
+		{reward: 3, want: 6},
+	} {
+		res, err := AwardCreatureKill(&d, DisciplineBlades, tc.reward)
+		if err != nil || res.Gained != tc.reward || res.NewValue != tc.want || d.Blades != tc.want {
+			t.Fatalf("AwardCreatureKill(%d) = (%+v, %v), blades=%d, want %d", tc.reward, res, err, d.Blades, tc.want)
+		}
+	}
+
+	// Caps cleanly at MaxProficiency.
+	d.Unarmed = MaxProficiency - 1
+	res, err = AwardCreatureKill(&d, DisciplineUnarmed, 3)
+	if err != nil || res.Gained != 1 || res.NewValue != MaxProficiency || d.Unarmed != MaxProficiency {
+		t.Fatalf("capped AwardCreatureKill = (%+v, %v), unarmed=%d", res, err, d.Unarmed)
+	}
+
+	// Removed/unknown discipline rejected.
+	if _, err := AwardCreatureKill(&d, "defense", 2); !errors.Is(err, ErrUnknownDiscipline) {
+		t.Fatalf("expected ErrUnknownDiscipline, got %v", err)
+	}
+}

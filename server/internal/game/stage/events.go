@@ -36,9 +36,10 @@ type AttackStoppedEvent struct {
 }
 
 type EntityDiedEvent struct {
-	StageID        StageID
-	EntityID       EntityID
-	KillerEntityID EntityID
+	StageID          StageID
+	EntityID         EntityID
+	KillerEntityID   EntityID
+	WeaponDiscipline progression.DisciplineID
 }
 
 type EntityDamagedEvent struct {
