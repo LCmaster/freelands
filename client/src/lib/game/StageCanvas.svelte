@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Canvas } from '@threlte/core';
+	import { getActionCursor, type HoveredInteractable } from './interaction-ui';
 	import StageScene from './StageScene.svelte';
 	import type { EntitySnapshot, ResourceSnapshot } from './types';
 
@@ -27,15 +28,15 @@
 		onInteract
 	}: Props = $props();
 
-	let hoveringInteractable = $state(false);
+	let hoveredInteractable = $state<HoveredInteractable | null>(null);
+	let canvasCursor = $derived(getActionCursor(hoveredInteractable?.action, interactive));
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	oncontextmenu={(e) => e.preventDefault()}
 	class="relative isolate z-0 h-full w-full bg-sky-100"
-	class:cursor-pointer={interactive && hoveringInteractable}
-	class:cursor-crosshair={interactive && !hoveringInteractable}
+	style:cursor={canvasCursor}
 >
 	<Canvas>
 		<StageScene
@@ -48,7 +49,7 @@
 			{interactive}
 			{onMove}
 			{onInteract}
-			onHoverInteractable={(hovering) => (hoveringInteractable = hovering)}
+			onHoverInteractable={(hovered) => (hoveredInteractable = hovered)}
 		/>
 	</Canvas>
 </div>

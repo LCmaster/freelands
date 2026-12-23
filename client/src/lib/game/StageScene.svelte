@@ -4,6 +4,12 @@
 	import * as THREE from 'three';
 	import type { OrbitControls as ThreeOrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 	import { ApproachController, distanceXZ } from './approach';
+	import {
+		getEntityActions,
+		resolveEntityLeftClick,
+		updateHoveredInteractable,
+		type HoveredInteractable
+	} from './interaction-ui';
 	import StageEntity from './StageEntity.svelte';
 	import type { EntitySnapshot, ResourceSnapshot } from './types';
 
@@ -17,7 +23,7 @@
 		interactive: boolean;
 		onMove?: (x: number, z: number) => void;
 		onInteract?: (action: string, targetId: string) => void;
-		onHoverInteractable?: (hovering: boolean) => void;
+		onHoverInteractable?: (hovered: HoveredInteractable | null) => void;
 	}
 
 	let {
@@ -95,10 +101,34 @@
 	const approach = new ApproachController();
 	let pendingTargetId = $state('');
 	let trackedLocalEntityId = '';
+	let hoveredInteractable: HoveredInteractable | null = null;
 
 	function syncPendingTarget() {
 		pendingTargetId = approach.targetId;
 	}
+
+	function handleEntityHover(entity: EntitySnapshot, hovering: boolean) {
+		const action = entity.interactable?.action ?? '';
+		const next = updateHoveredInteractable(hoveredInteractable, entity.id, action, hovering);
+		if (next !== hoveredInteractable) {
+			hoveredInteractable = next;
+			onHoverInteractable?.(next);
+		}
+	}
+
+	$effect(() => {
+		if (!hoveredInteractable) return;
+		if (!interactive) {
+			hoveredInteractable = null;
+			onHoverInteractable?.(null);
+			return;
+		}
+		const target = entities.find((e) => e.id === hoveredInteractable!.id);
+		if (!target || !target.interactable || (target.health && target.health.current <= 0)) {
+			hoveredInteractable = null;
+			onHoverInteractable?.(null);
+		}
+	});
 
 	$effect(() => {
 		if (localEntityId !== trackedLocalEntityId) {
@@ -162,8 +192,11 @@
 	}
 
 	function handleEntityInteract(target: EntitySnapshot) {
-		if (!interactive || !target.interactable) return;
-		if (target.id === attackTargetId && target.interactable.action === 'target.attack') return;
+		if (!interactive) return;
+		const resolution = resolveEntityLeftClick(getEntityActions(target));
+		if (resolution.mode !== 'execute') return;
+
+		if (target.id === attackTargetId && resolution.option.action === 'target.attack') return;
 
 		const cmd = approach.startOrInteract(localEntity, target, stageSize);
 		syncPendingTarget();
@@ -176,8 +209,7 @@
 	}
 
 	function handleKeyDown(event: KeyboardEvent) {
-		if (!interactive || !onInteract || !nearestInteractableId) return;
-		if (event.key !== 'e' && event.key !== 'E') return;
+		if (!interactive) return;
 		const active = document.activeElement;
 		if (
 			active instanceof HTMLInputElement ||
@@ -186,6 +218,13 @@
 		) {
 			return;
 		}
+		if (event.key === 'Escape' && pendingTargetId) {
+			approach.cancel();
+			syncPendingTarget();
+			return;
+		}
+		if (!onInteract || !nearestInteractableId) return;
+		if (event.key !== 'e' && event.key !== 'E') return;
 		const target = entities.find((e) => e.id === nearestInteractableId);
 		if (!target?.interactable) return;
 		event.preventDefault();
@@ -270,6 +309,6 @@
 		lastHit={recentHits[entity.id]}
 		{interactive}
 		onInteract={() => handleEntityInteract(entity)}
-		onHoverChange={onHoverInteractable}
+		onHoverChange={(hovering) => handleEntityHover(entity, hovering)}
 	/>
 {/each}

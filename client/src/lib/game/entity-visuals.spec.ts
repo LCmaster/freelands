@@ -96,4 +96,63 @@ describe('getEntityVisualMeta', () => {
 		expect(getEntityVisualMeta(worldItem, false).showBaseNameplate).toBe(true);
 		expect(getEntityVisualMeta(staticItem, false).showBaseNameplate).toBe(false);
 	});
+
+	it('assigns generous click colliders per entity kind', () => {
+		const rat = makeEntity({
+			kind: 'creature',
+			archetype_id: '/creatures/wildlife/rat'
+		});
+		const wolf = makeEntity({
+			kind: 'creature',
+			archetype_id: '/creatures/wildlife/wolf'
+		});
+		const lootBag = makeEntity({
+			kind: 'object',
+			archetype_id: '/objects/containers/loot_bag'
+		});
+		const worldItem = makeEntity({ kind: 'item' });
+		const door = makeEntity({
+			kind: 'object',
+			archetype_id: 'inn_door'
+		});
+		const npc = makeEntity({ kind: 'npc' });
+
+		expect(getEntityVisualMeta(rat, false).clickCollider).toEqual({
+			shape: 'cylinder',
+			radius: 0.75,
+			height: 0.85,
+			yOffset: 0.425
+		});
+		expect(getEntityVisualMeta(wolf, false).clickCollider).toEqual({
+			shape: 'cylinder',
+			radius: 0.95,
+			height: 1.35,
+			yOffset: 0.675
+		});
+		expect(getEntityVisualMeta(lootBag, false).clickCollider).toEqual({
+			shape: 'cylinder',
+			radius: 0.75,
+			height: 1.0,
+			yOffset: 0.5
+		});
+		expect(getEntityVisualMeta(worldItem, false).clickCollider).toEqual({
+			shape: 'cylinder',
+			radius: 0.7,
+			height: 0.8,
+			yOffset: 0.4
+		});
+		expect(getEntityVisualMeta(door, false).clickCollider).toEqual({
+			shape: 'box',
+			width: 1.8,
+			height: 2.5,
+			depth: 1.0,
+			yOffset: 1.25
+		});
+		expect(getEntityVisualMeta(npc, false).clickCollider).toEqual({
+			shape: 'cylinder',
+			radius: 0.85,
+			height: 2.1,
+			yOffset: 1.05
+		});
+	});
 });

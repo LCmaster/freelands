@@ -3,6 +3,10 @@ import type { EntitySnapshot } from './types';
 
 export type CreatureVariant = 'rat' | 'wolf' | 'default';
 
+export type ClickColliderSpec =
+	| { shape: 'cylinder'; radius: number; height: number; yOffset: number }
+	| { shape: 'box'; width: number; height: number; depth: number; yOffset: number };
+
 export interface EntityVisualMeta {
 	isEntityDead: boolean;
 	isAttackable: boolean;
@@ -23,6 +27,7 @@ export interface EntityVisualMeta {
 	hitY: number;
 	baseDeadY: number;
 	sinkDepth: number;
+	clickCollider: ClickColliderSpec;
 }
 
 export function getEntityVisualMeta(
@@ -111,6 +116,24 @@ export function getEntityVisualMeta(
 	const baseDeadY = creatureVariant === 'rat' ? 0.14 : creatureVariant === 'wolf' ? 0.28 : 0.22;
 	const sinkDepth = creatureVariant === 'rat' ? 0.55 : creatureVariant === 'wolf' ? 0.95 : 0.75;
 
+	const clickCollider: ClickColliderSpec = isLootBag
+		? { shape: 'cylinder', radius: 0.75, height: 1.0, yOffset: 0.5 }
+		: entity.kind === 'item'
+			? { shape: 'cylinder', radius: 0.7, height: 0.8, yOffset: 0.4 }
+			: creatureVariant === 'rat'
+				? { shape: 'cylinder', radius: 0.75, height: 0.85, yOffset: 0.425 }
+				: creatureVariant === 'wolf'
+					? { shape: 'cylinder', radius: 0.95, height: 1.35, yOffset: 0.675 }
+					: entity.kind === 'creature'
+						? { shape: 'cylinder', radius: 0.8, height: 1.1, yOffset: 0.55 }
+						: isDoor
+							? { shape: 'box', width: 1.8, height: 2.5, depth: 1.0, yOffset: 1.25 }
+							: isWoodenCrate || isProvisionBarrel || isGrainSack
+								? { shape: 'cylinder', radius: 0.8, height: 1.25, yOffset: 0.625 }
+								: entity.kind === 'location'
+									? { shape: 'box', width: 6.4, height: 4.4, depth: 6.4, yOffset: 2.2 }
+									: { shape: 'cylinder', radius: 0.85, height: 2.1, yOffset: 1.05 };
+
 	return {
 		isEntityDead,
 		isAttackable,
@@ -130,6 +153,7 @@ export function getEntityVisualMeta(
 		promptY,
 		hitY,
 		baseDeadY,
-		sinkDepth
+		sinkDepth,
+		clickCollider
 	};
 }
