@@ -7,7 +7,7 @@
 	import PlaqueHeader from '#lib/components/ui/PlaqueHeader.svelte';
 	import { catalogSnapshotToDataset } from '#lib/knowledge/catalog-adapter.ts';
 	import { KnowledgeGraphController } from '#lib/knowledge/controller.svelte.ts';
-	import type { DisciplinePresentation } from '#lib/knowledge/types.ts';
+	import type { DisciplinePresentation, Stratum } from '#lib/knowledge/types.ts';
 	import type {
 		PlayerProgressionPayload,
 		ProgressionCatalogSnapshot
@@ -52,12 +52,36 @@
 		}
 	});
 
+	const VALID_STRATA = new Set<Stratum>(['novice', 'apprentice', 'adept', 'veteran', 'elite']);
+
+	let authoritativeHighestStratum = $derived<Stratum>(
+		progression?.highest_stratum && VALID_STRATA.has(progression.highest_stratum as Stratum)
+			? (progression.highest_stratum as Stratum)
+			: controller.highestStratum
+	);
+
 	$effect(() => {
 		if (progression) {
 			controller.syncCharacterState({
 				isMockData: false,
 				proficiencies: progression.proficiencies,
 				discoveredTechniqueIds: progression.discovered_techniques
+			});
+		} else {
+			controller.syncCharacterState({
+				isMockData: false,
+				proficiencies: {
+					heavy_arms: 0,
+					blades: 0,
+					stealth: 0,
+					marksmanship: 0,
+					wildcraft: 0,
+					artifice: 0,
+					arcana: 0,
+					restoration: 0,
+					unarmed: 0
+				},
+				discoveredTechniqueIds: []
 			});
 		}
 	});
@@ -141,7 +165,7 @@
 				proficiencies={controller.characterState.proficiencies}
 				masteries={progression?.masteries ?? []}
 				activeFilterId={controller.disciplineFilterId}
-				highestStratum={controller.highestStratum}
+				highestStratum={authoritativeHighestStratum}
 				globalCapacity={progression?.global_capacity ?? controller.globalCapacity}
 				{globalUsed}
 				discoveredNodeCount={controller.discoveredNodeCount}
@@ -160,7 +184,7 @@
 							{disciplinesById}
 							evaluatedNodes={controller.evaluatedNodes}
 							proficiencies={controller.characterState.proficiencies}
-							highestStratum={controller.highestStratum}
+							highestStratum={authoritativeHighestStratum}
 							globalCapacity={progression?.global_capacity ?? controller.globalCapacity}
 							selectedNodeId={controller.selectedNodeId}
 							hoveredNodeId={controller.hoveredNodeId}

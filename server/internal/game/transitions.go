@@ -27,7 +27,21 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 	if g.lootSys != nil {
 		g.lootSys.GenerateForCreature(stg, evt.EntityID)
 	}
-	g.awardPlayerKillProficiency(stg, evt.KillerEntityID, evt.EntityID, evt.WeaponDiscipline)
+	for _, p := range stg.Players {
+		if p != nil && p.EntityID == evt.EntityID {
+			if progCmp, ok := stage.Get[stage.ProgressionComponent](stg.ECS, evt.EntityID); ok {
+				changed := len(progCmp.State.ActiveSustained) > 0 || progCmp.State.QueuedTechnique != nil
+				clear(progCmp.State.ActiveSustained)
+				progCmp.State.QueuedTechnique = nil
+				p.Progression = progCmp.State.Clone()
+				if changed {
+					g.publishProgressionForEntity(stg, evt.EntityID)
+				}
+			}
+			break
+		}
+	}
+	g.awardPlayerKillProficiency(stg, evt.KillerEntityID, evt.EntityID, evt.WeaponDiscipline, evt.ActionID)
 
 	recipients := g.router.stageRecipients(stg, character.CharacterID{})
 	if len(recipients) == 0 {

@@ -45,6 +45,7 @@ Both the Go server ([server/internal/protocol](../server/internal/protocol/proto
 | `GET /api/auth/me` | `Authorization: Bearer <token>` | `200 OK` `{ account_id, username }`; `401` missing, invalid, or expired token |
 | `GET /api/characters` | `Authorization: Bearer <token>` | `200 OK` `[ { id, owner, name, attributes, wait_period, last_respecialized_at, created_at }, ... ]`; `401` missing/invalid token |
 | `POST /api/characters` | `Authorization: Bearer <token>` | Body `{ name, attributes: { vigor, might, quickness, acuity, resolve } }` → `201 Created` character object; `400` validation error; `401` missing/invalid token; `409` name taken |
+| `GET /api/progression/catalog` | None | `200 OK` (`Cache-Control: no-store`) `{ disciplines[], seams[], techniques[] }` sorted deterministically by canonical technique ID |
 
 ---
 
@@ -119,6 +120,11 @@ Client                             Server
 | `merchant.open` | `{ target_id }` | Requests the current merchant catalog/stock from an in-range merchant NPC |
 | `merchant.buy` | `{ target_id, item_id, quantity }` | Requests purchasing `quantity` of `item_id` from a merchant NPC |
 | `merchant.sell` | `{ target_id, slot, quantity }` | Requests selling `quantity` from inventory `slot` to a merchant NPC |
+| `contemplation.open` | `{ target_id }` | Requests opening the Knowledge Atlas loadout view at an in-range Place of Contemplation |
+| `technique.discover` | `{ technique_id }` | Requests discovering a technique whose proficiency and prerequisite requirements are met |
+| `loadout.update` | `{ technique_ids }` | Atomically replaces the character's 5-slot loadout while at a Place of Contemplation |
+| `technique.toggle` | `{ technique_id, active }` | Requests activating or deactivating an equipped sustained technique |
+| `technique.use` | `{ technique_id }` | Requests using/queueing/toggling an equipped active or sustained technique |
 
 ### 5.2 Server → Client (`type: "response"` / `"event"`)
 
@@ -134,8 +140,14 @@ Client                             Server
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
 | `event` | `player.respawned` | Reliable | `{ stage_id, character_id, entity_id, position, rotation }` |
-| `event` | `player.resources` | Reliable (join/respawn) / Latest-wins (tick) | `{ stage_id, entity_id, stamina? }` (private to owning session only) |
+| `event` | `player.resources` | Reliable (join/respawn) / Latest-wins (tick) | `{ stage_id, entity_id, stamina?, focus? }` (private to owning session only) |
 | `event` | `player.inventory` | Reliable | `{ stage_id, entity_id, capacity, slots[], equipment }` (private to owning session only) |
+| `event` | `player.progression` | Reliable | `{ stage_id, entity_id, proficiencies, highest_stratum, global_capacity, masteries[], discovered_techniques[], loadout[], equipped_status[], at_place_of_contemplation, queued_technique_id?, cooldowns_ms?, catalog? }` (private to owning session only) |
+| `response` | `technique.discover` | Reliable | `{ technique_id, success }` |
+| `response` | `loadout.update` | Reliable | `{ success, loadout[] }` |
+| `response` | `technique.toggle` | Reliable | `{ technique_id, active }` |
+| `response` | `technique.use` | Reliable | `{ technique_id, queued?, active?, cooldown_ms?, restored_health? }` |
+| `response` | `contemplation.open` | Reliable | `{ target_id, success, message? }` |
 | `response` | `container.open` / `container.take` | Reliable | `{ target_id, name, items[] }` |
 | `response` | `merchant.open` / `merchant.buy` | Reliable | `{ target_id, name, greeting?, offers[] }` |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |
@@ -179,7 +191,7 @@ Client                             Server
 * `interactable` is present only when the entity has an `InteractableComponent`.
 * `door` (`{ is_open: boolean }`) is present only when the entity has a `DoorComponent`.
 * `item_id` and `quantity` are present only when the entity represents a world item (`kind: "item"` with `ItemComponent`).
-* `LockComponent`, `PortalComponent`, `DialogueComponent`, `FocusComponent`, and internal `LootContainerComponent` contents stay server-only and are never broadcast in public snapshots. `StaminaComponent`, `InventoryComponent`, and `EquipmentComponent` are replicated only to their owning session via private `player.resources` and `player.inventory` events.
+* `LockComponent`, `PortalComponent`, `DialogueComponent`, and internal `LootContainerComponent` contents stay server-only and are never broadcast in public snapshots. `StaminaComponent`, `FocusComponent`, `InventoryComponent`, `EquipmentComponent`, `DisciplinesComponent`, and `ProgressionComponent` are replicated only to their owning session via private `player.resources`, `player.inventory`, and `player.progression` events.
 
 ### Error Codes (`CSNN`)
 

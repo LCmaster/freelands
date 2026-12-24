@@ -2,6 +2,7 @@ package network
 
 import (
 	"net/http"
+	"sort"
 
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/LCmaster/freelands/server/internal/protocol"
@@ -35,8 +36,14 @@ func newProgressionCatalogHandler(cat *progression.Catalog) *progressionCatalogH
 			Theme:         sm.Theme,
 		}
 	}
-	techs := make([]protocol.TechniqueDefSnapshot, 0, len(cat.Techniques))
-	for _, t := range cat.Techniques {
+	techIDs := make([]string, 0, len(cat.Techniques))
+	for id := range cat.Techniques {
+		techIDs = append(techIDs, string(id))
+	}
+	sort.Strings(techIDs)
+	techs := make([]protocol.TechniqueDefSnapshot, 0, len(techIDs))
+	for _, rawID := range techIDs {
+		t := cat.Techniques[progression.TechniqueID(rawID)]
 		dIDs := make([]string, len(t.DisciplineIDs))
 		for j, id := range t.DisciplineIDs {
 			dIDs[j] = string(id)

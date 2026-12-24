@@ -17,8 +17,8 @@ All knowledge-graph code is isolated under `client/src/lib/knowledge/` and `clie
 | **Radial layout engine** | [`radial-layout.ts`](../../client/src/lib/knowledge/radial-layout.ts) | Input-order-independent 9-sector radial discipline wheel algorithm (40° closed ring, monotonic radius derived from exact proficiency requirement, 5 stratum boundary rings, adjacent seam placement, orbital cross-discipline Bézier arcs, sector focus bounds). |
 | **Evaluation & formatting** | [`evaluation.ts`](../../client/src/lib/knowledge/evaluation.ts) | Pure functions (no Svelte/DOM imports) for integer-tenths proficiency formatting (`0–999` internal → `0.0–99.9` client display), Stratum derivation, global capacity calculation, requirement/prerequisite checks, neighbor lookups, and graph bounds. |
 | **Interaction controller** | [`controller.svelte.ts`](../../client/src/lib/knowledge/controller.svelte.ts) | Svelte 5 rune state managing selected/hovered technique node, discipline sector focus/highlight filter, and pan/zoom/fit/sector viewport transforms. |
-| **UI components** | [`client/src/lib/components/knowledge/`](../../client/src/lib/components/knowledge/) | `KnowledgeAtlasModal.svelte`, `DisciplineLedgerBar.svelte`, `KnowledgeGraphCanvas.svelte`, `NodeInspectPanel.svelte`, `SpecializationLoadoutPanel.svelte`, and `DisciplineSigilSvg.svelte`. |
-| **Tests** | [`evaluation.spec.ts`](../../client/src/lib/knowledge/evaluation.spec.ts), [`radial-layout.spec.ts`](../../client/src/lib/knowledge/radial-layout.spec.ts) | Vitest suites verifying proficiency formatting, Stratum boundaries, requirement checks, canonical 9-discipline ring closure, seams, depth rings, sibling spreading, determinism, and cross-sector SVG paths. |
+| **UI components** | [`client/src/lib/components/knowledge/`](../../client/src/lib/components/knowledge/) | `KnowledgeAtlasModal.svelte`, `DisciplineLedgerBar.svelte`, `KnowledgeGraphCanvas.svelte`, `NodeInspectPanel.svelte`, `SpecializationLoadoutPanel.svelte`, `TechniqueIcon.svelte`, `DisciplineSigilSvg.svelte`, and play HUD [`TechniqueBar.svelte`](../../client/src/lib/components/play/TechniqueBar.svelte). |
+| **Tests** | [`evaluation.spec.ts`](../../client/src/lib/knowledge/evaluation.spec.ts), [`radial-layout.spec.ts`](../../client/src/lib/knowledge/radial-layout.spec.ts), [`catalog-adapter.spec.ts`](../../client/src/lib/knowledge/catalog-adapter.spec.ts) | Vitest suites verifying proficiency formatting, Stratum boundaries, requirement checks, canonical 9-discipline ring closure, seams, depth rings, sibling spreading, determinism, sparse server catalog adaptation, and cross-sector SVG paths. |
 
 ## 2. Unified Technique Graph Model
 
@@ -28,7 +28,7 @@ Techniques *are* the discoverable nodes on the Knowledge Atlas—there is no sep
 - Clicking any technique node on the radial wheel opens a single inspection card (`NodeInspectPanel.svelte`) showing its metadata, proficiency requirements, prerequisite techniques, and a single **Discover Technique** button (`technique.discover`).
 - Discovery state is tracked solely through `discovered_techniques` / `discoveredTechniqueIds`.
 
-## 2. Graph Rendering & Interaction Approach
+## 3. Graph Rendering & Interaction Approach
 
 The atlas renders as a single interactive `<svg>` **Radial Knowledge Wheel** inside `KnowledgeGraphCanvas.svelte`, reusing Freelands' handcrafted material palette (`.fl-frame-iron-brass`, `.fl-wood`, `.fl-iron`, `.fl-parchment`, `.fl-gold-text`, `Cinzel` + `Inter`):
 
@@ -44,7 +44,7 @@ The atlas renders as a single interactive `<svg>` **Radial Knowledge Wheel** ins
   - *Hybrid / seam nodes (multiple disciplines):* chamfered octagonal frame instead of the single-discipline beveled cartouche.
 - **Selection & filtering:** Clicking a node (or pressing `Enter`/`Space` while focused) highlights it and its direct incoming/outgoing neighbors. Clicking any discipline plaque in `DisciplineLedgerBar.svelte` toggles a discipline highlight filter across nodes and edges.
 
-## 3. Canonical Disciplines & Graph Structure
+## 4. Canonical Disciplines & Graph Structure
 
 - **Nine canonical disciplines (closed ring, clockwise):** **Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed → Heavy Arms** (`Defense` has been removed and replaced by `Unarmed`).
 - **Nine authoritative adjacent seams (descriptive identities, not classes):**
@@ -65,24 +65,21 @@ The atlas renders as a single interactive `<svg>` **Radial Knowledge Wheel** ins
 - **Proficiency scale:** Stored `uint16` integers (`0–999`), displayed as `0.0–99.9`. Derived Strata (`Novice`, `Apprentice`, `Adept`, `Veteran`, `Elite`) map the highest Stratum reached to global specialization capacity (`30`, `55`, `75`, `90`, `100`).
 - **Graph semantics:** Edges express prerequisites (`prerequisite_technique_ids`) and optional relationships (`related_technique_ids`), seam discovery requires practice in both adjacent disciplines, and discovered techniques remain permanently discovered.
 
-## 4. Requirement Evaluation Rules
+## 5. Requirement Evaluation Rules
 
 - **Discovery state:** `discovered` if present in `discoveredTechniqueIds`; else `available` iff every `disciplineRequirement` and every prerequisite technique (`prerequisiteNodeIds` mapped from `prerequisite_technique_ids`) is satisfied; else `locked` with explicit missing tenths and missing prerequisites.
 - **Loadout independence:** Discovering a technique never auto-equips it; loadout changes are validated separately at a Place of Contemplation.
 
-## 5. Play Client Integration
+## 6. Play Client Integration
 
 - `WorldController` ([`world-state.svelte.ts`](../../client/src/lib/game/world-state.svelte.ts)) owns `knowledgeOpen`, `toggleKnowledge`, `closeKnowledge`, resets it on disconnect/error, closes it first on `Escape`, and toggles it on `K` (ignored when typing in form inputs).
 - `PlayHud.svelte` exposes a **Knowledge** button alongside **Inventory**.
 - `play/+page.svelte` mounts `KnowledgeAtlasModal` at `z-40` and sets `StageCanvas` `interactive` to `false` while open so world clicks never fire beneath the atlas.
 
-## 6. Server Integration
+## 7. Server Integration
 
+- **Catalog hydration** fetches `GET /api/progression/catalog` (`Cache-Control: no-store`) and adapts authoritative definitions directly via `catalog-adapter.ts`.
 - **Discover Technique** sends `technique.discover` with the canonical technique ID (e.g., `/blades/quick_slash`).
 - **Loadout** updates send `loadout.update` from the `SpecializationLoadoutPanel` tab while at a Place of Contemplation.
 - **Runtime actions** (`1`–`5` hotkeys or `TechniqueBar` clicks) send `technique.use`.
-2. Knowledge graph **nodes** (IDs, names, descriptions, discipline associations, discipline requirements, prerequisite node IDs, linked technique IDs, and layout coordinates or grouping metadata).
-3. Graph **connections** (source/target node IDs and whether each edge is a hard prerequisite).
-4. **Technique definitions** (IDs, names, descriptions, discipline associations, independent proficiency requirements, slot kind, global specialization cost, and discipline allocations).
-5. Authoritative **character progression state** (stored `0–999` proficiency tenths per discipline, discovered node IDs, discovered technique IDs).
-6. Authoritative **discovery actions/responses** validating and persisting node and technique discoveries server-side.
+- **Sustained toggles** from the Loadout panel send `technique.toggle`.

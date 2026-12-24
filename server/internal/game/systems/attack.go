@@ -214,6 +214,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 			// Execute attacks.
 			if s.Events != nil {
 				s.Events.Emit(stage.DamageEvent{
+					ActionID:         uuid.New(),
 					StageID:          s.ID,
 					Target:           targetID,
 					Source:           attackerID,
@@ -260,32 +261,43 @@ func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (
 			}
 		}
 
-		var masteryDmgBonus float64
+		var disciplineDmgBonus float64
 		if hasDisc {
 			switch weaponDisc {
 			case progression.DisciplineHeavyArms:
-				masteryDmgBonus, _ = progression.HeavyArmsDamageBonus(prof)
+				disciplineDmgBonus, _ = progression.HeavyArmsDamageBonus(prof)
 				armorPen, _ = progression.HeavyArmsArmorPenetration(prof)
 			case progression.DisciplineBlades:
-				masteryDmgBonus, _ = progression.BladesDamageBonus(prof)
+				disciplineDmgBonus, _ = progression.BladesDamageBonus(prof)
 			case progression.DisciplineMarksmanship:
-				masteryDmgBonus, _ = progression.MarksmanshipDamageBonus(prof)
+				disciplineDmgBonus, _ = progression.MarksmanshipDamageBonus(prof)
 			}
 		}
 
+		var passiveDmgBonus float64
 		if a != nil && a.Catalog != nil {
-			masteryDmgBonus += PassiveWeaponDamageBonus(s, attackerID, a.Catalog, weaponDisc)
+			passiveDmgBonus = PassiveWeaponDamageBonus(s, attackerID, a.Catalog, weaponDisc)
 		}
 
-		damage = baseDamage * (1.0 + masteryDmgBonus)
-		if attr, ok := stage.Get[stage.AttributesComponent](s.ECS, attackerID); ok {
-			if weaponDisc == progression.DisciplineUnarmed {
-				// Might applies after proficiency-scaled unarmed base damage.
-				damage = baseDamage * character.WeaponDamageMultiplier(attr.Might, profile.MightScaling)
-			} else {
-				// Heavy Arms, Blades, and Marksmanship damage masteries stack additively with Might.
-				damage = baseDamage * progression.PhysicalWeaponDamageMultiplier(attr.Might, profile.MightScaling, masteryDmgBonus)
+		attr, hasAttr := stage.Get[stage.AttributesComponent](s.ECS, attackerID)
+		if weaponDisc == progression.DisciplineUnarmed {
+			// Might applies after proficiency-scaled unarmed base damage; compatible passive bonuses stack cleanly.
+			// Unarmed never inherits Heavy Arms/Blades/Marksmanship mastery or armor penetration.
+			mightMult := 1.0
+			if hasAttr {
+				mightMult = character.WeaponDamageMultiplier(attr.Might, profile.MightScaling)
 			}
+			damage = baseDamage * mightMult * (1.0 + passiveDmgBonus)
+		} else {
+			// Heavy Arms, Blades, and Marksmanship damage masteries stack additively with Might.
+			totalBonus := disciplineDmgBonus + passiveDmgBonus
+			if hasAttr {
+				damage = baseDamage * progression.PhysicalWeaponDamageMultiplier(attr.Might, profile.MightScaling, totalBonus)
+			} else {
+				damage = baseDamage * (1.0 + totalBonus)
+			}
+		}
+		if hasAttr {
 			if speedMult := character.ActionSpeedMultiplier(attr.Quickness); speedMult > 0 {
 				scaled := time.Duration(math.Round(float64(profile.AttackInterval) / speedMult))
 				if scaled > 0 {

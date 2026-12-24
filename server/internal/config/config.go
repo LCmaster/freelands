@@ -63,6 +63,8 @@ type GameConfig struct {
 	DefaultStage       string  `arg:"--default-stage,env:GAME_DEFAULT_STAGE" default:"town_square" help:"default stage slug or UUID"`
 	InboxBufferSize    int     `arg:"--game-inbox-buffer,env:GAME_INBOX_BUFFER_SIZE" default:"256" help:"game simulation inbox channel capacity"`
 	TickLagWarnPercent float64 `arg:"--tick-lag-warn-percent,env:GAME_TICK_LAG_WARN_PERCENT" default:"0.5" help:"fraction of tick duration before logging a lag warning (0 < x <= 1)"`
+	UnarmedNoviceBase  float64 `arg:"--unarmed-novice-base,env:GAME_UNARMED_NOVICE_BASE" default:"0" help:"optional finalized Unarmed Novice base damage endpoint (0 uses built-in fallback)"`
+	UnarmedEliteBase   float64 `arg:"--unarmed-elite-base,env:GAME_UNARMED_ELITE_BASE" default:"0" help:"optional finalized Unarmed Elite base damage endpoint (0 uses built-in fallback)"`
 }
 
 type Config struct {
@@ -213,6 +215,19 @@ func (c *Config) Validate() error {
 	}
 	if math.IsNaN(c.TickLagWarnPercent) || c.TickLagWarnPercent <= 0 || c.TickLagWarnPercent > 1 {
 		errs = append(errs, fmt.Errorf("GAME_TICK_LAG_WARN_PERCENT must be in (0, 1] (got %v)", c.TickLagWarnPercent))
+	}
+	if math.IsNaN(c.UnarmedNoviceBase) || math.IsInf(c.UnarmedNoviceBase, 0) {
+		errs = append(errs, fmt.Errorf("GAME_UNARMED_NOVICE_BASE must be a finite number (got %v)", c.UnarmedNoviceBase))
+	}
+	if math.IsNaN(c.UnarmedEliteBase) || math.IsInf(c.UnarmedEliteBase, 0) {
+		errs = append(errs, fmt.Errorf("GAME_UNARMED_ELITE_BASE must be a finite number (got %v)", c.UnarmedEliteBase))
+	}
+	if !math.IsNaN(c.UnarmedNoviceBase) && !math.IsInf(c.UnarmedNoviceBase, 0) &&
+		!math.IsNaN(c.UnarmedEliteBase) && !math.IsInf(c.UnarmedEliteBase, 0) &&
+		(c.UnarmedNoviceBase != 0 || c.UnarmedEliteBase != 0) {
+		if c.UnarmedNoviceBase <= 0 || c.UnarmedEliteBase < c.UnarmedNoviceBase {
+			errs = append(errs, fmt.Errorf("GAME_UNARMED_NOVICE_BASE (%v) and GAME_UNARMED_ELITE_BASE (%v) must both be 0 (fallback) or satisfy 0 < novice <= elite", c.UnarmedNoviceBase, c.UnarmedEliteBase))
+		}
 	}
 	if c.Env == EnvProduction && slices.Contains(c.AllowedOrigins, "*") {
 		errs = append(errs, errors.New("SERVER_CORS_ALLOWED_ORIGINS cannot contain wildcard '*' in production"))

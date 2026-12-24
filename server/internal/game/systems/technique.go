@@ -17,13 +17,14 @@ const (
 )
 
 var (
-	ErrTechniqueOnCooldown         = errors.New("technique is on cooldown")
-	ErrTechniquePassiveNotUsable   = errors.New("passive techniques cannot be activated manually")
-	ErrTechniqueEffectUnavailable  = errors.New("technique effect is not implemented")
-	ErrTechniqueInsufficientStam   = errors.New("insufficient stamina")
-	ErrTechniqueInsufficientFocus  = errors.New("insufficient focus")
-	ErrTechniqueAttackerDead       = errors.New("cannot use techniques while dead")
-	ErrTechniqueProgressionMissing = errors.New("progression state unavailable")
+	ErrTechniqueOnCooldown             = errors.New("technique is on cooldown")
+	ErrTechniquePassiveNotUsable       = errors.New("passive techniques cannot be activated manually")
+	ErrTechniqueReactiveNotImplemented = errors.New("reactive technique execution is not implemented")
+	ErrTechniqueEffectUnavailable      = errors.New("technique effect is not implemented")
+	ErrTechniqueInsufficientStam       = errors.New("insufficient stamina")
+	ErrTechniqueInsufficientFocus      = errors.New("insufficient focus")
+	ErrTechniqueAttackerDead           = errors.New("cannot use techniques while dead")
+	ErrTechniqueProgressionMissing     = errors.New("progression state unavailable")
 )
 
 type TechniqueUseResult struct {
@@ -35,18 +36,161 @@ type TechniqueUseResult struct {
 }
 
 type Technique struct {
-	Now func() time.Time
+	Now                  func() time.Time
+	OnProgressionChanged func(s *stage.Stage, entityID stage.EntityID)
 }
 
 func NewTechnique() *Technique {
 	return &Technique{Now: time.Now}
 }
 
+func (t *Technique) Name() string { return "technique" }
+
 func (t *Technique) now() time.Time {
 	if t != nil && t.Now != nil {
 		return t.Now()
 	}
 	return time.Now()
+}
+
+// Tick expires queued weapon strikes and decrements independent ActiveTechniqueEffect timers.
+func (t *Technique) Tick(s *stage.Stage, dt float64) {
+	if s == nil || s.ECS == nil {
+		return
+	}
+	t.ExpireQueued(s, t.OnProgressionChanged)
+	if dt <= 0 || math.IsNaN(dt) || math.IsInf(dt, 0) {
+		return
+	}
+	dtMs := int64(math.Round(dt * 1000))
+	if dtMs <= 0 {
+		return
+	}
+	for _, p := range s.Players {
+		if p == nil || p.EntityID == (stage.EntityID{}) {
+			continue
+		}
+		progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+		if !ok || len(progCmp.State.ActiveEffects) == 0 {
+			continue
+		}
+		expired := progCmp.State.TickActiveEffects(dtMs)
+		p.Progression = progCmp.State.Clone()
+		if expired && t.OnProgressionChanged != nil {
+			t.OnProgressionChanged(s, p.EntityID)
+		}
+	}
+}
+
+// SetSustained validates and applies an authoritative sustained technique activation/deactivation.
+// All checks run before any state mutation so failures never leave partial state behind.
+// Cooldown is applied on activation only so players can always deactivate an active upkeep drain.
+func (t *Technique) SetSustained(
+	s *stage.Stage,
+	p *stage.Player,
+	cat *progression.Catalog,
+	techID progression.TechniqueID,
+	active bool,
+) (TechniqueUseResult, error) {
+	if s == nil || s.ECS == nil || p == nil || p.EntityID == (stage.EntityID{}) {
+		return TechniqueUseResult{}, ErrTechniqueProgressionMissing
+	}
+	if health, ok := stage.Get[stage.HealthComponent](s.ECS, p.EntityID); !ok || health.IsDead() {
+		return TechniqueUseResult{}, ErrTechniqueAttackerDead
+	}
+	if stage.Has[stage.DeathComponent](s.ECS, p.EntityID) {
+		return TechniqueUseResult{}, ErrTechniqueAttackerDead
+	}
+	progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+	if !ok {
+		return TechniqueUseResult{}, ErrTechniqueProgressionMissing
+	}
+	tech, ok := cat.Technique(techID)
+	if !ok {
+		return TechniqueUseResult{}, progression.ErrTechniqueNotFound
+	}
+	if !slices.Contains(progCmp.State.Loadout, techID) {
+		return TechniqueUseResult{}, progression.ErrTechniqueNotEquipped
+	}
+	if tech.Lifecycle != progression.LifecycleSustained {
+		return TechniqueUseResult{}, progression.ErrTechniqueNotSustained
+	}
+	if tech.Effect == nil {
+		return TechniqueUseResult{}, ErrTechniqueEffectUnavailable
+	}
+
+	currentlyActive := progCmp.State.ActiveSustained[techID]
+	if active == currentlyActive {
+		return TechniqueUseResult{TechniqueID: techID, Active: active}, nil
+	}
+
+	now := t.now()
+	weaponDisc := resolveWeaponProfile(s, p.EntityID).Discipline
+	var disc progression.Disciplines
+	if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
+		disc = discCmp.Disciplines
+	}
+	var activationCost int32
+	if active {
+		if usable, reason := progression.CheckTechniqueEquipmentCompatibility(tech, weaponDisc); !usable {
+			return TechniqueUseResult{}, fmt.Errorf("%w: %s", progression.ErrTechniqueIncompatibleEquip, reason)
+		}
+		if readyAt, onCD := progCmp.State.Cooldowns[techID]; onCD && now.Before(readyAt) {
+			return TechniqueUseResult{}, ErrTechniqueOnCooldown
+		}
+		if tech.Effect.FocusUpkeepPerSec > 0 {
+			if focus, ok := stage.Get[stage.FocusComponent](s.ECS, p.EntityID); !ok || focus.Current <= 0 {
+				return TechniqueUseResult{}, ErrTechniqueInsufficientFocus
+			}
+		}
+		if tech.ResourceCost > 0 {
+			activationCost = progression.EffectiveResourceCost(tech, disc)
+			switch tech.Resource {
+			case progression.ResourceStamina:
+				if stam, ok := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID); !ok || stam.Current < activationCost {
+					return TechniqueUseResult{}, ErrTechniqueInsufficientStam
+				}
+			case progression.ResourceFocus:
+				if focus, ok := stage.Get[stage.FocusComponent](s.ECS, p.EntityID); !ok || focus.Current < activationCost {
+					return TechniqueUseResult{}, ErrTechniqueInsufficientFocus
+				}
+			}
+		}
+	}
+
+	if err := progCmp.State.ToggleSustained(cat, techID, active, weaponDisc); err != nil {
+		return TechniqueUseResult{}, err
+	}
+	if active && activationCost > 0 {
+		switch tech.Resource {
+		case progression.ResourceStamina:
+			if stam, ok := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID); ok {
+				stam.Current -= activationCost
+				stam.RegenResumeAt = now.Add(StaminaRegenDelay)
+				stam.RegenAccum = 0
+				p.Stamina = *stam
+			}
+		case progression.ResourceFocus:
+			if focus, ok := stage.Get[stage.FocusComponent](s.ECS, p.EntityID); ok {
+				focus.Current -= activationCost
+				p.Focus = *focus
+			}
+		}
+	}
+	var appliedCooldownMs int64
+	if active && tech.CooldownMs > 0 {
+		if progCmp.State.Cooldowns == nil {
+			progCmp.State.Cooldowns = make(map[progression.TechniqueID]time.Time)
+		}
+		progCmp.State.Cooldowns[techID] = now.Add(time.Duration(tech.CooldownMs) * time.Millisecond)
+		appliedCooldownMs = tech.CooldownMs
+	}
+	p.Progression = progCmp.State.Clone()
+	return TechniqueUseResult{
+		TechniqueID: techID,
+		Active:      active,
+		CooldownMs:  appliedCooldownMs,
+	}, nil
 }
 
 func (t *Technique) Use(
@@ -78,6 +222,9 @@ func (t *Technique) Use(
 	if tech.Lifecycle == progression.LifecyclePassive {
 		return TechniqueUseResult{}, ErrTechniquePassiveNotUsable
 	}
+	if tech.Lifecycle == progression.LifecycleReactive {
+		return TechniqueUseResult{}, ErrTechniqueReactiveNotImplemented
+	}
 	if tech.Effect == nil {
 		return TechniqueUseResult{}, ErrTechniqueEffectUnavailable
 	}
@@ -86,33 +233,7 @@ func (t *Technique) Use(
 	weaponDisc := resolveWeaponProfile(s, p.EntityID).Discipline
 
 	if tech.Lifecycle == progression.LifecycleSustained {
-		currentlyActive := progCmp.State.ActiveSustained[techID]
-		nextActive := !currentlyActive
-		if nextActive {
-			if readyAt, onCD := progCmp.State.Cooldowns[techID]; onCD && now.Before(readyAt) {
-				return TechniqueUseResult{}, ErrTechniqueOnCooldown
-			}
-			if tech.Effect.FocusUpkeepPerSec > 0 {
-				if focus, ok := stage.Get[stage.FocusComponent](s.ECS, p.EntityID); !ok || focus.Current <= 0 {
-					return TechniqueUseResult{}, ErrTechniqueInsufficientFocus
-				}
-			}
-		}
-		if err := progCmp.State.ToggleSustained(cat, techID, nextActive, weaponDisc); err != nil {
-			return TechniqueUseResult{}, err
-		}
-		if tech.CooldownMs > 0 {
-			if progCmp.State.Cooldowns == nil {
-				progCmp.State.Cooldowns = make(map[progression.TechniqueID]time.Time)
-			}
-			progCmp.State.Cooldowns[techID] = now.Add(time.Duration(tech.CooldownMs) * time.Millisecond)
-		}
-		p.Progression = progCmp.State.Clone()
-		return TechniqueUseResult{
-			TechniqueID: techID,
-			Active:      nextActive,
-			CooldownMs:  tech.CooldownMs,
-		}, nil
+		return t.SetSustained(s, p, cat, techID, !progCmp.State.ActiveSustained[techID])
 	}
 
 	if usable, reason := progression.CheckTechniqueEquipmentCompatibility(tech, weaponDisc); !usable {

@@ -231,6 +231,9 @@ func (s *MemoryProgressionStore) AddDiscoveredTechnique(_ context.Context, chara
 	if characterID.IsNil() {
 		return ErrInvalidCharacterId
 	}
+	if techniqueID == "" {
+		return progression.ErrTechniqueNotFound
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.techniques[characterID] == nil {
@@ -249,6 +252,9 @@ func (s *MemoryProgressionStore) SaveLoadout(_ context.Context, characterID Char
 	}
 	seen := make(map[progression.TechniqueID]bool, len(loadout))
 	for _, id := range loadout {
+		if id == "" {
+			return progression.ErrTechniqueNotFound
+		}
 		if seen[id] {
 			return progression.ErrDuplicateTechnique
 		}

@@ -10,11 +10,12 @@ import (
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
 
-func loadPlayerProgressionState(store character.ProgressionStore, ch character.Character) (progression.CharacterState, error) {
+func loadPlayerProgressionState(store character.ProgressionStore, cat *progression.Catalog, log *logger.Logger, ch character.Character) (progression.CharacterState, error) {
 	state := progression.NewCharacterState()
 	if store == nil {
 		return state, nil
@@ -24,10 +25,52 @@ func loadPlayerProgressionState(store character.ProgressionStore, ch character.C
 		return state, err
 	}
 	for _, id := range rec.DiscoveredTechniques {
+		if id == "" {
+			if log != nil {
+				log.Warn("Ignoring empty persisted discovered technique ID", logger.String("character_id", ch.ID.String()))
+			}
+			continue
+		}
+		if cat != nil {
+			if _, ok := cat.Technique(id); !ok {
+				if log != nil {
+					log.Warn("Ignoring obsolete persisted discovered technique", logger.String("character_id", ch.ID.String()), logger.String("technique_id", string(id)))
+				}
+				continue
+			}
+		}
 		state.DiscoveredTechniques[id] = true
 	}
-	if len(rec.Loadout) > 0 {
-		state.Loadout = append([]progression.TechniqueID(nil), rec.Loadout...)
+	seen := make(map[progression.TechniqueID]bool, len(rec.Loadout))
+	for _, id := range rec.Loadout {
+		if len(state.Loadout) >= progression.MaxEquippedTechniques {
+			if log != nil {
+				log.Warn("Truncating persisted loadout beyond max slots", logger.String("character_id", ch.ID.String()), logger.String("technique_id", string(id)))
+			}
+			break
+		}
+		if id == "" || seen[id] {
+			if log != nil {
+				log.Warn("Ignoring invalid or duplicate persisted loadout entry", logger.String("character_id", ch.ID.String()), logger.String("technique_id", string(id)))
+			}
+			continue
+		}
+		if cat != nil {
+			if _, ok := cat.Technique(id); !ok {
+				if log != nil {
+					log.Warn("Ignoring obsolete persisted loadout technique", logger.String("character_id", ch.ID.String()), logger.String("technique_id", string(id)))
+				}
+				continue
+			}
+		}
+		if !state.DiscoveredTechniques[id] {
+			if log != nil {
+				log.Warn("Ignoring undiscovered persisted loadout technique", logger.String("character_id", ch.ID.String()), logger.String("technique_id", string(id)))
+			}
+			continue
+		}
+		seen[id] = true
+		state.Loadout = append(state.Loadout, id)
 	}
 	return state, nil
 }
@@ -149,7 +192,7 @@ func buildProgressionCatalogView(cat *progression.Catalog) *gameevents.Progressi
 	}
 }
 
-func publishPlayerProgression(bus *events.Bus, s *stage.Stage, sess *playerSession, cat *progression.Catalog, includeCatalog bool) {
+func publishPlayerProgression(bus *events.Bus, s *stage.Stage, sess *playerSession, cat *progression.Catalog, includeCatalog bool, unarmedNoviceBase, unarmedEliteBase float64) {
 	if bus == nil || s == nil || sess == nil || sess.player == nil || sess.player.EntityID == uuid.Nil {
 		return
 	}
@@ -170,7 +213,7 @@ func publishPlayerProgression(bus *events.Bus, s *stage.Stage, sess *playerSessi
 			continue
 		}
 		profs[string(dID)] = v
-		if mv, err := progression.DisciplineMasterySummary(dID, v); err == nil {
+		if mv, err := progression.DisciplineMasterySummaryWithUnarmed(dID, v, unarmedNoviceBase, unarmedEliteBase); err == nil {
 			masteries = append(masteries, gameevents.DisciplineMasteryView{
 				DisciplineID: string(mv.DisciplineID),
 				Primary: gameevents.MasteryEffectView{

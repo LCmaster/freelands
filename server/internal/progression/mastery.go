@@ -1,6 +1,9 @@
 package progression
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 var ErrInvalidUnarmedEndpoints = errors.New("progression: invalid unarmed base damage endpoints")
 
@@ -155,6 +158,10 @@ func pct(value float64) *float64 {
 }
 
 func DisciplineMasterySummary(id DisciplineID, proficiency uint16) (DisciplineMasteryView, error) {
+	return DisciplineMasterySummaryWithUnarmed(id, proficiency, 0, 0)
+}
+
+func DisciplineMasterySummaryWithUnarmed(id DisciplineID, proficiency uint16, unarmedNoviceBase, unarmedEliteBase float64) (DisciplineMasteryView, error) {
 	r, err := MasteryRatio(proficiency)
 	if err != nil {
 		return DisciplineMasteryView{}, err
@@ -189,12 +196,21 @@ func DisciplineMasterySummary(id DisciplineID, proficiency uint16) (DisciplineMa
 			},
 		}, nil
 	case DisciplineUnarmed:
+		primary := MasteryEffectView{
+			Label:            "Proficiency-scaled unarmed base damage",
+			EndpointsPending: true,
+		}
+		if unarmedNoviceBase > 0 && unarmedEliteBase >= unarmedNoviceBase {
+			if cur, err := UnarmedBaseDamage(proficiency, unarmedNoviceBase, unarmedEliteBase); err == nil {
+				primary = MasteryEffectView{
+					Label:            fmt.Sprintf("Unarmed base damage (%.1f / %.1f)", cur, unarmedEliteBase),
+					EndpointsPending: false,
+				}
+			}
+		}
 		return DisciplineMasteryView{
 			DisciplineID: id,
-			Primary: MasteryEffectView{
-				Label:            "Proficiency-scaled unarmed base damage",
-				EndpointsPending: true,
-			},
+			Primary:      primary,
 			Secondary: MasteryEffectView{
 				Label:          "Unarmed technique stamina cost",
 				CurrentPercent: pct(-MaxUnarmedStaminaReduction * r),

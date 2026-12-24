@@ -160,6 +160,9 @@ export class WorldController {
 		this.isDead = false;
 		this.shopOpen = false;
 		this.knowledgeOpen = false;
+		this.progression = null;
+		this.techniqueCooldownDeadlines = {};
+		this.stopTechCooldownTimer();
 		this.deathMessage = 'You died';
 		this.deathSubtitle = '';
 		void this.hydrateProgressionCatalog();
@@ -493,6 +496,7 @@ export class WorldController {
 				this.entities = [];
 				this.localEntityId = '';
 				this.localStamina = undefined;
+				this.localFocus = undefined;
 				this.attackTargetId = '';
 				this.recentHits = {};
 				this.shopOpen = false;
@@ -612,6 +616,9 @@ export class WorldController {
 			case Action.PlayerProgression:
 				if (!this.localEntityId || msg.payload.entity_id === this.localEntityId) {
 					this.progression = msg.payload;
+					if (msg.payload.catalog) {
+						this.progressionCatalog = msg.payload.catalog;
+					}
 					this.updateTechCooldownDeadlines(msg.payload.cooldowns_ms);
 				}
 				break;
@@ -625,8 +632,11 @@ export class WorldController {
 
 			case Action.TechniqueDiscover:
 				if (msg.payload.success) {
+					const name =
+						this.progressionCatalog?.techniques.find((t) => t.id === msg.payload.technique_id)
+							?.name ?? msg.payload.technique_id;
 					this.progressionFeedbackKind = 'info';
-					this.progressionFeedback = `Discovered technique (${msg.payload.technique_id}).`;
+					this.progressionFeedback = `Discovered ${name}.`;
 				}
 				break;
 
@@ -637,10 +647,14 @@ export class WorldController {
 				}
 				break;
 
-			case Action.TechniqueToggle:
+			case Action.TechniqueToggle: {
+				const name =
+					this.progressionCatalog?.techniques.find((t) => t.id === msg.payload.technique_id)
+						?.name ?? msg.payload.technique_id;
 				this.progressionFeedbackKind = 'info';
-				this.progressionFeedback = `${msg.payload.technique_id} ${msg.payload.active ? 'activated' : 'deactivated'}.`;
+				this.progressionFeedback = `${name} ${msg.payload.active ? 'activated' : 'deactivated'}.`;
 				break;
+			}
 
 			case Action.ContainerOpen:
 			case Action.ContainerTake:

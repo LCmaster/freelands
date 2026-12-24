@@ -72,6 +72,9 @@ func (s *CharacterProgressionStore) AddDiscoveredTechnique(ctx context.Context, 
 	if characterID.IsNil() {
 		return character.ErrInvalidCharacterId
 	}
+	if techniqueID == "" {
+		return progression.ErrTechniqueNotFound
+	}
 	query := s.d.rebind(`
 		INSERT INTO character_discovered_techniques (character_id, technique_id)
 		VALUES (?, ?)
@@ -89,6 +92,11 @@ func (s *CharacterProgressionStore) SaveLoadout(ctx context.Context, characterID
 	}
 	if len(loadout) > progression.MaxEquippedTechniques {
 		return progression.ErrTooManyTechniques
+	}
+	for _, techID := range loadout {
+		if techID == "" {
+			return progression.ErrTechniqueNotFound
+		}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)

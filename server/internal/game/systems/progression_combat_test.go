@@ -119,3 +119,141 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 		t.Fatalf("Unarmed scaled damage = %.4f, want 22.0", atkCmp.Damage)
 	}
 }
+
+func TestUnarmedScalingIsolationAndFallback(t *testing.T) {
+	s := stage.New(stage.NewStageID(), "arena", "Arena", 20, 20, nil, nil)
+	s.ItemCatalog = &item.Catalog{ItemDefinitions: map[item.ItemDefinitionID]item.ItemDefinition{}}
+
+	attacker := s.ECS.CreateEntity(uuid.Nil)
+	stage.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Monk"})
+	stage.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
+	stage.Set(s.ECS, attacker, stage.NewEquipment())
+
+	target := s.ECS.CreateEntity(uuid.Nil)
+	stage.Set(s.ECS, target, stage.IdentityComponent{Kind: stage.EntityCreature, Name: "Dummy"})
+	stage.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
+	stage.Set(s.ECS, target, stage.AttackableComponent{})
+	stage.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
+
+	atkSys := systems.NewAttack()
+	if err := atkSys.Attack(s, attacker, target); err != nil {
+		t.Fatalf("Attack failed: %v", err)
+	}
+	atkCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attacker)
+
+	// Unconfigured endpoints fall back to built-in 7.5 base * Might scaling.
+	stage.Set(s.ECS, attacker, stage.AttributesComponent{Might: 15})
+	stage.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Unarmed: 999, HeavyArms: 999, Blades: 999}})
+	atkSys.RefreshActiveAttackStats(s, attacker)
+	// Fallback 7.5 * (1 + 0.5 * 0.02 * 5) = 7.5 * 1.05 = 7.875; zero armor pen.
+	if math.Abs(atkCmp.Damage-7.875) > 1e-6 {
+		t.Fatalf("Unarmed fallback damage = %.6f, want 7.875", atkCmp.Damage)
+	}
+	if atkCmp.ArmorPenetration != 0 {
+		t.Fatalf("Unarmed must not inherit HeavyArms armor pen, got %v", atkCmp.ArmorPenetration)
+	}
+
+	// Configured endpoints scale linearly across 0, 500, 999 with Might applied afterward,
+	// and never inherit HeavyArms/Blades mastery.
+	atkSys.UnarmedNoviceBase = 8
+	atkSys.UnarmedEliteBase = 20
+	for _, tc := range []struct {
+		prof  uint16
+		might int32
+	}{
+		{0, 10},
+		{500, 15},
+		{999, 25},
+	} {
+		stage.Set(s.ECS, attacker, stage.AttributesComponent{Might: tc.might})
+		stage.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
+			Unarmed:   tc.prof,
+			HeavyArms: 999,
+			Blades:    999,
+		}})
+		atkSys.RefreshActiveAttackStats(s, attacker)
+		wantBase := 8.0 + 12.0*(float64(tc.prof)/999.0)
+		wantDmg := wantBase * (1.0 + 0.5*0.02*float64(tc.might-10))
+		if math.Abs(atkCmp.Damage-wantDmg) > 1e-6 {
+			t.Fatalf("prof=%d might=%d: damage=%.6f, want %.6f", tc.prof, tc.might, atkCmp.Damage, wantDmg)
+		}
+		if atkCmp.ArmorPenetration != 0 {
+			t.Fatalf("prof=%d: Unarmed inherited armor pen %v", tc.prof, atkCmp.ArmorPenetration)
+		}
+	}
+}
+
+func TestBladesAndMarksmanshipMasteryAdditiveAndNoArmorPen(t *testing.T) {
+	cat := &item.Catalog{
+		ItemDefinitions: map[item.ItemDefinitionID]item.ItemDefinition{
+			"/weapons/blade": {
+				ID:       "/weapons/blade",
+				Name:     "Test Blade",
+				Type:     item.ItemTypeEquipment,
+				Slot:     item.EquipmentMainHandSlot,
+				MaxStack: 10,
+				Weapon: &item.WeaponStats{
+					Discipline:     progression.DisciplineBlades,
+					BaseDamage:     20,
+					MightScaling:   1.0,
+					AttackInterval: item.Duration(time.Second),
+					Range:          2.5,
+				},
+			},
+			"/weapons/bow": {
+				ID:       "/weapons/bow",
+				Name:     "Test Bow",
+				Type:     item.ItemTypeEquipment,
+				Slot:     item.EquipmentMainHandSlot,
+				MaxStack: 10,
+				Weapon: &item.WeaponStats{
+					Discipline:     progression.DisciplineMarksmanship,
+					BaseDamage:     20,
+					MightScaling:   0.5,
+					AttackInterval: item.Duration(time.Second),
+					Range:          12.0,
+				},
+			},
+		},
+	}
+
+	s := stage.New(stage.NewStageID(), "arena", "Arena", 20, 20, nil, nil)
+	s.ItemCatalog = cat
+	attacker := s.ECS.CreateEntity(uuid.Nil)
+	stage.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
+	stage.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
+	stage.Set(s.ECS, attacker, stage.AttributesComponent{Might: 20})
+	stage.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
+		Blades:       999,
+		Marksmanship: 999,
+		HeavyArms:    999,
+	}})
+
+	target := s.ECS.CreateEntity(uuid.Nil)
+	stage.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
+	stage.Set(s.ECS, target, stage.AttackableComponent{})
+	stage.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
+
+	eq := stage.NewEquipment()
+	_ = eq.SetEntry(item.EquipmentMainHandSlot, stage.ItemEntry{DefinitionID: "/weapons/blade", Quantity: 1}, cat)
+	stage.Set(s.ECS, attacker, eq)
+
+	atkSys := systems.NewAttack()
+	if err := atkSys.Attack(s, attacker, target); err != nil {
+		t.Fatalf("Attack blade failed: %v", err)
+	}
+	atkCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attacker)
+	// Might 20 W=1.0 (+0.20) + Blades 999 (+0.30) = 1.50 * 20 = 30.0
+	if math.Abs(atkCmp.Damage-30.0) > 1e-6 || atkCmp.ArmorPenetration != 0 {
+		t.Fatalf("Blade mastery = (dmg=%.4f, pen=%.4f), want (30.0, 0)", atkCmp.Damage, atkCmp.ArmorPenetration)
+	}
+
+	eqBow := stage.NewEquipment()
+	_ = eqBow.SetEntry(item.EquipmentMainHandSlot, stage.ItemEntry{DefinitionID: "/weapons/bow", Quantity: 1}, cat)
+	stage.Set(s.ECS, attacker, eqBow)
+	atkSys.RefreshActiveAttackStats(s, attacker)
+	// Might 20 W=0.5 (+0.10) + Marksmanship 999 (+0.30) = 1.40 * 20 = 28.0
+	if math.Abs(atkCmp.Damage-28.0) > 1e-6 || atkCmp.ArmorPenetration != 0 {
+		t.Fatalf("Marksmanship mastery = (dmg=%.4f, pen=%.4f), want (28.0, 0)", atkCmp.Damage, atkCmp.ArmorPenetration)
+	}
+}

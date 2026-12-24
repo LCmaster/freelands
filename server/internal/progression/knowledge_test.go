@@ -403,3 +403,87 @@ func TestLoadoutValidationHybridCostAndEquipmentCompatibility(t *testing.T) {
 		t.Fatal("expected unequipped sustained technique to be deactivated")
 	}
 }
+
+func TestSeamTechniqueCostMultiplierNoDoubleDip(t *testing.T) {
+	// Heavy Arms + Blades seam: Blades reduces Stamina cost even though Heavy Arms is listed first.
+	haBlades := TechniqueDef{
+		ID:            "/seams/heavy_arms__blades/test",
+		DisciplineIDs: []DisciplineID{DisciplineHeavyArms, DisciplineBlades},
+		Resource:      ResourceStamina,
+		ResourceCost:  20,
+	}
+	if got := EffectiveResourceCost(haBlades, Disciplines{HeavyArms: 999, Blades: 999}); got != 15 {
+		t.Fatalf("expected heavy_arms__blades stamina cost 15 (-25%%), got %d", got)
+	}
+
+	// Artifice + Arcana seam: Arcana reduces Focus cost even though Artifice is listed first.
+	artArc := TechniqueDef{
+		ID:            "/seams/artifice__arcana/test",
+		DisciplineIDs: []DisciplineID{DisciplineArtifice, DisciplineArcana},
+		Resource:      ResourceFocus,
+		ResourceCost:  20,
+	}
+	if got := EffectiveResourceCost(artArc, Disciplines{Artifice: 999, Arcana: 999}); got != 15 {
+		t.Fatalf("expected artifice__arcana focus cost 15 (-25%%), got %d", got)
+	}
+
+	// Arcana + Restoration seam: both reduce Focus, must cap at the single best -25% discount (no double-dip).
+	arcRes := TechniqueDef{
+		ID:            "/seams/arcana__restoration/test",
+		DisciplineIDs: []DisciplineID{DisciplineArcana, DisciplineRestoration},
+		Resource:      ResourceFocus,
+		ResourceCost:  20,
+		Effect:        &TechniqueEffectDef{Kind: EffectSustainedStaminaRegen, StaminaRegenMultiplier: 0.2, FocusUpkeepPerSec: 4.0},
+	}
+	if got := EffectiveResourceCost(arcRes, Disciplines{Arcana: 999, Restoration: 999}); got != 15 {
+		t.Fatalf("expected arcana__restoration focus cost 15 (no double-dip), got %d", got)
+	}
+	if got := EffectiveFocusUpkeepPerSec(arcRes, Disciplines{Arcana: 999, Restoration: 999}); got != 3.0 {
+		t.Fatalf("expected arcana__restoration focus upkeep 3.0 (no double-dip), got %v", got)
+	}
+
+	// Unarmed never reduces Focus upkeep.
+	unarmedFocus := TechniqueDef{
+		ID:            "/unarmed/test",
+		DisciplineIDs: []DisciplineID{DisciplineUnarmed},
+		Resource:      ResourceFocus,
+		Effect:        &TechniqueEffectDef{Kind: EffectSustainedStaminaRegen, StaminaRegenMultiplier: 0.2, FocusUpkeepPerSec: 4.0},
+	}
+	if got := EffectiveFocusUpkeepPerSec(unarmedFocus, Disciplines{Unarmed: 999}); got != 4.0 {
+		t.Fatalf("expected Unarmed focus upkeep unchanged at 4.0, got %v", got)
+	}
+}
+
+func TestCharacterStateTickActiveEffects(t *testing.T) {
+	state := NewCharacterState()
+	state.ActiveEffects = []ActiveTechniqueEffect{
+		{TechniqueID: "/blades/a", RemainingMs: 100},
+		{TechniqueID: "/blades/b", RemainingMs: 250},
+	}
+	// Changing loadout leaves active effects intact.
+	state.ApplyLoadout([]TechniqueID{"/restoration/mend"})
+	if len(state.ActiveEffects) != 2 {
+		t.Fatalf("expected 2 active effects after loadout change, got %d", len(state.ActiveEffects))
+	}
+
+	if expired := state.TickActiveEffects(50); expired {
+		t.Fatal("did not expect expiry after 50ms")
+	}
+	if state.ActiveEffects[0].RemainingMs != 50 || state.ActiveEffects[1].RemainingMs != 200 {
+		t.Fatalf("unexpected remaining ms: %+v", state.ActiveEffects)
+	}
+
+	if expired := state.TickActiveEffects(50); !expired {
+		t.Fatal("expected first effect to expire at 100ms")
+	}
+	if len(state.ActiveEffects) != 1 || state.ActiveEffects[0].TechniqueID != "/blades/b" || state.ActiveEffects[0].RemainingMs != 150 {
+		t.Fatalf("unexpected remaining effects: %+v", state.ActiveEffects)
+	}
+
+	if expired := state.TickActiveEffects(0); expired {
+		t.Fatal("expected dtMs=0 to be a no-op")
+	}
+	if expired := state.TickActiveEffects(200); !expired || len(state.ActiveEffects) != 0 {
+		t.Fatalf("expected all effects expired, got expired=%v len=%d", expired, len(state.ActiveEffects))
+	}
+}

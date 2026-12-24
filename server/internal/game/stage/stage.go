@@ -414,9 +414,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	}
 
 	Set(s.ECS, entityID, DisciplinesComponent{Disciplines: p.Character.Disciplines})
-	if p.Progression.DiscoveredTechniques == nil || p.Progression.ActiveSustained == nil {
-		p.Progression = progression.NewCharacterState()
-	}
+	p.Progression = p.Progression.Clone()
 	Set(s.ECS, entityID, ProgressionComponent{State: p.Progression.Clone()})
 
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
@@ -553,6 +551,12 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 		}
 		if eq, ok := Get[EquipmentComponent](s.ECS, p.EntityID); ok {
 			p.Equipment = eq.Clone()
+		}
+		if disc, ok := Get[DisciplinesComponent](s.ECS, p.EntityID); ok {
+			p.Character.Disciplines = disc.Disciplines
+		}
+		if prog, ok := Get[ProgressionComponent](s.ECS, p.EntityID); ok {
+			p.Progression = prog.State.Clone()
 		}
 		if cd, ok := Get[ConsumableCooldownComponent](s.ECS, p.EntityID); ok {
 			p.ConsumableReadyAt = cd.ReadyAt

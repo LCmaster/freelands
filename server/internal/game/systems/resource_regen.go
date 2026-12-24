@@ -2,6 +2,7 @@ package systems
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
@@ -154,6 +155,7 @@ func (r *ResourceRegen) deactivateSustainedForEmptyFocus(
 	if progCmp == nil || len(techIDs) == 0 {
 		return
 	}
+	slices.Sort(techIDs)
 	for _, techID := range techIDs {
 		if progCmp.State.ActiveSustained[techID] {
 			delete(progCmp.State.ActiveSustained, techID)

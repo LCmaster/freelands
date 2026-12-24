@@ -119,6 +119,22 @@ func TestDisciplineMasterySummaryFlags(t *testing.T) {
 	if !unarmed.Primary.EndpointsPending || unarmed.Primary.CurrentPercent != nil {
 		t.Fatalf("expected Unarmed primary mastery to mark EndpointsPending without invented numbers: %+v", unarmed.Primary)
 	}
+	unarmedCfg0, err := DisciplineMasterySummaryWithUnarmed(DisciplineUnarmed, 0, 8, 20)
+	if err != nil {
+		t.Fatalf("DisciplineMasterySummaryWithUnarmed(0) failed: %v", err)
+	}
+	if unarmedCfg0.Primary.EndpointsPending || unarmedCfg0.Primary.Label != "Unarmed base damage (8.0 / 20.0)" {
+		t.Fatalf("unexpected Unarmed configured view at 0: %+v", unarmedCfg0.Primary)
+	}
+	unarmedCfgMid, _ := DisciplineMasterySummaryWithUnarmed(DisciplineUnarmed, 500, 8, 20)
+	wantMid := 8.0 + 12.0*(500.0/999.0)
+	if unarmedCfgMid.Primary.EndpointsPending || unarmedCfgMid.Primary.Label != "Unarmed base damage (14.0 / 20.0)" {
+		t.Fatalf("unexpected Unarmed configured view at 500 (expected %.1f): %+v", wantMid, unarmedCfgMid.Primary)
+	}
+	unarmedCfgMax, _ := DisciplineMasterySummaryWithUnarmed(DisciplineUnarmed, 999, 8, 20)
+	if unarmedCfgMax.Primary.EndpointsPending || unarmedCfgMax.Primary.Label != "Unarmed base damage (20.0 / 20.0)" {
+		t.Fatalf("unexpected Unarmed configured view at 999: %+v", unarmedCfgMax.Primary)
+	}
 	stealth, _ := DisciplineMasterySummary(DisciplineStealth, 500)
 	if !stealth.Primary.Qualitative || stealth.Primary.CurrentPercent != nil {
 		t.Fatalf("expected Stealth primary mastery to be qualitative: %+v", stealth.Primary)

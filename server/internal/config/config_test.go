@@ -166,6 +166,52 @@ func TestValidateRejectsInvalidFields(t *testing.T) {
 			},
 			wantErr: "DB_DRIVER cannot be memory",
 		},
+		{
+			name: "half-configured unarmed novice only",
+			mutate: func(c *config.Config) {
+				c.UnarmedNoviceBase = 8
+				c.UnarmedEliteBase = 0
+			},
+			wantErr: "GAME_UNARMED_NOVICE_BASE",
+		},
+		{
+			name: "half-configured unarmed elite only",
+			mutate: func(c *config.Config) {
+				c.UnarmedNoviceBase = 0
+				c.UnarmedEliteBase = 16
+			},
+			wantErr: "GAME_UNARMED_NOVICE_BASE",
+		},
+		{
+			name: "negative unarmed novice endpoint",
+			mutate: func(c *config.Config) {
+				c.UnarmedNoviceBase = -2
+				c.UnarmedEliteBase = 10
+			},
+			wantErr: "GAME_UNARMED_NOVICE_BASE",
+		},
+		{
+			name: "inverted unarmed endpoints",
+			mutate: func(c *config.Config) {
+				c.UnarmedNoviceBase = 16
+				c.UnarmedEliteBase = 8
+			},
+			wantErr: "GAME_UNARMED_NOVICE_BASE",
+		},
+		{
+			name: "unarmed novice NaN",
+			mutate: func(c *config.Config) {
+				c.UnarmedNoviceBase = math.NaN()
+			},
+			wantErr: "GAME_UNARMED_NOVICE_BASE must be a finite",
+		},
+		{
+			name: "unarmed elite Inf",
+			mutate: func(c *config.Config) {
+				c.UnarmedEliteBase = math.Inf(1)
+			},
+			wantErr: "GAME_UNARMED_ELITE_BASE must be a finite",
+		},
 	}
 
 	for _, tc := range tests {
@@ -180,5 +226,14 @@ func TestValidateRejectsInvalidFields(t *testing.T) {
 				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
 			}
 		})
+	}
+}
+
+func TestValidateAcceptsConfiguredUnarmedEndpoints(t *testing.T) {
+	cfg := validConfig()
+	cfg.UnarmedNoviceBase = 8
+	cfg.UnarmedEliteBase = 16
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("expected valid unarmed endpoint pair, got %v", err)
 	}
 }

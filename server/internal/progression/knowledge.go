@@ -169,6 +169,30 @@ func (s *CharacterState) ensureMaps() {
 	}
 }
 
+// TickActiveEffects decrements RemainingMs on all independent active temporary effects,
+// removing any that reach <= 0. It returns true if at least one effect expired.
+func (s *CharacterState) TickActiveEffects(dtMs int64) bool {
+	if s == nil || dtMs <= 0 || len(s.ActiveEffects) == 0 {
+		return false
+	}
+	write := 0
+	expired := false
+	for _, eff := range s.ActiveEffects {
+		eff.RemainingMs -= dtMs
+		if eff.RemainingMs > 0 {
+			s.ActiveEffects[write] = eff
+			write++
+		} else {
+			expired = true
+		}
+	}
+	if expired {
+		clear(s.ActiveEffects[write:])
+		s.ActiveEffects = s.ActiveEffects[:write]
+	}
+	return expired
+}
+
 func (s *CharacterState) ApplyLoadout(proposed []TechniqueID) {
 	s.ensureMaps()
 	s.Loadout = slices.Clone(proposed)
@@ -390,36 +414,42 @@ func techniqueCostMultiplier(tech TechniqueDef, disc Disciplines) float64 {
 	if len(tech.DisciplineIDs) == 0 {
 		return 1.0
 	}
-	primary := tech.DisciplineIDs[0]
-	prof, err := disc.Get(primary)
-	if err != nil {
-		return 1.0
-	}
-	switch tech.Resource {
-	case ResourceStamina:
-		switch primary {
-		case DisciplineBlades:
-			if m, err := BladesStaminaCostMultiplier(prof); err == nil {
-				return m
+	best := 1.0
+	for _, dID := range tech.DisciplineIDs {
+		prof, err := disc.Get(dID)
+		if err != nil {
+			continue
+		}
+		var m float64 = 1.0
+		switch tech.Resource {
+		case ResourceStamina:
+			switch dID {
+			case DisciplineBlades:
+				if v, err := BladesStaminaCostMultiplier(prof); err == nil {
+					m = v
+				}
+			case DisciplineUnarmed:
+				if v, err := UnarmedStaminaCostMultiplier(prof); err == nil {
+					m = v
+				}
 			}
-		case DisciplineUnarmed:
-			if m, err := UnarmedStaminaCostMultiplier(prof); err == nil {
-				return m
+		case ResourceFocus:
+			switch dID {
+			case DisciplineArcana:
+				if v, err := ArcanaFocusCostMultiplier(prof); err == nil {
+					m = v
+				}
+			case DisciplineRestoration:
+				if v, err := RestorationFocusCostMultiplier(prof); err == nil {
+					m = v
+				}
 			}
 		}
-	case ResourceFocus:
-		switch primary {
-		case DisciplineArcana:
-			if m, err := ArcanaFocusCostMultiplier(prof); err == nil {
-				return m
-			}
-		case DisciplineRestoration:
-			if m, err := RestorationFocusCostMultiplier(prof); err == nil {
-				return m
-			}
+		if m < best {
+			best = m
 		}
 	}
-	return 1.0
+	return best
 }
 
 // EffectiveResourceCost returns a technique's resource cost after applying relevant

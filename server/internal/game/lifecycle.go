@@ -59,6 +59,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	var carriedInv stage.InventoryComponent
 	var carriedEq stage.EquipmentComponent
 	var carriedProg progression.CharacterState
+	carriedDisc := evt.Character.Disciplines
 	var carriedConsumableReadyAt time.Time
 	hasCarriedItems := false
 	hasCarriedProg := false
@@ -82,7 +83,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			})
 			return
 		}
-		loadedProg, err := loadPlayerProgressionState(g.progressionStore, evt.Character)
+		loadedProg, err := loadPlayerProgressionState(g.progressionStore, g.progressionCatalog, g.logger, evt.Character)
 		if err != nil {
 			g.logger.Error("Failed to load character progression on session connect",
 				logger.String("session_id", evt.SessionID.String()),
@@ -117,6 +118,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
 					carriedProg = prev.player.Progression.Clone()
+					carriedDisc = prev.player.Character.Disciplines
 					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
 					hasCarriedProg = true
@@ -148,6 +150,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
 					carriedProg = prev.player.Progression.Clone()
+					carriedDisc = prev.player.Character.Disciplines
 					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
 					hasCarriedProg = true
@@ -166,10 +169,13 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 		carriedProg = progression.NewCharacterState()
 	}
 
+	ch := evt.Character
+	ch.Disciplines = carriedDisc
+
 	sess := &playerSession{
 		sessionID: evt.SessionID,
 		player: &stage.Player{
-			Character:         evt.Character,
+			Character:         ch,
 			Health:            carriedHealth,
 			Inventory:         carriedInv,
 			Equipment:         carriedEq,

@@ -48,6 +48,14 @@ type Options struct {
 	Logger              *logger.Logger
 }
 
+type proficiencyAwardKey struct {
+	actorID    stage.EntityID
+	discipline progression.DisciplineID
+	actionID   uuid.UUID
+}
+
+const maxTrackedAwardActions = 512
+
 type gameState uint8
 
 const (
@@ -80,6 +88,9 @@ type Game struct {
 	progressionStore   character.ProgressionStore
 	progressionCatalog *progression.Catalog
 	awardTable         progression.AwardTable
+	unarmedNoviceBase  float64
+	unarmedEliteBase   float64
+	awardedActions     map[proficiencyAwardKey]struct{}
 	sessions           *sessionRegistry
 	events         *stage.EventBus
 	router         *router
@@ -170,10 +181,13 @@ func New(opts Options, bus *events.Bus) *Game {
 		progressionStore:   opts.ProgressionStore,
 		progressionCatalog: progCatalog,
 		awardTable:         opts.AwardTable,
+		unarmedNoviceBase:  opts.UnarmedNoviceBase,
+		unarmedEliteBase:   opts.UnarmedEliteBase,
+		awardedActions:     make(map[proficiencyAwardKey]struct{}),
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			aiSys, movementSys, attackSys, resourceRegen, respawnSys, lootSys,
+			aiSys, movementSys, attackSys, techniqueSys, resourceRegen, respawnSys, lootSys,
 		},
 		attackSys:     attackSys,
 		aiSys:         aiSys,
@@ -189,6 +203,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		fatalCh:       make(chan struct{}),
 		faultedWakeCh: make(chan struct{}, 1),
 	}
+	techniqueSys.OnProgressionChanged = g.publishProgressionForEntity
 	resourceRegen.OnSustainedDeactivated = func(s *stage.Stage, entityID stage.EntityID, _ progression.TechniqueID) {
 		g.publishProgressionForEntity(s, entityID)
 	}
@@ -217,6 +232,8 @@ func New(opts Options, bus *events.Bus) *Game {
 		technique:          techniqueSys,
 		progressionCatalog: progCatalog,
 		progressionStore:   opts.ProgressionStore,
+		unarmedNoviceBase:  opts.UnarmedNoviceBase,
+		unarmedEliteBase:   opts.UnarmedEliteBase,
 		onHealAward:        g.awardPlayerHealProficiency,
 		onPlayerRemoved:    g.cleanupCombatForDepartedPlayer,
 		logger:             log,
@@ -274,7 +291,9 @@ func New(opts Options, bus *events.Bus) *Game {
 			return
 		}
 		if evt.Damage > 0 && evt.WeaponDiscipline != "" {
-			g.awardPlayerAttackProficiency(s, evt.SourceID, evt.WeaponDiscipline, evt.Damage)
+			if !(evt.Lethal && g.hasCreatureKillReward(s, evt.TargetID)) {
+				g.awardPlayerAttackProficiency(s, evt.SourceID, evt.WeaponDiscipline, evt.Damage, evt.ActionID)
+			}
 		}
 		recipients := g.router.stageRecipients(s, character.CharacterID{})
 		if len(recipients) == 0 {
@@ -914,12 +933,10 @@ func (g *Game) step(dt float64) {
 		for _, sys := range g.tickSystems {
 			sys.Tick(s, dt)
 		}
-		if g.techniqueSys != nil {
-			g.techniqueSys.ExpireQueued(s, g.publishProgressionForEntity)
-		}
 	}
 
 	g.events.Flush()
+	clear(g.awardedActions)
 	g.syncContemplationZones()
 	g.broadcastSnapshots()
 }
@@ -938,7 +955,7 @@ func (g *Game) sessionByEntity(s *stage.Stage, entityID stage.EntityID) *playerS
 
 func (g *Game) publishProgressionForEntity(s *stage.Stage, entityID stage.EntityID) {
 	if sess := g.sessionByEntity(s, entityID); sess != nil {
-		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false)
+		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false, g.unarmedNoviceBase, g.unarmedEliteBase)
 	}
 }
 
@@ -963,6 +980,36 @@ func (g *Game) awardPlayerHealProficiency(s *stage.Stage, player *stage.Player, 
 	g.applyPlayerDisciplineAward(s, player, discCmp)
 }
 
+func (g *Game) markActionAwarded(actorID stage.EntityID, disc progression.DisciplineID, actionID uuid.UUID) bool {
+	if actionID == uuid.Nil {
+		return true
+	}
+	if g.awardedActions == nil {
+		g.awardedActions = make(map[proficiencyAwardKey]struct{})
+	}
+	key := proficiencyAwardKey{actorID: actorID, discipline: disc, actionID: actionID}
+	if _, exists := g.awardedActions[key]; exists {
+		return false
+	}
+	if len(g.awardedActions) >= maxTrackedAwardActions {
+		clear(g.awardedActions)
+	}
+	g.awardedActions[key] = struct{}{}
+	return true
+}
+
+func (g *Game) hasCreatureKillReward(s *stage.Stage, entityID stage.EntityID) bool {
+	if s == nil || s.ECS == nil || entityID == uuid.Nil {
+		return false
+	}
+	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, entityID)
+	if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID == "" {
+		return false
+	}
+	arch, ok := s.Archetypes[ident.ArchetypeID]
+	return ok && arch.ProficiencyReward > 0
+}
+
 func (g *Game) applyPlayerDisciplineAward(s *stage.Stage, player *stage.Player, discCmp *stage.DisciplinesComponent) {
 	player.Character.Disciplines = discCmp.Disciplines
 	if g.attackSys != nil {
@@ -977,11 +1024,11 @@ func (g *Game) applyPlayerDisciplineAward(s *stage.Stage, player *stage.Player, 
 		}
 	}
 	if sess, ok := g.sessions.getByPlayer(player.ID); ok {
-		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false)
+		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false, g.unarmedNoviceBase, g.unarmedEliteBase)
 	}
 }
 
-func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.EntityID, weaponDisc progression.DisciplineID, dealtDamage int32) {
+func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.EntityID, weaponDisc progression.DisciplineID, dealtDamage int32, actionID uuid.UUID) {
 	if g.awardTable.WeaponHit == 0 && g.awardTable.UnarmedHit == 0 {
 		return
 	}
@@ -999,6 +1046,9 @@ func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.Ent
 	if !ok {
 		return
 	}
+	if !g.markActionAwarded(attackerID, weaponDisc, actionID) {
+		return
+	}
 	res, err := progression.AwardWeaponAttack(&discCmp.Disciplines, weaponDisc, dealtDamage, g.awardTable)
 	if err != nil || res.Gained == 0 {
 		return
@@ -1006,7 +1056,7 @@ func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.Ent
 	g.applyPlayerDisciplineAward(s, player, discCmp)
 }
 
-func (g *Game) awardPlayerKillProficiency(s *stage.Stage, killerID, victimID stage.EntityID, weaponDisc progression.DisciplineID) {
+func (g *Game) awardPlayerKillProficiency(s *stage.Stage, killerID, victimID stage.EntityID, weaponDisc progression.DisciplineID, actionID uuid.UUID) {
 	if s == nil || s.ECS == nil || killerID == uuid.Nil || victimID == uuid.Nil {
 		return
 	}
@@ -1035,6 +1085,9 @@ func (g *Game) awardPlayerKillProficiency(s *stage.Stage, killerID, victimID sta
 	if weaponDisc == "" {
 		weaponDisc = resolveEquippedWeaponDiscipline(s, killerID)
 	}
+	if !g.markActionAwarded(killerID, weaponDisc, actionID) {
+		return
+	}
 	res, err := progression.AwardCreatureKill(&discCmp.Disciplines, weaponDisc, arch.ProficiencyReward)
 	if err != nil || res.Gained == 0 {
 		return
@@ -1057,7 +1110,7 @@ func (g *Game) syncContemplationZones() {
 			}
 			atSpot := stage.IsAtPlaceOfContemplation(s, p.EntityID)
 			if !sess.hasSentContemplation || sess.lastAtPlaceOfContemplation != atSpot {
-				publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false)
+				publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false, g.unarmedNoviceBase, g.unarmedEliteBase)
 			}
 		}
 	}

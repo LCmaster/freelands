@@ -134,6 +134,8 @@ func run() error {
 		ProgressionStore:   progStore,
 		ProgressionCatalog: progCatalog,
 		AwardTable:         progression.AwardTable{HealRestored: 1},
+		UnarmedNoviceBase:  cfg.UnarmedNoviceBase,
+		UnarmedEliteBase:   cfg.UnarmedEliteBase,
 		Logger:             log.WithModule("game"),
 	}, bus)
 

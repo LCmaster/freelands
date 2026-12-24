@@ -144,6 +144,28 @@ func TestCharacterProgressionStorePersistenceAndAtomicLoadout(t *testing.T) {
 		t.Fatalf("expected ErrDuplicateTechnique, got %v", err)
 	}
 
+	// Empty technique IDs are rejected without modifying state.
+	if err := store.AddDiscoveredTechnique(ctx, chID, ""); !errors.Is(err, progression.ErrTechniqueNotFound) {
+		t.Fatalf("expected ErrTechniqueNotFound for empty discovered technique, got %v", err)
+	}
+	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"/blades/quick_slash", ""}); !errors.Is(err, progression.ErrTechniqueNotFound) {
+		t.Fatalf("expected ErrTechniqueNotFound for empty loadout entry, got %v", err)
+	}
+
+	// Exceeding 5 slots fails without modifying existing loadout.
+	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"a", "b", "c", "d", "e", "f"}); !errors.Is(err, progression.ErrTooManyTechniques) {
+		t.Fatalf("expected ErrTooManyTechniques, got %v", err)
+	}
+
+	// Unknown character fails cleanly.
+	unknownID := character.NewCharacterID()
+	if _, err := store.LoadCharacterProgression(ctx, unknownID); !errors.Is(err, character.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound loading unknown character, got %v", err)
+	}
+	if err := store.SaveLoadout(ctx, unknownID, []progression.TechniqueID{"/blades/quick_slash"}); !errors.Is(err, character.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound saving loadout for unknown character, got %v", err)
+	}
+
 	// Reopen DB and verify persistence.
 	if err := db.Close(); err != nil {
 		t.Fatalf("Close: %v", err)

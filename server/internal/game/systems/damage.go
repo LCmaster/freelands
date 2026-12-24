@@ -68,17 +68,20 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 		}
 	}
 
+	lethal := health.IsDead()
 	if evt.FromAttack && s.Events != nil {
 		s.Events.Emit(stage.AttackExecutedEvent{
+			ActionID:         evt.ActionID,
 			StageID:          s.ID,
 			SourceID:         evt.Source,
 			TargetID:         evt.Target,
 			Damage:           applied,
 			WeaponDiscipline: evt.WeaponDiscipline,
+			Lethal:           lethal,
 		})
 	}
 
-	if health.IsDead() {
+	if lethal {
 		if targetCmp, hasTarget := stage.Get[stage.TargetComponent](s.ECS, evt.Target); hasTarget {
 			targetID := targetCmp.TargetID
 			stage.Remove[stage.TargetComponent](s.ECS, evt.Target)
@@ -119,6 +122,7 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 
 		if s.Events != nil {
 			s.Events.Emit(stage.EntityDiedEvent{
+				ActionID:         evt.ActionID,
 				StageID:          s.ID,
 				EntityID:         evt.Target,
 				KillerEntityID:   evt.Source,

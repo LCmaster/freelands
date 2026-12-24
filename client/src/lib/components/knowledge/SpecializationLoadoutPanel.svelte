@@ -89,6 +89,13 @@
 		for (const [dId, amt] of Object.entries(draftAllocations)) {
 			if (amt > (proficiencies[dId] ?? 0)) return true;
 		}
+		for (const id of draftLoadout) {
+			const tech = techniquesById[id];
+			if (!tech) return true;
+			for (const req of tech.proficiencyRequirements) {
+				if ((proficiencies[req.disciplineId] ?? 0) < req.minProficiency) return true;
+			}
+		}
 		return false;
 	});
 

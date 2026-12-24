@@ -31,6 +31,8 @@ type router struct {
 	technique          *systems.Technique
 	progressionCatalog *progression.Catalog
 	progressionStore   character.ProgressionStore
+	unarmedNoviceBase  float64
+	unarmedEliteBase   float64
 	persistPlayer      func(s *stage.Stage, p *stage.Player) error
 	onHealAward        func(s *stage.Stage, p *stage.Player, restoredHealth int32)
 	onPlayerRemoved    func(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID)
@@ -92,7 +94,7 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 	})
 	publishPlayerResources(r.bus, s, sess, true, true)
 	publishPlayerInventory(r.bus, s, sess)
-	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
 
 	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
 		r.bus.Publish(gameevents.PlayerJoinedStage{
@@ -358,7 +360,7 @@ func (r *router) handleEquipmentChange(
 		sess.player.Progression = progCmp.State.Clone()
 	}
 	publishPlayerInventory(r.bus, s, sess)
-	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
 }
 
 func (r *router) handleContemplationOpen(evt gameevents.ContemplationOpenRequested) {
@@ -385,7 +387,7 @@ func (r *router) handleContemplationOpen(evt gameevents.ContemplationOpenRequest
 		TargetID:      evt.TargetID,
 		Success:       true,
 	})
-	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
 }
 
 func (r *router) handleTechniqueDiscover(evt gameevents.TechniqueDiscoverRequested) {
@@ -420,7 +422,7 @@ func (r *router) handleTechniqueDiscover(evt gameevents.TechniqueDiscoverRequest
 		TechniqueID:   string(techID),
 		Success:       true,
 	})
-	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
 }
 
 func (r *router) handleLoadoutUpdate(evt gameevents.LoadoutUpdateRequested) {
@@ -466,7 +468,7 @@ func (r *router) handleLoadoutUpdate(evt gameevents.LoadoutUpdateRequested) {
 		Success:       true,
 		Loadout:       out,
 	})
-	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
 }
 
 func (r *router) handleTechniqueToggle(evt gameevents.TechniqueToggleRequested) {
@@ -474,26 +476,25 @@ func (r *router) handleTechniqueToggle(evt gameevents.TechniqueToggleRequested) 
 	if !ok {
 		return
 	}
-	progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
-	if !hasProg {
-		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Progression state unavailable.")
+	if r.technique == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Technique system unavailable.")
 		return
 	}
 	techID := progression.TechniqueID(evt.TechniqueID)
-	weaponDisc := resolveEquippedWeaponDiscipline(s, sess.player.EntityID)
-	if err := progCmp.State.ToggleSustained(r.progressionCatalog, techID, evt.Active, weaponDisc); err != nil {
+	res, err := r.technique.SetSustained(s, sess.player, r.progressionCatalog, techID, evt.Active)
+	if err != nil {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, err.Error())
 		return
 	}
-	sess.player.Progression = progCmp.State.Clone()
 
 	r.bus.Publish(gameevents.TechniqueToggleResolved{
 		SessionID:     sess.sessionID,
 		CorrelationID: evt.CorrelationID,
-		TechniqueID:   string(techID),
-		Active:        evt.Active,
+		TechniqueID:   string(res.TechniqueID),
+		Active:        res.Active,
 	})
-	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+	publishPlayerResources(r.bus, s, sess, true, false)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
 }
 
 func (r *router) handleTechniqueUse(evt gameevents.TechniqueUseRequested) {
@@ -524,7 +525,7 @@ func (r *router) handleTechniqueUse(evt gameevents.TechniqueUseRequested) {
 		RestoredHealth: res.RestoredHealth,
 	})
 	publishPlayerResources(r.bus, s, sess, true, false)
-	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
 }
 
 func (r *router) handleInventoryUse(evt gameevents.InventoryUseRequested) {

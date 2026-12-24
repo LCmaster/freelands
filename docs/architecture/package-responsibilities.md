@@ -64,9 +64,13 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 * **Owns:** Persistent, account-owned `Character` domain records (`CharacterID`, `OwnerID`, `Name`, attributes, respecialization cooldown), attribute validation, `ItemRecord`/`ItemStore` persistence contracts (`MemoryItemStore`), and `character.Service` / `character.Repository`.
 * **Should NOT do:** Know HTTP status codes, JSON envelopes, WebSockets, SQL, or ECS world entities.
 
+### [`internal/progression`](../../server/internal/progression/disciplines.go)
+* **Owns:** Canonical 9-discipline closed ring (`Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed`), 9 adjacent seams, `uint16` `0–999` proficiency values, strata and global specialization capacities (`30/55/75/90/100`), mastery formulas and summaries, `AwardTable` and fixed-award helpers, strict JSON technique catalog loading/validation (`LoadCatalog` from `data/techniques/`), single-step discovery and atomic loadout validation, equipment compatibility checks, and `CharacterState` lifecycle helpers (including `TickActiveEffects`).
+* **Should NOT do:** Know ECS entities, SQL storage, HTTP/WebSockets, or `events.Bus`.
+
 ### [`internal/storage`](../../server/internal/storage/db.go)
-* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`, `CharacterStore`, `CharacterItemStore`), embedded forward-only checksum-verified SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
-* **Responsible for:** Opening and migrating the configured database (`sqlite`, verifying migration SHA-256 checksums and rejecting unknown future versions), pruning expired auth sessions on startup, persisting unified `character_items` rows transactionally, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`, `character.ErrNameTaken`, `character.ErrDuplicateItemInstance`), and allowing a future `postgres` dialect without changing store code.
+* **Owns:** Shared portable SQL stores (`AccountStore`, `TokenStore`, `CharacterStore`, `CharacterItemStore`, `CharacterProgressionStore`), embedded forward-only checksum-verified SQL migrations (`migrations/`), and dialect isolation (`dialect` + `dialect_sqlite.go`).
+* **Responsible for:** Opening and migrating the configured database (`sqlite`, verifying migration SHA-256 checksums and rejecting unknown future versions), pruning expired auth sessions on startup, persisting unified `character_items`, `character_disciplines` (rejecting missing rows as integrity errors), `character_discovered_techniques`, and atomic `character_loadout` rows transactionally, mapping SQL constraint violations cleanly to domain errors (`auth.ErrUsernameTaken`, `character.ErrNameTaken`, `character.ErrDuplicateItemInstance`, `progression.ErrDuplicateTechnique`), and allowing a future `postgres` dialect without changing store code.
 * **Should NOT do:** Know HTTP/WebSockets, game simulation ticks, or business validation rules (owned by `auth` / `character` / `game`).
 
 ### [`internal/protocol`](../../server/internal/protocol/protocol.go)
@@ -86,7 +90,7 @@ Use this guide when you want to add a feature or fix a bug and need to know **wh
 
 ### [`internal/game/stage`](../../server/internal/game/stage/stage.go) & [`internal/game/systems`](../../server/internal/game/systems/)
 * **Owns (`stage`):** Stage containers (`Stage`), `stage.Player` (binding persistent `character.Character` data, `Inventory`, and `Equipment` to the ephemeral ECS `EntityID`), the generic ECS (`Store`, `Query`, `Component`), `InventoryComponent` and `EquipmentComponent` transfer invariants, `LootContainerComponent`, `Transform` math, world JSON loading (`LoadCatalog`), and the tick-deferred `stage.EventBus`.
-* **Owns (`systems`):** Focused gameplay rules (`Movement`, `Door`, `Dialogue`, `Attack`, `AI`, `Damage`, `Respawn`, `Pickup`, `Loot`, `Merchant`) operating directly on `*stage.Stage` and emitting internal stage events onto `s.Events`.
+* **Owns (`systems`):** Focused gameplay rules (`Movement`, `Door`, `Dialogue`, `Attack`, `AI`, `Damage`, `Respawn`, `Pickup`, `Loot`, `Merchant`, `Consumable`, `Technique`, `ResourceRegen`) operating directly on `*stage.Stage` and emitting internal stage events onto `s.Events`.
 * **Should NOT do:** Manage goroutines, locks across stages, WebSockets, or `internal/events.Bus`.
 
 ---
