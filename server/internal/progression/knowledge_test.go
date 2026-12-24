@@ -98,15 +98,6 @@ func newCatalogWithSyntheticTechniques(t *testing.T) *Catalog {
 			GlobalCost:    50,
 			Allocations:   []DisciplineAllocation{{DisciplineID: DisciplineRestoration, Amount: 35}},
 		},
-		"/unarmed/pending": {
-			ID:            "/unarmed/pending",
-			Name:          "Unarmed Pending",
-			Stratum:       Novice,
-			PendingDesign: true,
-			DisciplineIDs: []DisciplineID{DisciplineUnarmed},
-			Lifecycle:     LifecycleOneTime,
-			Resource:      ResourceStamina,
-		},
 	}
 	if err := cat.Validate(); err != nil {
 		t.Fatalf("synthetic catalog Validate failed: %v", err)
@@ -295,10 +286,6 @@ func TestTechniqueDiscoveryRules(t *testing.T) {
 	cat := newCatalogWithSyntheticTechniques(t)
 	var d Disciplines
 	discovered := map[TechniqueID]bool{}
-
-	if err := CanDiscoverTechnique(cat, "/unarmed/pending", d, discovered); !errors.Is(err, ErrTechniquePendingDesign) {
-		t.Fatalf("expected ErrTechniquePendingDesign, got %v", err)
-	}
 
 	d.Blades = 263
 	// Missing prerequisite check.

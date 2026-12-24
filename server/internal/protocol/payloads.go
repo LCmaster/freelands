@@ -556,7 +556,6 @@ type TechniqueDefSnapshot struct {
 	Description               string                          `json:"description"`
 	Stratum                   string                          `json:"stratum,omitempty"`
 	SeamID                    string                          `json:"seam_id,omitempty"`
-	PendingDesign             bool                            `json:"pending_design,omitempty"`
 	DisciplineIDs             []string                        `json:"discipline_ids"`
 	Requirements              []DisciplineRequirementSnapshot `json:"discipline_requirements"`
 	PrerequisiteTechniqueIDs  []string                        `json:"prerequisite_technique_ids"`

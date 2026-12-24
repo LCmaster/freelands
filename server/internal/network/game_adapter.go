@@ -846,7 +846,6 @@ func encodeProgressionCatalog(cat *gameevents.ProgressionCatalogView) *protocol.
 			Description:               t.Description,
 			Stratum:                   t.Stratum,
 			SeamID:                    t.SeamID,
-			PendingDesign:             t.PendingDesign,
 			DisciplineIDs:             t.DisciplineIDs,
 			Requirements:              reqs,
 			PrerequisiteTechniqueIDs:  t.PrerequisiteTechniqueIDs,

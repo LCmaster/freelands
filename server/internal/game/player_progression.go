@@ -125,7 +125,6 @@ func buildProgressionCatalogView(cat *progression.Catalog) *gameevents.Progressi
 			Description:               t.Description,
 			Stratum:                   t.Stratum.String(),
 			SeamID:                    string(t.SeamID),
-			PendingDesign:             t.PendingDesign,
 			DisciplineIDs:             dIDs,
 			Requirements:              reqs,
 			PrerequisiteTechniqueIDs:  prereqs,

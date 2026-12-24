@@ -46,31 +46,24 @@ The atlas renders as a single interactive `<svg>` **Radial Knowledge Wheel** ins
 
 ## 3. Canonical Disciplines & Graph Structure
 
-> [!IMPORTANT]
-> **Prototype drift notice:** The current client mock dataset (`client/src/lib/knowledge/mock-data.ts`) and its layout tests still contain the removed **`Defense`** discipline and its old seams (`Heavy Arms + Defense`, `Defense + Blades`, `Restoration + Heavy Arms`) because code/data migration is out of scope for this documentation update. The authoritative M4 topology below is the target design.
-
 - **Nine canonical disciplines (closed ring, clockwise):** **Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed → Heavy Arms** (`Defense` has been removed and replaced by `Unarmed`).
 - **Nine authoritative adjacent seams (descriptive identities, not classes):**
 
-| Adjacent disciplines | Seam identity | Graph status |
-|---|---|---|
-| Heavy Arms + Blades | Knight / Vanguard | Pending redesign |
-| Blades + Stealth | Assassin / Rogue | Existing structure |
-| Stealth + Marksmanship | Sniper / Stalker | Existing structure |
-| Marksmanship + Wildcraft | Ranger / Hunter | Existing structure |
-| Wildcraft + Artifice | Trapper / Alchemist | Existing structure |
-| Artifice + Arcana | Spellwright / Enchanter | Existing structure |
-| Arcana + Restoration | Sage / Mystic | Existing structure |
-| Restoration + Unarmed | Ascetic / Monk | Pending redesign |
-| Unarmed + Heavy Arms | Brawler / Grappler | Pending redesign |
+| Adjacent disciplines | Seam identity |
+|---|---|
+| Heavy Arms + Blades | Knight / Vanguard |
+| Blades + Stealth | Assassin / Rogue |
+| Stealth + Marksmanship | Sniper / Stalker |
+| Marksmanship + Wildcraft | Ranger / Hunter |
+| Wildcraft + Artifice | Trapper / Alchemist |
+| Artifice + Arcana | Spellwright / Enchanter |
+| Arcana + Restoration | Sage / Mystic |
+| Restoration + Unarmed | Ascetic / Monk |
+| Unarmed + Heavy Arms | Brawler / Grappler |
 
-- **117-node graph structure:**
-  - **81 pure-discipline nodes** (`9` per discipline): `3` Novice, `2` Apprentice, `2` Adept, `1` Veteran, `1` Elite.
-  - **36 adjacent-seam nodes** (`4` per seam): `2` Apprentice, `1` Adept, `1` Elite.
-  - **Pending design:** The `9` pure **Unarmed** nodes and the `12` nodes across the three affected seams (`Heavy Arms + Blades`, `Restoration + Unarmed`, `Unarmed + Heavy Arms`) are not yet finalized.
+- **Organic graph model (no fixed count):** Techniques are authored directly under `data/techniques/` and loaded from `/api/progression/catalog`. There is no fixed total or per-discipline/seam quota—the Knowledge Atlas displays only real, implementable techniques as gameplay warrants.
 - **Proficiency scale:** Stored `uint16` integers (`0–999`), displayed as `0.0–99.9`. Derived Strata (`Novice`, `Apprentice`, `Adept`, `Veteran`, `Elite`) map the highest Stratum reached to global specialization capacity (`30`, `55`, `75`, `90`, `100`).
-- **Graph semantics:** Connections represent knowledge relationships (not necessarily prerequisites), seam discovery requires practice in both adjacent disciplines, discovered knowledge remains permanently discovered, multiple nodes may unlock the same technique, and node/technique requirements are independently validated.
-- **Current prototype state:** Demonstrates the interactive 117-node radial layout, side-by-side proficiency alignment, independent technique checks, and local simulated discovery across the legacy dataset (still using `Defense` until migration lands).
+- **Graph semantics:** Edges express prerequisites (`prerequisite_technique_ids`) and optional relationships (`related_technique_ids`), seam discovery requires practice in both adjacent disciplines, and discovered techniques remain permanently discovered.
 
 ## 4. Requirement Evaluation Rules
 

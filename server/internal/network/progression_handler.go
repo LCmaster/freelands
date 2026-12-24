@@ -78,7 +78,6 @@ func newProgressionCatalogHandler(cat *progression.Catalog) *progressionCatalogH
 			Description:               t.Description,
 			Stratum:                   t.Stratum.String(),
 			SeamID:                    string(t.SeamID),
-			PendingDesign:             t.PendingDesign,
 			DisciplineIDs:             dIDs,
 			Requirements:              reqs,
 			PrerequisiteTechniqueIDs:  prereqs,

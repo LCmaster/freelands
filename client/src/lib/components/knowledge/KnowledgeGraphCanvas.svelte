@@ -539,25 +539,20 @@
 					{@const isDiscovered = evalNode.state === 'discovered'}
 					{@const isAvailable = evalNode.state === 'available'}
 					{@const isLocked = evalNode.state === 'locked'}
-					{@const isPending = evalNode.state === 'pending'}
 					{@const borderColor = isSelected
 						? '#f7d98e'
 						: isDiscovered
 							? '#c99b44'
 							: isAvailable
 								? '#d9af59'
-								: isPending
-									? '#6c5a44'
-									: '#5a534c'}
+								: '#5a534c'}
 					{@const fillColor = isSelected
 						? '#2f2216'
 						: isDiscovered
 							? '#271e13'
 							: isAvailable
 								? '#211910'
-								: isPending
-									? '#1a1612'
-									: '#161413'}
+								: '#161413'}
 					{@const opacity = isSelected || isConnected ? 1 : !matchesFilter ? 0.34 : 0.88}
 
 					<g
@@ -565,7 +560,7 @@
 						transform={`translate(${nodeLayout.x}, ${nodeLayout.y})`}
 						role="button"
 						tabindex="0"
-						aria-label={`${node.name}${node.isPassive ? ' (Passive)' : ''} — ${formatStratumLabel(evalNode.stratum)} ${isPending ? 'Pending Design' : formatProficiency(nodeLayout.requiredProficiency)} (${evalNode.state})`}
+						aria-label={`${node.name}${node.isPassive ? ' (Passive)' : ''} — ${formatStratumLabel(evalNode.stratum)} ${formatProficiency(nodeLayout.requiredProficiency)} (${evalNode.state})`}
 						aria-pressed={isSelected}
 						{opacity}
 						filter={isSelected
@@ -583,16 +578,12 @@
 						onpointerleave={() => onHoverNode(null)}
 					>
 						<title>
-							{node.name}{node.isPassive ? ' (P)' : ''} — {formatStratumLabel(
-								evalNode.stratum
-							)}{isPending
-								? ' · Pending Design'
-								: ` · Requires${node.disciplineRequirements
-										.map(
-											(req) =>
-												` ${disciplinesById[req.disciplineId]?.name ?? req.disciplineId} ${formatProficiency(req.minProficiency)}`
-										)
-										.join(',')}`}
+							{node.name}{node.isPassive ? ' (P)' : ''} — {formatStratumLabel(evalNode.stratum)} · Requires{node.disciplineRequirements
+								.map(
+									(req) =>
+										` ${disciplinesById[req.disciplineId]?.name ?? req.disciplineId} ${formatProficiency(req.minProficiency)}`
+								)
+								.join(',')}
 						</title>
 						{#if evalNode.isHybrid}
 							<polygon
@@ -600,7 +591,7 @@
 								fill={fillColor}
 								stroke={borderColor}
 								stroke-width={isSelected ? 2.6 : 1.9}
-								stroke-dasharray={isLocked || isPending ? '6 4' : undefined}
+								stroke-dasharray={isLocked ? '6 4' : undefined}
 							/>
 							<polygon
 								points={`-${HALF_W - 16},-${HALF_H - 4} ${HALF_W - 16},-${HALF_H - 4} ${HALF_W - 4},-${HALF_H - 16} ${HALF_W - 4},${HALF_H - 16} ${HALF_W - 16},${HALF_H - 4} -${HALF_W - 16},${HALF_H - 4} -${HALF_W - 4},${HALF_H - 16} -${HALF_W - 4},-${HALF_H - 16}`}
@@ -618,7 +609,7 @@
 								fill={fillColor}
 								stroke={borderColor}
 								stroke-width={isSelected ? 2.6 : 1.8}
-								stroke-dasharray={isLocked || isPending ? '6 4' : undefined}
+								stroke-dasharray={isLocked ? '6 4' : undefined}
 							/>
 							<rect
 								x={-HALF_W + 4}
@@ -744,12 +735,12 @@
 								x={HALF_W - 12}
 								y="0"
 								text-anchor="end"
-								fill={isLocked || isPending ? '#a79c8f' : '#f1d084'}
+								fill={isLocked ? '#a79c8f' : '#f1d084'}
 								font-family="Inter, sans-serif"
 								font-size="8.2"
 								font-weight="700"
 							>
-								{isPending ? 'PENDING' : formatProficiency(nodeLayout.requiredProficiency)}
+								{formatProficiency(nodeLayout.requiredProficiency)}
 							</text>
 						</g>
 					</g>

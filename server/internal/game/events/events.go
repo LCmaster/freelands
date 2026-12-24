@@ -556,7 +556,6 @@ type TechniqueDefView struct {
 	Description               string
 	Stratum                   string
 	SeamID                    string
-	PendingDesign             bool
 	DisciplineIDs             []string
 	Requirements              []DisciplineRequirementView
 	PrerequisiteTechniqueIDs  []string

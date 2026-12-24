@@ -30,9 +30,6 @@
 	{:else if stateBadge === 'discovered'}
 		<circle cx="12" cy="12" r="8.5" />
 		<path d="M8.2 12.3l2.6 2.7 5.1-5.6" />
-	{:else if stateBadge === 'pending'}
-		<circle cx="12" cy="12" r="8.5" stroke-dasharray="3 2.5" />
-		<path d="M12 8v4M12 15.5h.01" />
 	{:else if sigil === 'blade'}
 		<path d="M19 4l-9.5 9.5" />
 		<path d="M19 4l-3.5 1-8 8 2.5 2.5 8-8 1-3.5z" />

@@ -103,19 +103,6 @@ function makeSyntheticDataset(): KnowledgeGraphDataset {
 			prerequisiteNodeIds: ['seam_blades__stealth_hamstring'],
 			techniqueIds: [],
 			position: { x: 0, y: 0 }
-		},
-		{
-			id: 'unarmed_pending_1',
-			name: 'Unarmed Node 1 (Pending)',
-			shortSummary: 'Pending node',
-			description: 'Synthetic pending node',
-			stratum: 'novice' as const,
-			pendingDesign: true,
-			disciplineIds: ['unarmed'],
-			disciplineRequirements: [],
-			prerequisiteNodeIds: [],
-			techniqueIds: [],
-			position: { x: 0, y: 0 }
 		}
 	];
 
@@ -194,18 +181,6 @@ describe('client knowledge map dataset reset', () => {
 		expect(MOCK_KNOWLEDGE_DATASET.nodes).toHaveLength(0);
 		expect(MOCK_KNOWLEDGE_DATASET.connections).toHaveLength(0);
 		expect(Object.keys(MOCK_KNOWLEDGE_DATASET.techniques)).toHaveLength(0);
-	});
-
-	it('marks pending-design nodes as pending and non-discoverable', () => {
-		const dataset = makeSyntheticDataset();
-		const unarmedPending = dataset.nodes.find((n) => n.id === 'unarmed_pending_1')!;
-		const evaluated = evaluateKnowledgeNode(
-			unarmedPending,
-			dataset,
-			makeState({ proficiencies: { unarmed: 999 } })
-		);
-		expect(evaluated.state).toBe('pending');
-		expect(evaluated.canDiscover).toBe(false);
 	});
 
 	it('enforces independent both-discipline seam checks on Blades + Stealth Hamstring', () => {

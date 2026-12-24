@@ -1,6 +1,6 @@
 export type Stratum = 'novice' | 'apprentice' | 'adept' | 'veteran' | 'elite';
 
-export type NodeDiscoveryState = 'locked' | 'available' | 'discovered' | 'pending';
+export type NodeDiscoveryState = 'locked' | 'available' | 'discovered';
 
 export type ThematicTriadId = 'frontline' | 'skirmish_and_field' | 'craft_and_mystic';
 
@@ -85,7 +85,6 @@ export interface KnowledgeNode {
 	description: string;
 	stratum?: Stratum;
 	isPassive?: boolean;
-	pendingDesign?: boolean;
 	disciplineIds: string[];
 	disciplineRequirements: DisciplineRequirement[];
 	prerequisiteNodeIds: string[];

@@ -13,7 +13,6 @@ const MaxEquippedTechniques = 5
 var (
 	ErrTechniqueNotFound          = errors.New("progression: technique not found")
 	ErrTechniqueAlreadyDiscovered = errors.New("progression: technique already discovered")
-	ErrTechniquePendingDesign     = errors.New("progression: technique content is pending design")
 	ErrTechniqueNotDiscovered     = errors.New("progression: technique not discovered")
 	ErrTechniqueRequirementsMet   = errors.New("progression: technique proficiency requirements not met")
 	ErrTechniquePrerequisitesNotMet = errors.New("progression: technique prerequisites not met")
@@ -88,7 +87,6 @@ type TechniqueDef struct {
 	Description               string                  `json:"description"`
 	Stratum                   Stratum                 `json:"stratum,omitempty"`
 	SeamID                    SeamID                  `json:"seam_id,omitempty"`
-	PendingDesign             bool                    `json:"pending_design,omitempty"`
 	DisciplineIDs             []DisciplineID          `json:"discipline_ids,omitempty"`
 	Requirements              []DisciplineRequirement `json:"discipline_requirements"`
 	PrerequisiteTechniqueIDs  []TechniqueID           `json:"prerequisite_technique_ids,omitempty"`
@@ -303,20 +301,12 @@ func (c *Catalog) Validate() error {
 				return fmt.Errorf("%w: technique %q references unknown weapon discipline %q", ErrInvalidCatalog, techID, dID)
 			}
 		}
-		if !tech.PendingDesign {
-			for _, req := range tech.Requirements {
-				if !IsValidDiscipline(req.DisciplineID) || req.MinProficiency > MaxProficiency {
-					return fmt.Errorf("%w: technique %q has invalid requirement %+v", ErrInvalidCatalog, techID, req)
-				}
-				if len(tech.DisciplineIDs) == 2 && req.MinProficiency < 200 {
-					return fmt.Errorf("%w: seam technique %q requires >= 200 in both disciplines", ErrInvalidCatalog, techID)
-				}
+		for _, req := range tech.Requirements {
+			if !IsValidDiscipline(req.DisciplineID) || req.MinProficiency > MaxProficiency {
+				return fmt.Errorf("%w: technique %q has invalid requirement %+v", ErrInvalidCatalog, techID, req)
 			}
-		} else {
-			for _, req := range tech.Requirements {
-				if !IsValidDiscipline(req.DisciplineID) || req.MinProficiency > MaxProficiency {
-					return fmt.Errorf("%w: technique %q has invalid requirement %+v", ErrInvalidCatalog, techID, req)
-				}
+			if len(tech.DisciplineIDs) == 2 && req.MinProficiency < 200 {
+				return fmt.Errorf("%w: seam technique %q requires >= 200 in both disciplines", ErrInvalidCatalog, techID)
 			}
 		}
 		for _, alloc := range tech.Allocations {
@@ -469,9 +459,6 @@ func CanDiscoverTechnique(
 	}
 	if discoveredTechniques[techID] {
 		return ErrTechniqueAlreadyDiscovered
-	}
-	if tech.PendingDesign {
-		return ErrTechniquePendingDesign
 	}
 	for _, req := range tech.Requirements {
 		cur, err := disciplines.Get(req.DisciplineID)

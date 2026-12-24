@@ -80,7 +80,6 @@ export function catalogSnapshotToDataset(
 			description: t.description,
 			stratum: t.stratum ? (t.stratum as Stratum) : undefined,
 			isPassive: t.lifecycle === 'passive',
-			pendingDesign: t.pending_design,
 			disciplineIds: t.discipline_ids,
 			disciplineRequirements: reqs,
 			prerequisiteNodeIds: t.prerequisite_technique_ids ?? [],

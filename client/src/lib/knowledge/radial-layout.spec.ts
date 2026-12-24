@@ -99,30 +99,6 @@ function makeSyntheticGraphDataset(): KnowledgeGraphDataset {
 			prerequisiteNodeIds: ['seam_blades__stealth_hamstring'],
 			techniqueIds: [],
 			position: { x: 0, y: 0 }
-		},
-		{
-			id: 'unarmed_pending_1',
-			name: 'Unarmed Pending 1',
-			shortSummary: 'Pending node',
-			description: 'Synthetic pending node',
-			pendingDesign: true,
-			disciplineIds: ['unarmed'],
-			disciplineRequirements: [],
-			prerequisiteNodeIds: [],
-			techniqueIds: [],
-			position: { x: 0, y: 0 }
-		},
-		{
-			id: 'unarmed_pending_2',
-			name: 'Unarmed Pending 2',
-			shortSummary: 'Pending node',
-			description: 'Synthetic pending node',
-			pendingDesign: true,
-			disciplineIds: ['unarmed'],
-			disciplineRequirements: [],
-			prerequisiteNodeIds: [],
-			techniqueIds: [],
-			position: { x: 0, y: 0 }
 		}
 	];
 
@@ -263,7 +239,7 @@ describe('requirement-driven radial node layout algorithm', () => {
 		expect(throatCut.radius).toBeGreaterThan(riposte.radius);
 	});
 
-	it('is completely independent of input node ordering (including pending-design nodes)', () => {
+	it('is completely independent of input node ordering', () => {
 		const dataset = makeSyntheticGraphDataset();
 		const reversedDataset: KnowledgeGraphDataset = {
 			...dataset,

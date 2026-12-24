@@ -476,34 +476,19 @@ Authoritative technique definitions live under `data/techniques/` and use path-d
 - **Pure discipline files:** `data/techniques/<discipline>.json` with header `"discipline": "<discipline>"` → canonical ID `/<discipline>/<id>` (for example, `data/techniques/blades.json` entry `"quick_slash"` → `"/blades/quick_slash"`).
 - **Adjacent seam files:** `data/techniques/seams/<seam>.json` with header `"discipline": "<seam>"` → canonical ID `/seams/<seam>/<id>` (for example, `data/techniques/seams/blades__stealth.json` entry `"hamstring"` → `"/seams/blades__stealth/hamstring"`).
 
-The long-term design target for the full Knowledge Atlas comprises **117 total techniques**:
+The Knowledge Atlas is a map of **actual authored techniques**, not a fixed-slot completion checklist. There is **no fixed technique count** (the former `117`-node / `81` pure + `36` seam target has been retired):
 
-- **81 pure-discipline techniques:** `9` per discipline.
-- **36 adjacent-seam techniques:** `4` per seam.
-
-**Pure-discipline distribution (per discipline):**
-
-| Stratum | Techniques per discipline |
-|---|---:|
-| **Novice** | `3` |
-| **Apprentice** | `2` |
-| **Adept** | `2` |
-| **Veteran** | `1` |
-| **Elite** | `1` |
-
-**Seam distribution (per adjacent seam):**
-
-| Stratum | Techniques per seam |
-|---|---:|
-| **Apprentice** | `2` |
-| **Adept** | `1` |
-| **Elite** | `1` |
+1. **No fixed technique count:** Each discipline and seam gets as many techniques as its gameplay actually warrants.
+2. **No placeholder techniques or nodes:** Only real, designed, implementable techniques belong in `data/techniques/`.
+3. **Discovery remains graph-based:** Nodes represent actual techniques; edges express relationships and prerequisites rather than mandatory linear chains.
+4. **No quota per discipline or seam:** Some disciplines or seams may have more techniques than others.
+5. **Expand organically:** New techniques are added as gameplay systems and content justify them.
 
 ### Graph Rules
 
 - The Knowledge Atlas is a **graph**, not a linear tree.
 - Techniques can list multiple `prerequisite_technique_ids` (always full canonical IDs such as `"/blades/quick_slash"`) and optional `related_technique_ids`, supporting branching and converging hybrid paths.
-- **Seam discovery requires practice in both adjacent disciplines** (each requirement `>= 200` / `20.0` unless marked `pending_design`).
+- **Seam discovery requires practice in both adjacent disciplines** (each requirement `>= 200` / `20.0`).
 - **Discovered techniques remain permanently discovered.**
 - Discovery is a **single step** (`technique.discover`): the server checks discipline proficiency requirements and prerequisite techniques directly on the technique definition.
 
@@ -514,11 +499,7 @@ flowchart LR
     Distract["/stealth/distract"] --> Hamstring
 ```
 
-### Pending Graph Revisions (Defense → Unarmed)
-
-Because **Defense** was replaced by **Unarmed**, the remaining full-atlas definitions for **Unarmed** and its adjacent seams (`Heavy Arms + Blades`, `Restoration + Unarmed`, `Unarmed + Heavy Arms`) are still being authored incrementally under `data/techniques/` (see [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions)).
-
-The client Knowledge Atlas uses radial discipline ordering following the canonical clockwise ring: **Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed → Heavy Arms**.
+The client Knowledge Atlas preserves radial discipline ordering following the canonical clockwise ring: **Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed → Heavy Arms**.
 
 ## 5.5 Techniques and Specialization
 
@@ -654,11 +635,12 @@ Disciplines and proficiency come before techniques because techniques are **not*
 | Five attributes (`10–25`, sum `75`) & derived stat math | **Implemented** | Persisted in `internal/character` with creation validation, `MaxHealth`/`MaxStamina`/`StaminaRegen`/`MaxFocus`/`FocusRegen`, Might weapon scaling, and Quickness action speed. See [character-attributes.md](game-design/character-attributes.md) for which formulas remain provisional. |
 | Attribute respecialization cooldown (`7` days, first free) | **Implemented (domain)** / **Planned (world)** | Enforced in `character.Character.Respecialize`; in-world Temple interaction is deferred until the Temple system exists. |
 | Inventory, equipment, weapon profiles, armor mitigation, loot, consumables, merchants | **Implemented** | Server-authoritative item/equipment systems with SQL persistence (`character_items`) and client UI. |
-| Disciplines & proficiency (`internal/progression`, `character_disciplines`, `DisciplinesComponent`) | **Implemented (migration pending)** | Nine-discipline ring, `uint16` `0–999` persistence, backfill migration, missing-row integrity errors, and ECS attachment exist, but still reference the removed `Defense` discipline pending migration to `Unarmed`. |
-| Client radial Knowledge Graph prototype | **Prototype (migration pending)** | Interactive radial wheel exists using local mock data (`client/src/lib/knowledge/`); still reflects the legacy `Defense` discipline and seams pending Unarmed redesign and server integration. |
-| Discipline masteries & hidden dice combat resolution | **Agreed design (not yet implemented)** | Mastery catalogue and resolution principles settled; combat formulas and mastery wiring remain to be implemented. |
-| Proficiency awards | **Agreed design (not yet implemented)** | Award philosophy settled; exact award values and pacing remain open. |
-| Knowledge map discovery, techniques, 5-slot loadout, Places of Contemplation, equipment compatibility | **Agreed design (not yet implemented)** | Rules settled; pending Unarmed/seam node definitions and server implementation. |
+| Nine canonical disciplines & proficiency (`internal/progression`, `character_disciplines`, `DisciplinesComponent`) | **Implemented** | Nine-discipline ring (with **Unarmed** replacing **Defense**), `uint16` `0–999` persistence, strata, specialization capacity, missing-row integrity errors, and ECS attachment. Legacy non-zero `Defense` values are archived in `legacy_character_defense_proficiencies`. |
+| Technique discovery, 5-slot loadout, equipment compatibility & Hall of Contemplation | **Implemented** | Server-authoritative catalogue loaded recursively from `data/techniques/` (currently 6 starter techniques; no fixed count or placeholders), 1-step `technique.discover`, atomic `loadout.update`, global capacity and per-discipline allocations, `contemplation_hall` stage + `contemplation.open`. |
+| Client Knowledge Atlas, radial 9-discipline wheel, loadout panel & HUD technique bar | **Implemented** | Server-driven via `/api/progression/catalog` (`Cache-Control: no-store`) and `player.progression`, plus bottom-center `TechniqueBar` with Stamina/Focus bars. |
+| Discipline mastery effects & combat integration | **Partially implemented** | Formulas live in `mastery.go`. Heavy Arms damage/armor pen, Blades damage/stamina cost, Restoration healing/focus cost, and Marksmanship damage are integrated. Unarmed Novice/Elite endpoints are not yet configured in `main.go`; Stealth detection/ambush, Marksmanship accuracy, Wildcraft gathering, Artifice traps/alchemy, Arcana spells, and hidden dice combat resolution remain to be implemented. |
+| Proficiency awards | **Partially implemented** | Creature kills and effective Restoration technique healing award proficiency. Weapon-hit awards are supported via `AwardTable` (currently disabled in `main.go`). Gathering, tracking, stealth, trap, mitigation, and consumable-healing paths are not yet wired; final pacing remains open. |
+| Technique execution & lifecycles | **Partially implemented** | Weapon strike queueing (with fallback), instant self-heal, passive weapon damage, and sustained stamina regen with Focus upkeep are implemented. General reactive execution and independent `ActiveTechniqueEffect` tick/expiry resolution remain to be implemented. |
 
 ### Explicitly Unresolved Items
 
@@ -666,18 +648,17 @@ The following items remain open design work and must not be silently resolved du
 
 1. **Exact proficiency award values and progression pacing.**
 2. **Exact combat resolution formulas and probability distributions** (for the hidden dice-resolution model).
-3. **Unarmed Novice and Elite base damage values.**
+3. **Unarmed Novice and Elite base damage values** (and wiring them in `server/cmd/server/main.go`).
 4. **Qualitative mastery formulas** for Stealth detection, Marksmanship accuracy, Wildcraft gathering/foraging, and Artifice repair/coating.
-5. **Final Unarmed knowledge-node definitions and requirements** (the 9 pure-discipline Unarmed nodes).
-6. **Revised knowledge nodes for the three affected seams** (`Heavy Arms + Blades`, `Restoration + Unarmed`, `Unarmed + Heavy Arms`).
-7. **Migration policy for existing `Defense` proficiency and knowledge data.**
-8. **Final technique catalogue and specialization costs** (including compatibility requirements, resource costs, and cooldowns).
+5. **Organic expansion of the technique catalogue** across disciplines and seams as supporting gameplay systems are built (no fixed total or per-discipline quota).
+6. **General reactive technique execution and independent `ActiveTechniqueEffect` tick/expiry lifecycle.**
+7. **Migration policy for archived legacy `Defense` proficiency rows** (`legacy_character_defense_proficiencies`).
 
 Additional broader progression questions still open:
 
-- Discovery sources/triggers for knowledge nodes (books, teachers, exploration, experimentation, quests).
+- Additional discovery sources/triggers for techniques (books, teachers, exploration, experimentation, quests).
 - Whether discipline proficiency can ever decrease or reset.
-- World placement and access requirements for Places of Contemplation.
+- Broader world placement and access requirements for additional Places of Contemplation beyond the Hall of Contemplation.
 - Whether magical affinity ([Section 7.5](#75-magical-affinity)) remains a distinct mechanic.
 
 ---
@@ -1322,8 +1303,8 @@ These topics are intentionally not finalized.
 | Attributes & derived stats | Provisional formulas are documented in [character-attributes.md](game-design/character-attributes.md); final balancing and crafting-attribute interactions remain open. |
 | Disciplines & proficiency | What are the exact proficiency award values and progression pacing, the migration policy for existing `Defense` data, and can proficiency ever decrease or reset? (See [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
 | Mastery & unarmed scaling | What are the Novice and Elite Unarmed base damage endpoints and the qualitative mastery formulas for Stealth detection, Marksmanship accuracy, Wildcraft gathering/foraging, and Artifice repair/coating? (See [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
-| Knowledge map & techniques | What are the final 9 pure Unarmed nodes, the revised nodes for the `Heavy Arms + Blades`, `Restoration + Unarmed`, and `Unarmed + Heavy Arms` seams, knowledge discovery sources, and the final technique catalogue and specialization costs? (See [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
-| Places of Contemplation | Where are Places of Contemplation located in the world and what are their access requirements? |
+| Knowledge map & techniques | How should the technique catalogue expand organically as gameplay systems are built (no fixed quota), and what additional discovery sources should exist? (See [Section 5.4](#54-knowledge-discovery-and-the-knowledge-map) and [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
+| Places of Contemplation | The Hall of Contemplation serves as the initial town sanctuary; where should additional Places of Contemplation be located and what are their access requirements? |
 | Combat | What are the exact hidden dice-resolution formulas, probability distributions, and detailed damage/mitigation rules? (See [Section 6.3](#63-combat-resolution-hidden-dice-model).) |
 | Magic | How do affinity, spell knowledge and magical materials interact? |
 | Equipment | What are the final equipment slots and durability rules? |

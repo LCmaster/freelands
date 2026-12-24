@@ -367,7 +367,6 @@ export interface TechniqueDefSnapshot {
 	description: string;
 	stratum?: string;
 	seam_id?: string;
-	pending_design?: boolean;
 	discipline_ids: string[];
 	discipline_requirements: DisciplineRequirementSnapshot[];
 	prerequisite_technique_ids: string[];
