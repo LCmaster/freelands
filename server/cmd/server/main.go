@@ -17,6 +17,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/network"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/LCmaster/freelands/server/internal/storage"
 )
 
@@ -96,23 +97,30 @@ func run() error {
 		return err
 	}
 
+	progCatalog, err := progression.LoadCatalog(cfg.DataDir)
+	if err != nil {
+		log.Error("Failed to load progression catalog", logger.Err(err))
+		return err
+	}
+
 	bus := events.NewBus()
 
 	netMod := network.New(network.Options{
-		Name:              cfg.Name,
-		Version:           Version,
-		Host:              cfg.Host,
-		Port:              cfg.Port,
-		AllowedOrigins:    cfg.AllowedOrigins,
-		APIEndpoint:       cfg.APIEndpoint,
-		WebsocketEndpoint: cfg.WebsocketEndpoint,
-		WSAuthTimeout:     cfg.WSAuthTimeout,
-		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
-		IdleTimeout:       cfg.IdleTimeout,
-		WSWriteTimeout:    cfg.WSWriteTimeout,
-		WSSendBufferSize:  cfg.WSSendBufferSize,
-		TickRateHz:        cfg.TickRateHz,
-		Logger:            log.WithModule("network"),
+		Name:               cfg.Name,
+		Version:            Version,
+		Host:               cfg.Host,
+		Port:               cfg.Port,
+		AllowedOrigins:     cfg.AllowedOrigins,
+		APIEndpoint:        cfg.APIEndpoint,
+		WebsocketEndpoint:  cfg.WebsocketEndpoint,
+		WSAuthTimeout:      cfg.WSAuthTimeout,
+		ReadHeaderTimeout:  cfg.ReadHeaderTimeout,
+		IdleTimeout:        cfg.IdleTimeout,
+		WSWriteTimeout:     cfg.WSWriteTimeout,
+		WSSendBufferSize:   cfg.WSSendBufferSize,
+		TickRateHz:         cfg.TickRateHz,
+		ProgressionCatalog: progCatalog,
+		Logger:             log.WithModule("network"),
 	}, bus, authSvc, charSvc)
 
 	gameMod := game.New(game.Options{
@@ -124,6 +132,8 @@ func run() error {
 		ItemStore:          itemStore,
 		CharacterRepo:      charRepo,
 		ProgressionStore:   progStore,
+		ProgressionCatalog: progCatalog,
+		AwardTable:         progression.AwardTable{HealRestored: 1},
 		Logger:             log.WithModule("game"),
 	}, bus)
 

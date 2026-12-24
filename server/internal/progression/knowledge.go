@@ -3,22 +3,20 @@ package progression
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
+	"time"
 )
 
 const MaxEquippedTechniques = 5
 
 var (
-	ErrNodeNotFound               = errors.New("progression: knowledge node not found")
-	ErrNodeAlreadyDiscovered      = errors.New("progression: knowledge node already discovered")
-	ErrNodePendingDesign          = errors.New("progression: knowledge node content is pending design")
-	ErrNodeRequirementsNotMet     = errors.New("progression: knowledge node requirements not met")
-	ErrNodePrerequisitesNotMet    = errors.New("progression: knowledge node prerequisites not met")
 	ErrTechniqueNotFound          = errors.New("progression: technique not found")
 	ErrTechniqueAlreadyDiscovered = errors.New("progression: technique already discovered")
-	ErrTechniqueNotUnlocked       = errors.New("progression: technique not unlocked by discovered knowledge")
+	ErrTechniquePendingDesign     = errors.New("progression: technique content is pending design")
 	ErrTechniqueNotDiscovered     = errors.New("progression: technique not discovered")
 	ErrTechniqueRequirementsMet   = errors.New("progression: technique proficiency requirements not met")
+	ErrTechniquePrerequisitesNotMet = errors.New("progression: technique prerequisites not met")
 	ErrTooManyTechniques          = errors.New("progression: cannot equip more than 5 techniques")
 	ErrDuplicateTechnique         = errors.New("progression: duplicate technique in loadout")
 	ErrGlobalCapacityExceeded     = errors.New("progression: global specialization capacity exceeded")
@@ -27,10 +25,9 @@ var (
 	ErrTechniqueNotEquipped       = errors.New("progression: technique is not equipped")
 	ErrTechniqueNotSustained      = errors.New("progression: technique is not sustained")
 	ErrTechniqueIncompatibleEquip = errors.New("progression: technique is incompatible with current equipment")
-	ErrInvalidCatalog             = errors.New("progression: invalid knowledge catalog")
+	ErrInvalidCatalog             = errors.New("progression: invalid technique catalog")
 )
 
-type NodeID string
 type TechniqueID string
 
 type TechniqueLifecycle string
@@ -50,6 +47,30 @@ const (
 	ResourceFocus   ResourceKind = "focus"
 )
 
+type TechniqueEffectKind string
+
+const (
+	EffectWeaponStrike          TechniqueEffectKind = "weapon_strike"
+	EffectSelfHeal              TechniqueEffectKind = "self_heal"
+	EffectPassiveWeaponDamage   TechniqueEffectKind = "passive_weapon_damage"
+	EffectSustainedStaminaRegen TechniqueEffectKind = "sustained_stamina_regen"
+)
+
+type TechniqueEffectDef struct {
+	Kind                   TechniqueEffectKind `json:"kind"`
+	DamageMultiplier       float64             `json:"damage_multiplier,omitempty"`
+	BonusArmorPen          float64             `json:"bonus_armor_pen,omitempty"`
+	HealAmount             int32               `json:"heal_amount,omitempty"`
+	BonusDamagePercent     float64             `json:"bonus_damage_percent,omitempty"`
+	StaminaRegenMultiplier float64             `json:"stamina_regen_multiplier,omitempty"`
+	FocusUpkeepPerSec      float64             `json:"focus_upkeep_per_sec,omitempty"`
+}
+
+type QueuedTechnique struct {
+	TechniqueID TechniqueID
+	ExpiresAt   time.Time
+}
+
 type DisciplineRequirement struct {
 	DisciplineID   DisciplineID `json:"discipline_id"`
 	MinProficiency uint16       `json:"min_proficiency"`
@@ -60,33 +81,27 @@ type DisciplineAllocation struct {
 	Amount       uint16       `json:"amount"`
 }
 
-type KnowledgeNode struct {
-	ID                  NodeID                  `json:"id"`
-	Name                string                  `json:"name"`
-	ShortSummary        string                  `json:"short_summary"`
-	Description         string                  `json:"description"`
-	Stratum             Stratum                 `json:"stratum"`
-	IsPassive           bool                    `json:"is_passive,omitempty"`
-	PendingDesign       bool                    `json:"pending_design,omitempty"`
-	DisciplineIDs       []DisciplineID          `json:"discipline_ids"`
-	SeamID              SeamID                  `json:"seam_id,omitempty"`
-	Requirements        []DisciplineRequirement `json:"discipline_requirements"`
-	PrerequisiteNodeIDs []NodeID                `json:"prerequisite_node_ids"`
-	RelatedNodeIDs      []NodeID                `json:"related_node_ids,omitempty"`
-	TechniqueIDs        []TechniqueID           `json:"technique_ids"`
-}
-
 type TechniqueDef struct {
 	ID                        TechniqueID             `json:"id"`
 	Name                      string                  `json:"name"`
+	ShortSummary              string                  `json:"short_summary,omitempty"`
 	Description               string                  `json:"description"`
-	DisciplineIDs             []DisciplineID          `json:"discipline_ids"`
+	Stratum                   Stratum                 `json:"stratum,omitempty"`
+	SeamID                    SeamID                  `json:"seam_id,omitempty"`
+	PendingDesign             bool                    `json:"pending_design,omitempty"`
+	DisciplineIDs             []DisciplineID          `json:"discipline_ids,omitempty"`
 	Requirements              []DisciplineRequirement `json:"discipline_requirements"`
+	PrerequisiteTechniqueIDs  []TechniqueID           `json:"prerequisite_technique_ids,omitempty"`
+	RelatedTechniqueIDs       []TechniqueID           `json:"related_technique_ids,omitempty"`
 	Lifecycle                 TechniqueLifecycle      `json:"lifecycle"`
 	Resource                  ResourceKind            `json:"resource"`
+	ResourceCost              int32                   `json:"resource_cost,omitempty"`
+	CooldownMs                int64                   `json:"cooldown_ms,omitempty"`
 	GlobalCost                uint16                  `json:"global_cost"`
 	Allocations               []DisciplineAllocation  `json:"discipline_allocations"`
 	RequiredWeaponDisciplines []DisciplineID          `json:"required_weapon_disciplines,omitempty"`
+	EffectSummary             string                  `json:"effect_summary,omitempty"`
+	Effect                    *TechniqueEffectDef     `json:"effect,omitempty"`
 	EffectDefined             bool                    `json:"effect_defined"`
 }
 
@@ -97,31 +112,27 @@ type ActiveTechniqueEffect struct {
 	RemainingMs int64       `json:"remaining_ms"`
 }
 
-// CharacterState stores a character's discovered knowledge, techniques, equipped loadout,
-// active sustained toggles, and independent temporary effects.
+// CharacterState stores a character's discovered techniques, equipped loadout,
+// active sustained toggles, queued weapon strike, cooldowns, and independent temporary effects.
 type CharacterState struct {
-	DiscoveredNodes      map[NodeID]bool
 	DiscoveredTechniques map[TechniqueID]bool
 	Loadout              []TechniqueID
 	ActiveSustained      map[TechniqueID]bool
 	ActiveEffects        []ActiveTechniqueEffect
+	QueuedTechnique      *QueuedTechnique
+	Cooldowns            map[TechniqueID]time.Time
 }
 
 func NewCharacterState() CharacterState {
 	return CharacterState{
-		DiscoveredNodes:      make(map[NodeID]bool),
 		DiscoveredTechniques: make(map[TechniqueID]bool),
 		ActiveSustained:      make(map[TechniqueID]bool),
+		Cooldowns:            make(map[TechniqueID]time.Time),
 	}
 }
 
 func (s CharacterState) Clone() CharacterState {
 	out := NewCharacterState()
-	for id, ok := range s.DiscoveredNodes {
-		if ok {
-			out.DiscoveredNodes[id] = true
-		}
-	}
 	for id, ok := range s.DiscoveredTechniques {
 		if ok {
 			out.DiscoveredTechniques[id] = true
@@ -138,25 +149,32 @@ func (s CharacterState) Clone() CharacterState {
 	if len(s.ActiveEffects) > 0 {
 		out.ActiveEffects = slices.Clone(s.ActiveEffects)
 	}
+	if s.QueuedTechnique != nil {
+		q := *s.QueuedTechnique
+		out.QueuedTechnique = &q
+	}
+	for id, readyAt := range s.Cooldowns {
+		out.Cooldowns[id] = readyAt
+	}
 	return out
 }
 
 func (s *CharacterState) ensureMaps() {
-	if s.DiscoveredNodes == nil {
-		s.DiscoveredNodes = make(map[NodeID]bool)
-	}
 	if s.DiscoveredTechniques == nil {
 		s.DiscoveredTechniques = make(map[TechniqueID]bool)
 	}
 	if s.ActiveSustained == nil {
 		s.ActiveSustained = make(map[TechniqueID]bool)
 	}
+	if s.Cooldowns == nil {
+		s.Cooldowns = make(map[TechniqueID]time.Time)
+	}
 }
 
 func (s *CharacterState) ApplyLoadout(proposed []TechniqueID) {
 	s.ensureMaps()
 	s.Loadout = slices.Clone(proposed)
-	// Deactivate sustained toggles for techniques removed from the loadout.
+	// Deactivate sustained toggles and clear queued weapon strikes for techniques removed from the loadout.
 	// ActiveEffects intentionally persist independently of loadout changes.
 	equipped := make(map[TechniqueID]bool, len(proposed))
 	for _, id := range proposed {
@@ -167,12 +185,26 @@ func (s *CharacterState) ApplyLoadout(proposed []TechniqueID) {
 			delete(s.ActiveSustained, id)
 		}
 	}
+	if s.QueuedTechnique != nil && !equipped[s.QueuedTechnique.TechniqueID] {
+		s.QueuedTechnique = nil
+	}
 }
 
-// OnEquipmentChanged deactivates sustained techniques that are no longer compatible
-// with the equipped weapon discipline without altering Loadout or auto-reactivating anything.
+// OnEquipmentChanged deactivates sustained techniques and clears queued weapon strikes
+// that are no longer compatible with the equipped weapon discipline without altering Loadout
+// or auto-reactivating anything.
 func (s *CharacterState) OnEquipmentChanged(cat *Catalog, equippedWeaponDiscipline DisciplineID) []TechniqueID {
-	if s == nil || cat == nil || len(s.ActiveSustained) == 0 {
+	if s == nil || cat == nil {
+		return nil
+	}
+	if s.QueuedTechnique != nil {
+		if tech, ok := cat.Technique(s.QueuedTechnique.TechniqueID); !ok {
+			s.QueuedTechnique = nil
+		} else if usable, _ := CheckTechniqueEquipmentCompatibility(tech, equippedWeaponDiscipline); !usable {
+			s.QueuedTechnique = nil
+		}
+	}
+	if len(s.ActiveSustained) == 0 {
 		return nil
 	}
 	var deactivated []TechniqueID
@@ -219,23 +251,9 @@ func (s *CharacterState) ToggleSustained(cat *Catalog, techID TechniqueID, activ
 }
 
 type Catalog struct {
-	Disciplines   [9]DisciplineMeta
-	Seams         [9]SeamDef
-	Nodes         []KnowledgeNode
-	Techniques    map[TechniqueID]TechniqueDef
-	nodesByID     map[NodeID]int
-	unlockSources map[TechniqueID][]NodeID
-}
-
-func (c *Catalog) Node(id NodeID) (KnowledgeNode, bool) {
-	if c == nil {
-		return KnowledgeNode{}, false
-	}
-	idx, ok := c.nodesByID[id]
-	if !ok {
-		return KnowledgeNode{}, false
-	}
-	return c.Nodes[idx], true
+	Disciplines [9]DisciplineMeta
+	Seams       [9]SeamDef
+	Techniques  map[TechniqueID]TechniqueDef
 }
 
 func (c *Catalog) Technique(id TechniqueID) (TechniqueDef, bool) {
@@ -246,120 +264,101 @@ func (c *Catalog) Technique(id TechniqueID) (TechniqueDef, bool) {
 	return t, ok
 }
 
-func (c *Catalog) UnlockSources(id TechniqueID) []NodeID {
-	if c == nil {
-		return nil
-	}
-	return slices.Clone(c.unlockSources[id])
-}
-
 func (c *Catalog) Validate() error {
 	if c == nil {
 		return ErrInvalidCatalog
 	}
-	c.nodesByID = make(map[NodeID]int, len(c.Nodes))
-	c.unlockSources = make(map[TechniqueID][]NodeID)
-
-	pureCount := make(map[DisciplineID]int, 9)
-	pureStrata := make(map[DisciplineID]map[Stratum]int, 9)
-	seamCount := make(map[SeamID]int, 9)
-	seamStrata := make(map[SeamID]map[Stratum]int, 9)
-
-	for i, node := range c.Nodes {
-		if node.ID == "" {
-			return fmt.Errorf("%w: empty node id", ErrInvalidCatalog)
+	for techID, tech := range c.Techniques {
+		if tech.ID == "" || tech.ID != techID {
+			return fmt.Errorf("%w: invalid technique map entry %q (id=%q)", ErrInvalidCatalog, techID, tech.ID)
 		}
-		if _, dup := c.nodesByID[node.ID]; dup {
-			return fmt.Errorf("%w: duplicate node id %q", ErrInvalidCatalog, node.ID)
-		}
-		c.nodesByID[node.ID] = i
-
-		for _, dID := range node.DisciplineIDs {
+		for _, dID := range tech.DisciplineIDs {
 			if !IsValidDiscipline(dID) {
-				return fmt.Errorf("%w: node %q references unknown discipline %q", ErrInvalidCatalog, node.ID, dID)
+				return fmt.Errorf("%w: technique %q references unknown discipline %q", ErrInvalidCatalog, techID, dID)
 			}
 		}
-
-		switch len(node.DisciplineIDs) {
+		switch len(tech.DisciplineIDs) {
 		case 1:
-			dID := node.DisciplineIDs[0]
-			pureCount[dID]++
-			if pureStrata[dID] == nil {
-				pureStrata[dID] = make(map[Stratum]int)
+			if tech.SeamID != "" {
+				return fmt.Errorf("%w: pure technique %q must not specify seam_id %q", ErrInvalidCatalog, techID, tech.SeamID)
 			}
-			pureStrata[dID][node.Stratum]++
 		case 2:
-			seam, ok := FindSeam(node.DisciplineIDs[0], node.DisciplineIDs[1])
+			seam, ok := FindSeam(tech.DisciplineIDs[0], tech.DisciplineIDs[1])
 			if !ok {
-				return fmt.Errorf("%w: node %q uses non-adjacent disciplines %v", ErrInvalidCatalog, node.ID, node.DisciplineIDs)
+				return fmt.Errorf("%w: technique %q uses non-adjacent disciplines %v", ErrInvalidCatalog, techID, tech.DisciplineIDs)
 			}
-			if node.SeamID != seam.ID {
-				return fmt.Errorf("%w: node %q seam_id %q does not match %q", ErrInvalidCatalog, node.ID, node.SeamID, seam.ID)
+			if tech.SeamID != "" && tech.SeamID != seam.ID {
+				return fmt.Errorf("%w: technique %q seam_id %q does not match %q", ErrInvalidCatalog, techID, tech.SeamID, seam.ID)
 			}
-			seamCount[seam.ID]++
-			if seamStrata[seam.ID] == nil {
-				seamStrata[seam.ID] = make(map[Stratum]int)
+			if tech.SeamID == "" {
+				tech.SeamID = seam.ID
+				c.Techniques[techID] = tech
 			}
-			seamStrata[seam.ID][node.Stratum]++
 		default:
-			return fmt.Errorf("%w: node %q must belong to 1 discipline or 1 adjacent seam", ErrInvalidCatalog, node.ID)
+			return fmt.Errorf("%w: technique %q must belong to 1 discipline or 1 adjacent seam", ErrInvalidCatalog, techID)
 		}
 
-		if !node.PendingDesign {
-			if len(node.Requirements) != len(node.DisciplineIDs) {
-				return fmt.Errorf("%w: node %q requirements must match discipline count", ErrInvalidCatalog, node.ID)
+		for _, dID := range tech.RequiredWeaponDisciplines {
+			if !IsValidDiscipline(dID) {
+				return fmt.Errorf("%w: technique %q references unknown weapon discipline %q", ErrInvalidCatalog, techID, dID)
 			}
-			for _, req := range node.Requirements {
+		}
+		if !tech.PendingDesign {
+			for _, req := range tech.Requirements {
 				if !IsValidDiscipline(req.DisciplineID) || req.MinProficiency > MaxProficiency {
-					return fmt.Errorf("%w: node %q has invalid requirement %+v", ErrInvalidCatalog, node.ID, req)
+					return fmt.Errorf("%w: technique %q has invalid requirement %+v", ErrInvalidCatalog, techID, req)
 				}
-				if len(node.DisciplineIDs) == 2 && req.MinProficiency < 200 {
-					return fmt.Errorf("%w: seam node %q requires >= 200 in both disciplines", ErrInvalidCatalog, node.ID)
+				if len(tech.DisciplineIDs) == 2 && req.MinProficiency < 200 {
+					return fmt.Errorf("%w: seam technique %q requires >= 200 in both disciplines", ErrInvalidCatalog, techID)
+				}
+			}
+		} else {
+			for _, req := range tech.Requirements {
+				if !IsValidDiscipline(req.DisciplineID) || req.MinProficiency > MaxProficiency {
+					return fmt.Errorf("%w: technique %q has invalid requirement %+v", ErrInvalidCatalog, techID, req)
 				}
 			}
 		}
-
-		for _, techID := range node.TechniqueIDs {
-			if _, ok := c.Techniques[techID]; !ok {
-				return fmt.Errorf("%w: node %q references unknown technique %q", ErrInvalidCatalog, node.ID, techID)
-			}
-			c.unlockSources[techID] = append(c.unlockSources[techID], node.ID)
-		}
-	}
-
-	if len(c.Nodes) != 117 {
-		return fmt.Errorf("%w: expected 117 nodes, got %d", ErrInvalidCatalog, len(c.Nodes))
-	}
-
-	for _, dID := range AllDisciplines() {
-		if pureCount[dID] != 9 {
-			return fmt.Errorf("%w: discipline %q has %d pure nodes, want 9", ErrInvalidCatalog, dID, pureCount[dID])
-		}
-		st := pureStrata[dID]
-		if st[Novice] != 3 || st[Apprentice] != 2 || st[Adept] != 2 || st[Veteran] != 1 || st[Elite] != 1 {
-			return fmt.Errorf("%w: discipline %q stratum distribution %v != 3/2/2/1/1", ErrInvalidCatalog, dID, st)
-		}
-	}
-
-	for _, seam := range AllSeams() {
-		if seamCount[seam.ID] != 4 {
-			return fmt.Errorf("%w: seam %q has %d nodes, want 4", ErrInvalidCatalog, seam.ID, seamCount[seam.ID])
-		}
-		st := seamStrata[seam.ID]
-		if st[Apprentice] != 2 || st[Adept] != 1 || st[Elite] != 1 {
-			return fmt.Errorf("%w: seam %q stratum distribution %v != 2/1/1", ErrInvalidCatalog, seam.ID, st)
-		}
-	}
-
-	for _, node := range c.Nodes {
-		for _, pre := range node.PrerequisiteNodeIDs {
-			if _, ok := c.nodesByID[pre]; !ok {
-				return fmt.Errorf("%w: node %q references unknown prerequisite %q", ErrInvalidCatalog, node.ID, pre)
+		for _, alloc := range tech.Allocations {
+			if !IsValidDiscipline(alloc.DisciplineID) || alloc.Amount > MaxProficiency {
+				return fmt.Errorf("%w: technique %q has invalid allocation %+v", ErrInvalidCatalog, techID, alloc)
 			}
 		}
-		for _, rel := range node.RelatedNodeIDs {
-			if _, ok := c.nodesByID[rel]; !ok {
-				return fmt.Errorf("%w: node %q references unknown related node %q", ErrInvalidCatalog, node.ID, rel)
+		switch tech.Lifecycle {
+		case LifecycleOneTime, LifecycleSustained, LifecyclePassive, LifecycleReactive:
+		default:
+			return fmt.Errorf("%w: technique %q has invalid lifecycle %q", ErrInvalidCatalog, techID, tech.Lifecycle)
+		}
+		switch tech.Resource {
+		case ResourceNone, ResourceStamina, ResourceFocus:
+		default:
+			return fmt.Errorf("%w: technique %q has invalid resource %q", ErrInvalidCatalog, techID, tech.Resource)
+		}
+		if tech.ResourceCost < 0 {
+			return fmt.Errorf("%w: technique %q has negative resource_cost %d", ErrInvalidCatalog, techID, tech.ResourceCost)
+		}
+		if tech.CooldownMs < 0 {
+			return fmt.Errorf("%w: technique %q has negative cooldown_ms %d", ErrInvalidCatalog, techID, tech.CooldownMs)
+		}
+		if tech.Effect != nil {
+			if err := validateTechniqueEffect(tech.ID, *tech.Effect); err != nil {
+				return err
+			}
+		}
+	}
+
+	for techID, tech := range c.Techniques {
+		for _, pre := range tech.PrerequisiteTechniqueIDs {
+			if pre == techID {
+				return fmt.Errorf("%w: technique %q cannot reference itself as a prerequisite", ErrInvalidCatalog, techID)
+			}
+			if _, ok := c.Techniques[pre]; !ok {
+				return fmt.Errorf("%w: technique %q references unknown prerequisite %q", ErrInvalidCatalog, techID, pre)
+			}
+		}
+		for _, rel := range tech.RelatedTechniqueIDs {
+			if _, ok := c.Techniques[rel]; !ok {
+				return fmt.Errorf("%w: technique %q references unknown related technique %q", ErrInvalidCatalog, techID, rel)
 			}
 		}
 	}
@@ -367,42 +366,98 @@ func (c *Catalog) Validate() error {
 	return nil
 }
 
-func CanDiscoverNode(cat *Catalog, nodeID NodeID, disciplines Disciplines, discovered map[NodeID]bool) error {
-	if !disciplines.IsValid() {
-		return ErrInvalidProficiency
-	}
-	node, ok := cat.Node(nodeID)
-	if !ok {
-		return ErrNodeNotFound
-	}
-	if discovered[nodeID] {
-		return ErrNodeAlreadyDiscovered
-	}
-	if node.PendingDesign {
-		return ErrNodePendingDesign
-	}
-	for _, req := range node.Requirements {
-		cur, err := disciplines.Get(req.DisciplineID)
-		if err != nil {
-			return err
+func validateTechniqueEffect(techID TechniqueID, eff TechniqueEffectDef) error {
+	switch eff.Kind {
+	case EffectWeaponStrike:
+		if eff.DamageMultiplier <= 0 {
+			return fmt.Errorf("%w: technique %q weapon_strike damage_multiplier must be > 0", ErrInvalidCatalog, techID)
 		}
-		if cur < req.MinProficiency {
-			return ErrNodeRequirementsNotMet
+		if eff.BonusArmorPen < 0 || eff.BonusArmorPen > 1 {
+			return fmt.Errorf("%w: technique %q weapon_strike bonus_armor_pen must be in [0, 1]", ErrInvalidCatalog, techID)
 		}
-	}
-	for _, preID := range node.PrerequisiteNodeIDs {
-		if !discovered[preID] {
-			return ErrNodePrerequisitesNotMet
+	case EffectSelfHeal:
+		if eff.HealAmount <= 0 {
+			return fmt.Errorf("%w: technique %q self_heal heal_amount must be > 0", ErrInvalidCatalog, techID)
 		}
+	case EffectPassiveWeaponDamage:
+		if eff.BonusDamagePercent <= 0 {
+			return fmt.Errorf("%w: technique %q passive_weapon_damage bonus_damage_percent must be > 0", ErrInvalidCatalog, techID)
+		}
+	case EffectSustainedStaminaRegen:
+		if eff.StaminaRegenMultiplier <= 0 {
+			return fmt.Errorf("%w: technique %q sustained_stamina_regen stamina_regen_multiplier must be > 0", ErrInvalidCatalog, techID)
+		}
+		if eff.FocusUpkeepPerSec < 0 {
+			return fmt.Errorf("%w: technique %q sustained_stamina_regen focus_upkeep_per_sec must be >= 0", ErrInvalidCatalog, techID)
+		}
+	default:
+		return fmt.Errorf("%w: technique %q has invalid effect kind %q", ErrInvalidCatalog, techID, eff.Kind)
 	}
 	return nil
+}
+
+func techniqueCostMultiplier(tech TechniqueDef, disc Disciplines) float64 {
+	if len(tech.DisciplineIDs) == 0 {
+		return 1.0
+	}
+	primary := tech.DisciplineIDs[0]
+	prof, err := disc.Get(primary)
+	if err != nil {
+		return 1.0
+	}
+	switch tech.Resource {
+	case ResourceStamina:
+		switch primary {
+		case DisciplineBlades:
+			if m, err := BladesStaminaCostMultiplier(prof); err == nil {
+				return m
+			}
+		case DisciplineUnarmed:
+			if m, err := UnarmedStaminaCostMultiplier(prof); err == nil {
+				return m
+			}
+		}
+	case ResourceFocus:
+		switch primary {
+		case DisciplineArcana:
+			if m, err := ArcanaFocusCostMultiplier(prof); err == nil {
+				return m
+			}
+		case DisciplineRestoration:
+			if m, err := RestorationFocusCostMultiplier(prof); err == nil {
+				return m
+			}
+		}
+	}
+	return 1.0
+}
+
+// EffectiveResourceCost returns a technique's resource cost after applying relevant
+// discipline mastery reductions (minimum 1 when base cost is positive).
+func EffectiveResourceCost(tech TechniqueDef, disc Disciplines) int32 {
+	if tech.ResourceCost <= 0 {
+		return 0
+	}
+	scaled := int32(math.Round(float64(tech.ResourceCost) * techniqueCostMultiplier(tech, disc)))
+	if scaled < 1 {
+		return 1
+	}
+	return scaled
+}
+
+// EffectiveFocusUpkeepPerSec returns a sustained technique's per-second Focus upkeep
+// after applying relevant discipline mastery reductions.
+func EffectiveFocusUpkeepPerSec(tech TechniqueDef, disc Disciplines) float64 {
+	if tech.Effect == nil || tech.Effect.FocusUpkeepPerSec <= 0 {
+		return 0
+	}
+	return tech.Effect.FocusUpkeepPerSec * techniqueCostMultiplier(tech, disc)
 }
 
 func CanDiscoverTechnique(
 	cat *Catalog,
 	techID TechniqueID,
 	disciplines Disciplines,
-	discoveredNodes map[NodeID]bool,
 	discoveredTechniques map[TechniqueID]bool,
 ) error {
 	if !disciplines.IsValid() {
@@ -415,15 +470,8 @@ func CanDiscoverTechnique(
 	if discoveredTechniques[techID] {
 		return ErrTechniqueAlreadyDiscovered
 	}
-	unlocked := false
-	for _, sourceNodeID := range cat.unlockSources[techID] {
-		if discoveredNodes[sourceNodeID] {
-			unlocked = true
-			break
-		}
-	}
-	if !unlocked {
-		return ErrTechniqueNotUnlocked
+	if tech.PendingDesign {
+		return ErrTechniquePendingDesign
 	}
 	for _, req := range tech.Requirements {
 		cur, err := disciplines.Get(req.DisciplineID)
@@ -432,6 +480,11 @@ func CanDiscoverTechnique(
 		}
 		if cur < req.MinProficiency {
 			return ErrTechniqueRequirementsMet
+		}
+	}
+	for _, preID := range tech.PrerequisiteTechniqueIDs {
+		if !discoveredTechniques[preID] {
+			return ErrTechniquePrerequisitesNotMet
 		}
 	}
 	return nil

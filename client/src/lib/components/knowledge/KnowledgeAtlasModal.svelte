@@ -1,6 +1,8 @@
 <script lang="ts">
 	import DisciplineLedgerBar from './DisciplineLedgerBar.svelte';
 	import KnowledgeGraphCanvas from './KnowledgeGraphCanvas.svelte';
+	import NodeInspectPanel from './NodeInspectPanel.svelte';
+	import SpecializationLoadoutPanel from './SpecializationLoadoutPanel.svelte';
 	import MetalButton from '#lib/components/ui/MetalButton.svelte';
 	import PlaqueHeader from '#lib/components/ui/PlaqueHeader.svelte';
 	import { catalogSnapshotToDataset } from '#lib/knowledge/catalog-adapter.ts';
@@ -15,13 +17,29 @@
 		open: boolean;
 		progression: PlayerProgressionPayload | null;
 		catalog: ProgressionCatalogSnapshot | null;
+		feedback: string;
+		feedbackKind: 'info' | 'error';
+		onDiscoverTechnique: (techniqueId: string) => void;
+		onUpdateLoadout: (techniqueIds: string[]) => void;
+		onToggleTechnique: (techniqueId: string, active: boolean) => void;
 		onClose: () => void;
 	}
 
-	let { open, progression, catalog, onClose }: Props = $props();
+	let {
+		open,
+		progression,
+		catalog,
+		feedback,
+		feedbackKind,
+		onDiscoverTechnique,
+		onUpdateLoadout,
+		onToggleTechnique,
+		onClose
+	}: Props = $props();
 
 	const controller = new KnowledgeGraphController();
 
+	let activeTab = $state<'graph' | 'loadout'>('graph');
 	let canvasWidth = $state(0);
 	let canvasHeight = $state(0);
 
@@ -36,8 +54,7 @@
 			controller.syncCharacterState({
 				isMockData: false,
 				proficiencies: progression.proficiencies,
-				discoveredNodeIds: [],
-				discoveredTechniqueIds: []
+				discoveredTechniqueIds: progression.discovered_techniques
 			});
 		}
 	});
@@ -50,10 +67,23 @@
 		return map;
 	});
 
+	let equippedLoadout = $derived(progression?.loadout ?? []);
+	let globalUsed = $derived.by(() => {
+		let sum = 0;
+		for (const id of equippedLoadout) {
+			sum += controller.dataset.techniques[id]?.globalCost ?? 0;
+		}
+		return sum;
+	});
+
+	function handleSelectAndFocus(nodeId: string) {
+		controller.focusNode(nodeId, canvasWidth, canvasHeight);
+	}
+
 	function handleSelectSector(disciplineId: string) {
 		const willActivate = controller.disciplineFilterId !== disciplineId;
 		controller.toggleDisciplineFilter(disciplineId);
-		if (willActivate) {
+		if (willActivate && activeTab === 'graph') {
 			controller.focusSector(disciplineId, canvasWidth, canvasHeight);
 		}
 	}
@@ -77,15 +107,32 @@
 		<div
 			class="fl-frame-iron-brass fl-wood flex h-[calc(100vh-1.5rem)] max-h-[920px] w-full max-w-[1440px] flex-col overflow-hidden sm:h-[calc(100vh-2.5rem)]"
 		>
-			<!-- Atlas Top Beam -->
 			<header
 				class="fl-rivet-rail flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4"
 			>
-				<PlaqueHeader title="KNOWLEDGE ATLAS" as="h2" size="sm" />
+				<div class="flex flex-wrap items-center gap-3">
+					<PlaqueHeader title="KNOWLEDGE ATLAS" as="h2" size="sm" />
+					<div class="flex items-center gap-1">
+						<MetalButton
+							variant={activeTab === 'graph' ? 'brass' : 'iron'}
+							size="sm"
+							onclick={() => (activeTab = 'graph')}
+						>
+							Knowledge Graph
+						</MetalButton>
+						<MetalButton
+							variant={activeTab === 'loadout' ? 'brass' : 'iron'}
+							size="sm"
+							onclick={() => (activeTab = 'loadout')}
+						>
+							Loadout ({equippedLoadout.length}/5)
+						</MetalButton>
+					</div>
+				</div>
+
 				<MetalButton variant="crimson" size="sm" onclick={onClose}>Close</MetalButton>
 			</header>
 
-			<!-- 9-Discipline Ledger Bar -->
 			<DisciplineLedgerBar
 				disciplines={controller.dataset.disciplines}
 				proficiencies={controller.characterState.proficiencies}
@@ -93,46 +140,74 @@
 				activeFilterId={controller.disciplineFilterId}
 				highestStratum={controller.highestStratum}
 				globalCapacity={progression?.global_capacity ?? controller.globalCapacity}
+				{globalUsed}
 				discoveredNodeCount={controller.discoveredNodeCount}
 				totalNodeCount={controller.dataset.nodes.length}
 				onToggleFilter={handleSelectSector}
 				onClearFilter={controller.clearDisciplineFilter}
 			/>
 
-			<!-- Main Atlas Body -->
-			<div class="min-h-[340px] min-w-0 flex-1 p-2">
-				<KnowledgeGraphCanvas
-					nodes={controller.dataset.nodes}
-					connections={controller.dataset.connections}
-					layout={controller.layout}
+			{#if activeTab === 'graph'}
+				<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px]">
+					<div class="min-h-[340px] min-w-0 p-2">
+						<KnowledgeGraphCanvas
+							nodes={controller.dataset.nodes}
+							connections={controller.dataset.connections}
+							layout={controller.layout}
+							{disciplinesById}
+							evaluatedNodes={controller.evaluatedNodes}
+							proficiencies={controller.characterState.proficiencies}
+							highestStratum={controller.highestStratum}
+							globalCapacity={progression?.global_capacity ?? controller.globalCapacity}
+							selectedNodeId={controller.selectedNodeId}
+							hoveredNodeId={controller.hoveredNodeId}
+							connectedNodeIds={controller.connectedNodeIds}
+							disciplineFilterId={controller.disciplineFilterId}
+							panX={controller.panX}
+							panY={controller.panY}
+							zoom={controller.zoom}
+							onPanBy={controller.panBy}
+							onZoomAtPoint={controller.zoomAtPoint}
+							onZoomIn={controller.zoomIn}
+							onZoomOut={controller.zoomOut}
+							onInitViewport={controller.initViewport}
+							onFit={controller.fitToViewport}
+							onSelectNode={controller.selectNode}
+							onSelectSector={handleSelectSector}
+							onResetHub={handleResetHub}
+							onHoverNode={controller.setHoveredNode}
+							onResize={(w, h) => {
+								canvasWidth = w;
+								canvasHeight = h;
+							}}
+						/>
+					</div>
+
+					<NodeInspectPanel
+						selectedNode={controller.selectedNode}
+						{disciplinesById}
+						{feedback}
+						{feedbackKind}
+						onSelectNode={handleSelectAndFocus}
+						{onDiscoverTechnique}
+					/>
+				</div>
+			{:else}
+				<SpecializationLoadoutPanel
+					techniquesById={controller.dataset.techniques}
 					{disciplinesById}
-					evaluatedNodes={controller.evaluatedNodes}
 					proficiencies={controller.characterState.proficiencies}
-					highestStratum={controller.highestStratum}
 					globalCapacity={progression?.global_capacity ?? controller.globalCapacity}
-					selectedNodeId={controller.selectedNodeId}
-					hoveredNodeId={controller.hoveredNodeId}
-					connectedNodeIds={controller.connectedNodeIds}
-					disciplineFilterId={controller.disciplineFilterId}
-					panX={controller.panX}
-					panY={controller.panY}
-					zoom={controller.zoom}
-					onPanBy={controller.panBy}
-					onZoomAtPoint={controller.zoomAtPoint}
-					onZoomIn={controller.zoomIn}
-					onZoomOut={controller.zoomOut}
-					onInitViewport={controller.initViewport}
-					onFit={controller.fitToViewport}
-					onSelectNode={controller.selectNode}
-					onSelectSector={handleSelectSector}
-					onResetHub={handleResetHub}
-					onHoverNode={controller.setHoveredNode}
-					onResize={(w, h) => {
-						canvasWidth = w;
-						canvasHeight = h;
-					}}
+					discoveredTechniqueIds={controller.characterState.discoveredTechniqueIds}
+					{equippedLoadout}
+					equippedStatus={progression?.equipped_status ?? []}
+					atPlaceOfContemplation={progression?.at_place_of_contemplation ?? false}
+					{feedback}
+					{feedbackKind}
+					onSaveLoadout={onUpdateLoadout}
+					{onToggleTechnique}
 				/>
-			</div>
+			{/if}
 		</div>
 	</div>
 {/if}

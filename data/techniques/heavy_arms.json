@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "discipline": "heavy_arms",
+  "techniques": [
+    {
+      "id": "overhead_smash",
+      "name": "Overhead Smash",
+      "short_summary": "Crushing two-handed downward blow.",
+      "description": "Queues a crushing heavy-weapon blow that punches through armor.",
+      "discipline_requirements": [{ "discipline_id": "heavy_arms", "min_proficiency": 0 }],
+      "prerequisite_technique_ids": [],
+      "lifecycle": "one_time",
+      "resource": "stamina",
+      "resource_cost": 22,
+      "cooldown_ms": 6000,
+      "global_cost": 12,
+      "discipline_allocations": [],
+      "required_weapon_disciplines": ["heavy_arms"],
+      "effect_summary": "Next heavy swing deals 150% damage with +15% armor penetration.",
+      "effect": {
+        "kind": "weapon_strike",
+        "damage_multiplier": 1.5,
+        "bonus_armor_pen": 0.15
+      }
+    }
+  ]
+}

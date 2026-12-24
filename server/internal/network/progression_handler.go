@@ -35,47 +35,6 @@ func newProgressionCatalogHandler(cat *progression.Catalog) *progressionCatalogH
 			Theme:         sm.Theme,
 		}
 	}
-	nodes := make([]protocol.KnowledgeNodeSnapshot, len(cat.Nodes))
-	for i, n := range cat.Nodes {
-		dIDs := make([]string, len(n.DisciplineIDs))
-		for j, id := range n.DisciplineIDs {
-			dIDs[j] = string(id)
-		}
-		reqs := make([]protocol.DisciplineRequirementSnapshot, len(n.Requirements))
-		for j, r := range n.Requirements {
-			reqs[j] = protocol.DisciplineRequirementSnapshot{
-				DisciplineID:   string(r.DisciplineID),
-				MinProficiency: r.MinProficiency,
-			}
-		}
-		prereqs := make([]string, len(n.PrerequisiteNodeIDs))
-		for j, id := range n.PrerequisiteNodeIDs {
-			prereqs[j] = string(id)
-		}
-		related := make([]string, len(n.RelatedNodeIDs))
-		for j, id := range n.RelatedNodeIDs {
-			related[j] = string(id)
-		}
-		techs := make([]string, len(n.TechniqueIDs))
-		for j, id := range n.TechniqueIDs {
-			techs[j] = string(id)
-		}
-		nodes[i] = protocol.KnowledgeNodeSnapshot{
-			ID:                  string(n.ID),
-			Name:                n.Name,
-			ShortSummary:        n.ShortSummary,
-			Description:         n.Description,
-			Stratum:             n.Stratum.String(),
-			IsPassive:           n.IsPassive,
-			PendingDesign:       n.PendingDesign,
-			DisciplineIDs:       dIDs,
-			SeamID:              string(n.SeamID),
-			Requirements:        reqs,
-			PrerequisiteNodeIDs: prereqs,
-			RelatedNodeIDs:      related,
-			TechniqueIDs:        techs,
-		}
-	}
 	techs := make([]protocol.TechniqueDefSnapshot, 0, len(cat.Techniques))
 	for _, t := range cat.Techniques {
 		dIDs := make([]string, len(t.DisciplineIDs))
@@ -89,6 +48,14 @@ func newProgressionCatalogHandler(cat *progression.Catalog) *progressionCatalogH
 				MinProficiency: r.MinProficiency,
 			}
 		}
+		prereqs := make([]string, len(t.PrerequisiteTechniqueIDs))
+		for j, id := range t.PrerequisiteTechniqueIDs {
+			prereqs[j] = string(id)
+		}
+		related := make([]string, len(t.RelatedTechniqueIDs))
+		for j, id := range t.RelatedTechniqueIDs {
+			related[j] = string(id)
+		}
 		allocs := make([]protocol.DisciplineAllocationSnapshot, len(t.Allocations))
 		for j, a := range t.Allocations {
 			allocs[j] = protocol.DisciplineAllocationSnapshot{
@@ -100,17 +67,31 @@ func newProgressionCatalogHandler(cat *progression.Catalog) *progressionCatalogH
 		for j, id := range t.RequiredWeaponDisciplines {
 			reqW[j] = string(id)
 		}
+		effectKind := ""
+		if t.Effect != nil {
+			effectKind = string(t.Effect.Kind)
+		}
 		techs = append(techs, protocol.TechniqueDefSnapshot{
 			ID:                        string(t.ID),
 			Name:                      t.Name,
+			ShortSummary:              t.ShortSummary,
 			Description:               t.Description,
+			Stratum:                   t.Stratum.String(),
+			SeamID:                    string(t.SeamID),
+			PendingDesign:             t.PendingDesign,
 			DisciplineIDs:             dIDs,
 			Requirements:              reqs,
+			PrerequisiteTechniqueIDs:  prereqs,
+			RelatedTechniqueIDs:       related,
 			Lifecycle:                 string(t.Lifecycle),
 			Resource:                  string(t.Resource),
+			ResourceCost:              t.ResourceCost,
+			CooldownMs:                t.CooldownMs,
 			GlobalCost:                t.GlobalCost,
 			Allocations:               allocs,
 			RequiredWeaponDisciplines: reqW,
+			EffectKind:                effectKind,
+			EffectSummary:             t.EffectSummary,
 			EffectDefined:             t.EffectDefined,
 		})
 	}
@@ -118,7 +99,6 @@ func newProgressionCatalogHandler(cat *progression.Catalog) *progressionCatalogH
 		catalog: protocol.ProgressionCatalogSnapshot{
 			Disciplines: discs,
 			Seams:       seams,
-			Nodes:       nodes,
 			Techniques:  techs,
 		},
 	}

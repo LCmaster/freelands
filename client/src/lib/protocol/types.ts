@@ -135,6 +135,7 @@ export interface PlayerResourcesPayload {
 	stage_id: string;
 	entity_id: string;
 	stamina?: ResourceSnapshot;
+	focus?: ResourceSnapshot;
 }
 
 export interface AttackStartedPayload {
@@ -272,15 +273,6 @@ export interface MerchantResponsePayload {
 	offers: MerchantOfferSnapshot[];
 }
 
-export interface KnowledgeDiscoverRequestPayload {
-	node_id: string;
-}
-
-export interface KnowledgeDiscoverResponsePayload {
-	node_id: string;
-	success: boolean;
-}
-
 export interface TechniqueDiscoverRequestPayload {
 	technique_id: string;
 }
@@ -307,6 +299,18 @@ export interface TechniqueToggleRequestPayload {
 export interface TechniqueToggleResponsePayload {
 	technique_id: string;
 	active: boolean;
+}
+
+export interface TechniqueUseRequestPayload {
+	technique_id: string;
+}
+
+export interface TechniqueUseResponsePayload {
+	technique_id: string;
+	queued?: boolean;
+	active?: boolean;
+	cooldown_ms?: number;
+	restored_health?: number;
 }
 
 export interface MasteryEffectSnapshot {
@@ -356,40 +360,33 @@ export interface DisciplineAllocationSnapshot {
 	amount: number;
 }
 
-export interface KnowledgeNodeSnapshot {
-	id: string;
-	name: string;
-	short_summary: string;
-	description: string;
-	stratum: string;
-	is_passive?: boolean;
-	pending_design?: boolean;
-	discipline_ids: string[];
-	seam_id?: string;
-	discipline_requirements: DisciplineRequirementSnapshot[];
-	prerequisite_node_ids: string[];
-	related_node_ids?: string[];
-	technique_ids: string[];
-}
-
 export interface TechniqueDefSnapshot {
 	id: string;
 	name: string;
+	short_summary?: string;
 	description: string;
+	stratum?: string;
+	seam_id?: string;
+	pending_design?: boolean;
 	discipline_ids: string[];
 	discipline_requirements: DisciplineRequirementSnapshot[];
+	prerequisite_technique_ids: string[];
+	related_technique_ids?: string[];
 	lifecycle: string;
 	resource: string;
+	resource_cost?: number;
+	cooldown_ms?: number;
 	global_cost: number;
 	discipline_allocations: DisciplineAllocationSnapshot[];
 	required_weapon_disciplines?: string[];
+	effect_kind?: string;
+	effect_summary?: string;
 	effect_defined: boolean;
 }
 
 export interface ProgressionCatalogSnapshot {
 	disciplines: DisciplineMetaSnapshot[];
 	seams: SeamDefSnapshot[];
-	nodes: KnowledgeNodeSnapshot[];
 	techniques: TechniqueDefSnapshot[];
 }
 
@@ -400,11 +397,12 @@ export interface PlayerProgressionPayload {
 	highest_stratum: string;
 	global_capacity: number;
 	masteries: DisciplineMasterySnapshot[];
-	discovered_nodes: string[];
 	discovered_techniques: string[];
 	loadout: string[];
 	equipped_status: EquippedTechniqueStatusSnapshot[];
 	at_place_of_contemplation: boolean;
+	queued_technique_id?: string;
+	cooldowns_ms?: Record<string, number>;
 	catalog?: ProgressionCatalogSnapshot;
 }
 
@@ -485,12 +483,6 @@ export type ClientRequest =
 	  }
 	| {
 			type: 'request';
-			action: typeof Action.KnowledgeDiscover;
-			request_id?: string;
-			payload: KnowledgeDiscoverRequestPayload;
-	  }
-	| {
-			type: 'request';
 			action: typeof Action.TechniqueDiscover;
 			request_id?: string;
 			payload: TechniqueDiscoverRequestPayload;
@@ -506,6 +498,12 @@ export type ClientRequest =
 			action: typeof Action.TechniqueToggle;
 			request_id?: string;
 			payload: TechniqueToggleRequestPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.TechniqueUse;
+			request_id?: string;
+			payload: TechniqueUseRequestPayload;
 	  };
 
 export type ServerMessage =
@@ -577,12 +575,6 @@ export type ServerMessage =
 	  }
 	| {
 			type: 'response';
-			action: typeof Action.KnowledgeDiscover;
-			request_id?: string;
-			payload: KnowledgeDiscoverResponsePayload;
-	  }
-	| {
-			type: 'response';
 			action: typeof Action.TechniqueDiscover;
 			request_id?: string;
 			payload: TechniqueDiscoverResponsePayload;
@@ -598,6 +590,12 @@ export type ServerMessage =
 			action: typeof Action.TechniqueToggle;
 			request_id?: string;
 			payload: TechniqueToggleResponsePayload;
+	  }
+	| {
+			type: 'response';
+			action: typeof Action.TechniqueUse;
+			request_id?: string;
+			payload: TechniqueUseResponsePayload;
 	  }
 	| {
 			type: 'response';

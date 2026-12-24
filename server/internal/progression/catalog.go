@@ -1,341 +1,191 @@
 package progression
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 )
 
-type pureNodeSpec struct {
-	name      string
-	req       uint16
-	isPassive bool
+const catalogSchemaVersion = 1
+
+type techniqueCatalogFile struct {
+	Version    int            `json:"version"`
+	Discipline string         `json:"discipline"`
+	Techniques []TechniqueDef `json:"techniques"`
 }
 
-type seamNodeSpec struct {
-	name      string
-	req       uint16
-	isPassive bool
-}
-
-func slugify(name string) string {
-	var b strings.Builder
-	lastUnderscore := true
-	for _, r := range strings.ToLower(name) {
-		if r == '\'' {
-			continue
-		}
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-			lastUnderscore = false
-		} else if !lastUnderscore {
-			b.WriteByte('_')
-			lastUnderscore = true
-		}
+func decodeStrictJSON(raw []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
 	}
-	return strings.TrimRight(b.String(), "_")
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("unexpected trailing JSON content")
+	}
+	return nil
 }
 
-var defaultPureSpecs = map[DisciplineID][]pureNodeSpec{
-	DisciplineHeavyArms: {
-		{name: "Cleave", req: 0},
-		{name: "Overhead Smash", req: 87},
-		{name: "Iron Grip", req: 146, isPassive: true},
-		{name: "Sundering Blow", req: 214},
-		{name: "Sweeping Arc", req: 312},
-		{name: "Earthshaker", req: 418},
-		{name: "Momentum Carry", req: 513, isPassive: true},
-		{name: "Crushing Verdict", req: 664},
-		{name: "Titan's Fall", req: 857},
-	},
-	DisciplineBlades: {
-		{name: "Quick Slash", req: 0},
-		{name: "Feint", req: 92},
-		{name: "Edge Alignment", req: 154, isPassive: true},
-		{name: "Riposte", req: 263},
-		{name: "Lunge", req: 348},
-		{name: "Flowing Cut", req: 456},
-		{name: "Disrupting Strike", req: 558},
-		{name: "Thousand Cuts", req: 672},
-		{name: "Master Stroke", req: 861},
-	},
-	DisciplineStealth: {
-		{name: "Low Profile", req: 0},
-		{name: "Distract", req: 61},
-		{name: "Soft Step", req: 118, isPassive: true},
-		{name: "Smoke Veil", req: 209},
-		{name: "Backstab", req: 307},
-		{name: "Shadow Step", req: 414},
-		{name: "Blindspot", req: 546, isPassive: true},
-		{name: "Vanish", req: 694},
-		{name: "Phantom Presence", req: 893},
-	},
-	DisciplineMarksmanship: {
-		{name: "Steady Aim", req: 0},
-		{name: "Snap Shot", req: 84},
-		{name: "Breath Control", req: 141, isPassive: true},
-		{name: "Piercing Arrow", req: 246},
-		{name: "Pinning Shot", req: 354},
-		{name: "Volley", req: 443},
-		{name: "Ricochet", req: 516},
-		{name: "Deadeye", req: 658},
-		{name: "Heartseeker", req: 847},
-	},
-	DisciplineWildcraft: {
-		{name: "Track Spoor", req: 0},
-		{name: "Forage", req: 54},
-		{name: "Trail Sense", req: 149, isPassive: true},
-		{name: "Snare", req: 207},
-		{name: "Herbal Poultice", req: 296},
-		{name: "Camouflage", req: 409},
-		{name: "Beast Call", req: 508},
-		{name: "Briar Surge", req: 706},
-		{name: "Apex Instinct", req: 914},
-	},
-	DisciplineArtifice: {
-		{name: "Caltrops", req: 0},
-		{name: "Oil Flask", req: 96},
-		{name: "Field Repair", req: 157, isPassive: true},
-		{name: "Flash Powder", req: 242},
-		{name: "Tripwire", req: 316},
-		{name: "Alchemical Bomb", req: 462},
-		{name: "Clockwork Decoy", req: 544},
-		{name: "Volatile Coating", req: 667},
-		{name: "Masterwork Detonation", req: 853},
-	},
-	DisciplineArcana: {
-		{name: "Spark", req: 0},
-		{name: "Light Orb", req: 57},
-		{name: "Mana Sense", req: 114, isPassive: true},
-		{name: "Arcane Bolt", req: 211},
-		{name: "Force Push", req: 344},
-		{name: "Blink", req: 417},
-		{name: "Spell Ward", req: 552},
-		{name: "Rift Tear", req: 689},
-		{name: "Astral Convergence", req: 904},
-	},
-	DisciplineRestoration: {
-		{name: "Mend", req: 0},
-		{name: "Soothe", req: 93},
-		{name: "Second Wind", req: 152, isPassive: true},
-		{name: "Purify", req: 248},
-		{name: "Revitalize", req: 357},
-		{name: "Sanctuary", req: 451},
-		{name: "Lifebond", req: 563},
-		{name: "Mass Renewal", req: 714},
-		{name: "Miracle of Breath", req: 911},
-	},
-}
-
-var defaultSeamSpecs = map[SeamID][]seamNodeSpec{
-	"blades__stealth": {
-		{name: "Hamstring", req: 256},
-		{name: "Throat Cut", req: 349},
-		{name: "Vital Strike", req: 458},
-		{name: "Dance of Shadows", req: 848},
-	},
-	"stealth__marksmanship": {
-		{name: "Silent Draw", req: 208},
-		{name: "Ambush Shot", req: 311},
-		{name: "Ghost Arrow", req: 406},
-		{name: "Unseen Execution", req: 812},
-	},
-	"marksmanship__wildcraft": {
-		{name: "Barbed Arrow", req: 247},
-		{name: "Hunter's Mark", req: 346},
-		{name: "Thorn Volley", req: 454},
-		{name: "Windrunner's Eye", req: 856},
-	},
-	"wildcraft__artifice": {
-		{name: "Venomous Snare", req: 216},
-		{name: "Spore Flask", req: 309},
-		{name: "Acidic Briar", req: 512},
-		{name: "Plague Alchemist", req: 896},
-	},
-	"artifice__arcana": {
-		{name: "Runed Caltrops", req: 253},
-		{name: "Mana Vial", req: 351},
-		{name: "Arcane Mine", req: 448},
-		{name: "Aether Construct", req: 844},
-	},
-	"arcana__restoration": {
-		{name: "Mana Mend", req: 204},
-		{name: "Ward of Light", req: 297},
-		{name: "Leyline Sanctuary", req: 496},
-		{name: "Conduit of Grace", req: 903},
-	},
-}
-
-func formatTenths(v uint16) string {
-	return fmt.Sprintf("%d.%d", v/10, v%10)
-}
-
-func pureNodeStrata() [9]Stratum {
-	return [9]Stratum{Novice, Novice, Novice, Apprentice, Apprentice, Adept, Adept, Veteran, Elite}
-}
-
-func seamNodeStrata() [4]Stratum {
-	return [4]Stratum{Apprentice, Apprentice, Adept, Elite}
-}
-
-// DefaultCatalog constructs and validates the canonical 117-node M4 knowledge graph.
-// Unarmed pure nodes (9) and the three redesigned seams (12) are preserved structurally
-// with PendingDesign = true and no invented content or requirements.
+// DefaultCatalog returns the canonical 9-discipline, 9-seam progression catalog
+// with an empty technique registry.
 func DefaultCatalog() *Catalog {
-	meta := AllDisciplineMeta()
-	metaByID := make(map[DisciplineID]DisciplineMeta, 9)
-	for _, m := range meta {
-		metaByID[m.ID] = m
-	}
-
-	nodes := make([]KnowledgeNode, 0, 117)
-	pureIDsByDisc := make(map[DisciplineID][]NodeID, 9)
-	pendingPureStrata := pureNodeStrata()
-
-	for _, dID := range AllDisciplines() {
-		dm := metaByID[dID]
-		specs, defined := defaultPureSpecs[dID]
-		if !defined {
-			ids := make([]NodeID, 9)
-			for i := 0; i < 9; i++ {
-				id := NodeID(fmt.Sprintf("%s_pending_%d", dID, i+1))
-				ids[i] = id
-				st := pendingPureStrata[i]
-				nodes = append(nodes, KnowledgeNode{
-					ID:                  id,
-					Name:                fmt.Sprintf("%s Node %d (Pending)", dm.Name, i+1),
-					ShortSummary:        "Pending design — final node definition and requirements are not yet finalized.",
-					Description:         fmt.Sprintf("Structural %s %s slot preserved in the 117-node knowledge graph. Final name, requirements, and linked techniques await design approval.", dm.Name, st.String()),
-					Stratum:             st,
-					PendingDesign:       true,
-					DisciplineIDs:       []DisciplineID{dID},
-					Requirements:        nil,
-					PrerequisiteNodeIDs: nil,
-					TechniqueIDs:        nil,
-				})
-			}
-			pureIDsByDisc[dID] = ids
-			continue
-		}
-
-		ids := make([]NodeID, len(specs))
-		for i, spec := range specs {
-			ids[i] = NodeID(fmt.Sprintf("%s_%s", dID, slugify(spec.name)))
-		}
-		pureIDsByDisc[dID] = ids
-
-		for i, spec := range specs {
-			st, _ := StratumFor(spec.req)
-			var prereqs []NodeID
-			var related []NodeID
-			if i == 1 || i == 2 {
-				prereqs = []NodeID{ids[0]}
-			} else if i == 3 {
-				prereqs = []NodeID{ids[1], ids[2]}
-			} else if i == 4 {
-				prereqs = []NodeID{ids[3]}
-			} else if i == 5 || i == 6 {
-				prereqs = []NodeID{ids[4]}
-			} else if i == 7 {
-				prereqs = []NodeID{ids[5], ids[6]}
-			} else if i == 8 {
-				prereqs = []NodeID{ids[7]}
-			}
-			if i == 2 {
-				related = []NodeID{ids[1]}
-			}
-			displayReq := formatTenths(spec.req)
-			passiveText := ""
-			if spec.isPassive {
-				passiveText = " Classified as a passive (P) node."
-			}
-			nodes = append(nodes, KnowledgeNode{
-				ID:                  ids[i],
-				Name:                spec.name,
-				ShortSummary:        fmt.Sprintf("%s discovery node (req. %s).", dm.Name, displayReq),
-				Description:         fmt.Sprintf("%s knowledge node requiring %s proficiency %s.%s", dm.Name, dm.Name, displayReq, passiveText),
-				Stratum:             st,
-				IsPassive:           spec.isPassive,
-				DisciplineIDs:       []DisciplineID{dID},
-				Requirements:        []DisciplineRequirement{{DisciplineID: dID, MinProficiency: spec.req}},
-				PrerequisiteNodeIDs: prereqs,
-				RelatedNodeIDs:      related,
-				TechniqueIDs:        nil,
-			})
-		}
-	}
-
-	pendingSeamStrata := seamNodeStrata()
-	for _, seam := range AllSeams() {
-		leftMeta := metaByID[seam.LeftID]
-		rightMeta := metaByID[seam.RightID]
-		specs, defined := defaultSeamSpecs[seam.ID]
-		if !defined {
-			for i := 0; i < 4; i++ {
-				st := pendingSeamStrata[i]
-				nodes = append(nodes, KnowledgeNode{
-					ID:            NodeID(fmt.Sprintf("seam_%s_pending_%d", seam.ID, i+1)),
-					Name:          fmt.Sprintf("%s %d (Pending)", seam.ArchetypeName, i+1),
-					ShortSummary:  "Pending redesign — Defense replacement seam node awaits finalization.",
-					Description:   fmt.Sprintf("Structural %s — %s (%s) %s slot preserved in the 117-node knowledge graph. Final content and requirements await design approval.", leftMeta.Name, rightMeta.Name, seam.ArchetypeName, st.String()),
-					Stratum:       st,
-					PendingDesign: true,
-					DisciplineIDs: []DisciplineID{seam.LeftID, seam.RightID},
-					SeamID:        seam.ID,
-				})
-			}
-			continue
-		}
-
-		leftIDs := pureIDsByDisc[seam.LeftID]
-		rightIDs := pureIDsByDisc[seam.RightID]
-		seamIDs := make([]NodeID, len(specs))
-		for i, spec := range specs {
-			seamIDs[i] = NodeID(fmt.Sprintf("seam_%s_%s", seam.ID, slugify(spec.name)))
-		}
-		for i, spec := range specs {
-			st, _ := StratumFor(spec.req)
-			var prereqs []NodeID
-			var related []NodeID
-			switch i {
-			case 0:
-				prereqs = []NodeID{leftIDs[1], rightIDs[1]}
-			case 1:
-				prereqs = []NodeID{seamIDs[0]}
-			case 2:
-				prereqs = []NodeID{seamIDs[1]}
-			case 3:
-				prereqs = []NodeID{seamIDs[2], leftIDs[7], rightIDs[7]}
-				related = []NodeID{leftIDs[8], rightIDs[8]}
-			}
-			displayReq := formatTenths(spec.req)
-			nodes = append(nodes, KnowledgeNode{
-				ID:            seamIDs[i],
-				Name:          spec.name,
-				ShortSummary:  fmt.Sprintf("%s seam node (req. %s in both).", seam.ArchetypeName, displayReq),
-				Description:   fmt.Sprintf("Adjacent-seam node on %s — %s (%s: %s). Independently requires %s %s and %s %s.", leftMeta.Name, rightMeta.Name, seam.ArchetypeName, seam.Theme, leftMeta.Name, displayReq, rightMeta.Name, displayReq),
-				Stratum:       st,
-				IsPassive:     spec.isPassive,
-				DisciplineIDs: []DisciplineID{seam.LeftID, seam.RightID},
-				SeamID:        seam.ID,
-				Requirements: []DisciplineRequirement{
-					{DisciplineID: seam.LeftID, MinProficiency: spec.req},
-					{DisciplineID: seam.RightID, MinProficiency: spec.req},
-				},
-				PrerequisiteNodeIDs: prereqs,
-				RelatedNodeIDs:      related,
-				TechniqueIDs:        nil,
-			})
-		}
-	}
-
 	cat := &Catalog{
 		Disciplines: AllDisciplineMeta(),
 		Seams:       AllSeams(),
-		Nodes:       nodes,
 		Techniques:  make(map[TechniqueID]TechniqueDef),
 	}
 	if err := cat.Validate(); err != nil {
 		panic(fmt.Sprintf("invalid default progression catalog: %v", err))
 	}
 	return cat
+}
+
+// LoadCatalog recursively reads and strictly validates technique files under
+// `<dataDir>/techniques/`.
+//
+// Canonical technique IDs are path-derived like `data/items/`:
+//   - `<dataDir>/techniques/blades.json` with id `"quick_slash"` -> `"/blades/quick_slash"`
+//   - `<dataDir>/techniques/seams/blades__stealth.json` with id `"hamstring"` -> `"/seams/blades__stealth/hamstring"`
+func LoadCatalog(dataDir string) (*Catalog, error) {
+	root := filepath.Join(dataDir, "techniques")
+	info, err := os.Stat(root)
+	if err != nil {
+		return nil, fmt.Errorf("stat %q: %w", root, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%q is not a directory", root)
+	}
+
+	var files []string
+	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".json") {
+			return nil
+		}
+		files = append(files, path)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("walk %q: %w", root, err)
+	}
+	slices.Sort(files)
+
+	techs := make(map[TechniqueID]TechniqueDef)
+	for _, path := range files {
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return nil, fmt.Errorf("rel %q: %w", path, err)
+		}
+		relSlash := filepath.ToSlash(rel)
+		namespace := "/" + strings.TrimSuffix(relSlash, ".json")
+
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %q: %w", path, err)
+		}
+		var tf techniqueCatalogFile
+		if err := decodeStrictJSON(raw, &tf); err != nil {
+			return nil, fmt.Errorf("parse %q: %w", path, err)
+		}
+		if tf.Version != catalogSchemaVersion {
+			return nil, fmt.Errorf("%q: unsupported version %d", path, tf.Version)
+		}
+		if tf.Discipline == "" {
+			return nil, fmt.Errorf("%w: %q: missing discipline header", ErrInvalidCatalog, path)
+		}
+
+		var headerDisciplines []DisciplineID
+		var headerSeam SeamID
+		if IsValidDiscipline(DisciplineID(tf.Discipline)) {
+			expectedRel := tf.Discipline + ".json"
+			if relSlash != expectedRel {
+				return nil, fmt.Errorf("%w: %q: discipline %q must live at %q", ErrInvalidCatalog, path, tf.Discipline, expectedRel)
+			}
+			headerDisciplines = []DisciplineID{DisciplineID(tf.Discipline)}
+		} else if seam, ok := FindSeamByID(SeamID(tf.Discipline)); ok {
+			expectedRel := "seams/" + string(seam.ID) + ".json"
+			if relSlash != expectedRel {
+				return nil, fmt.Errorf("%w: %q: seam %q must live at %q", ErrInvalidCatalog, path, tf.Discipline, expectedRel)
+			}
+			headerDisciplines = []DisciplineID{seam.LeftID, seam.RightID}
+			headerSeam = seam.ID
+		} else {
+			return nil, fmt.Errorf("%w: %q: unknown discipline or seam %q", ErrInvalidCatalog, path, tf.Discipline)
+		}
+
+		for _, t := range tf.Techniques {
+			if t.ID == "" {
+				return nil, fmt.Errorf("%w: %q: technique id cannot be empty", ErrInvalidCatalog, path)
+			}
+			if strings.Contains(string(t.ID), "/") {
+				return nil, fmt.Errorf("%w: %q: local technique id %q must not contain '/'", ErrInvalidCatalog, path, t.ID)
+			}
+			fullID := TechniqueID(namespace + "/" + string(t.ID))
+			if _, dup := techs[fullID]; dup {
+				return nil, fmt.Errorf("%w: %q: duplicate technique id %q", ErrInvalidCatalog, path, fullID)
+			}
+
+			if len(t.DisciplineIDs) == 0 {
+				t.DisciplineIDs = slices.Clone(headerDisciplines)
+			} else if !slices.Equal(t.DisciplineIDs, headerDisciplines) {
+				return nil, fmt.Errorf("%w: %q: technique %q discipline_ids %v do not match header %v", ErrInvalidCatalog, path, t.ID, t.DisciplineIDs, headerDisciplines)
+			}
+			if t.SeamID == "" {
+				t.SeamID = headerSeam
+			} else if t.SeamID != headerSeam {
+				return nil, fmt.Errorf("%w: %q: technique %q seam_id %q does not match header %q", ErrInvalidCatalog, path, t.ID, t.SeamID, headerSeam)
+			}
+
+			if t.Stratum == 0 {
+				if len(t.Requirements) > 0 {
+					var maxReq uint16
+					for _, r := range t.Requirements {
+						if r.MinProficiency > maxReq {
+							maxReq = r.MinProficiency
+						}
+					}
+					st, err := StratumFor(maxReq)
+					if err != nil {
+						return nil, fmt.Errorf("%w: %q: technique %q: %v", ErrInvalidCatalog, path, t.ID, err)
+					}
+					t.Stratum = st
+				} else {
+					t.Stratum = Novice
+				}
+			}
+
+			if t.Requirements == nil {
+				t.Requirements = []DisciplineRequirement{}
+			}
+			if t.Allocations == nil {
+				t.Allocations = []DisciplineAllocation{}
+			}
+			if t.PrerequisiteTechniqueIDs == nil {
+				t.PrerequisiteTechniqueIDs = []TechniqueID{}
+			}
+			if t.RelatedTechniqueIDs == nil {
+				t.RelatedTechniqueIDs = []TechniqueID{}
+			}
+			t.ID = fullID
+			t.EffectDefined = t.Effect != nil
+			techs[fullID] = t
+		}
+	}
+
+	cat := &Catalog{
+		Disciplines: AllDisciplineMeta(),
+		Seams:       AllSeams(),
+		Techniques:  techs,
+	}
+	if err := cat.Validate(); err != nil {
+		return nil, err
+	}
+	return cat, nil
 }

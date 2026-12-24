@@ -48,7 +48,7 @@ export class KnowledgeGraphController {
 	);
 	highestStratum = $derived(getHighestStratum(this.characterState.proficiencies));
 	globalCapacity = $derived(getGlobalCapacityForStratum(this.highestStratum));
-	discoveredNodeCount = $derived(this.characterState.discoveredNodeIds.length);
+	discoveredNodeCount = $derived(this.characterState.discoveredTechniqueIds.length);
 	availableNodeCount = $derived(
 		Object.values(this.evaluatedNodes).filter((entry) => entry.state === 'available').length
 	);
@@ -56,7 +56,7 @@ export class KnowledgeGraphController {
 	syncDataset(nextDataset: KnowledgeGraphDataset): void {
 		this.dataset = nextDataset;
 		if (!nextDataset.nodes.some((n) => n.id === this.selectedNodeId)) {
-			this.selectedNodeId = nextDataset.nodes[0]?.id ?? '';
+			this.selectedNodeId = '';
 		}
 	}
 

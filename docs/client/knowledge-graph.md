@@ -1,6 +1,6 @@
 # Client Knowledge Graph Interface
 
-**Status:** Client-side prototype using local mock data (no server integration yet; pending `Defense` → `Unarmed` code/data migration)  
+**Status:** Integrated with server-side M4 progression (`player.progression`, `technique.discover`, `loadout.update`, `technique.use`)  
 **Scope:** SvelteKit/TypeScript UI for exploring the Freelands Knowledge Atlas  
 **Related:** [Game Design Document §5](../GDD.md#5-character-progression)
 
@@ -12,13 +12,21 @@ All knowledge-graph code is isolated under `client/src/lib/knowledge/` and `clie
 
 | Layer | File | Responsibility |
 |---|---|---|
-| **View models** | [`types.ts`](../../client/src/lib/knowledge/types.ts) | Client-side TypeScript types for disciplines, nodes, connections, techniques, character state, and evaluated previews. Not a final wire protocol. |
+| **View models** | [`types.ts`](../../client/src/lib/knowledge/types.ts) | Client-side TypeScript types for disciplines, nodes, connections, techniques, character state (`discoveredTechniqueIds`), and evaluated previews. |
+| **Catalog adapter** | [`catalog-adapter.ts`](../../client/src/lib/knowledge/catalog-adapter.ts) | Maps authoritative `ProgressionCatalogSnapshot.techniques` directly into 1:1 radial graph nodes and prerequisite/related connections. |
 | **Radial layout engine** | [`radial-layout.ts`](../../client/src/lib/knowledge/radial-layout.ts) | Input-order-independent 9-sector radial discipline wheel algorithm (40° closed ring, monotonic radius derived from exact proficiency requirement, 5 stratum boundary rings, adjacent seam placement, orbital cross-discipline Bézier arcs, sector focus bounds). |
-| **Evaluation & formatting** | [`evaluation.ts`](../../client/src/lib/knowledge/evaluation.ts) | Pure functions (no Svelte/DOM imports) for integer-tenths proficiency formatting (`0–999` internal → `0.0–99.9` client display), Stratum derivation, global capacity calculation, node requirement evaluation, independent technique checks, neighbor lookups, and graph bounds. |
-| **Dataset** | [`mock-data.ts`](../../client/src/lib/knowledge/mock-data.ts) | Local 117-node mock dataset (81 pure + 36 seam, non-uniform 0–999 integers, passive `(P)` flags) paired with simulated discovery state (`isMockData: true`). **Note:** still uses the removed `Defense` discipline and legacy seams pending the `Defense` → `Unarmed` migration. |
-| **Interaction controller** | [`controller.svelte.ts`](../../client/src/lib/knowledge/controller.svelte.ts) | Svelte 5 rune state managing selected/hovered node, discipline sector focus/highlight filter, pan/zoom/fit/sector viewport transforms, and local simulated discovery actions. |
-| **UI components** | [`client/src/lib/components/knowledge/`](../../client/src/lib/components/knowledge/) | `KnowledgeAtlasModal.svelte`, `DisciplineLedgerBar.svelte`, `KnowledgeGraphCanvas.svelte`, `NodeInspectPanel.svelte`, and `DisciplineSigilSvg.svelte`. |
-| **Tests** | [`evaluation.spec.ts`](../../client/src/lib/knowledge/evaluation.spec.ts), [`radial-layout.spec.ts`](../../client/src/lib/knowledge/radial-layout.spec.ts) | Vitest suites verifying proficiency formatting, Stratum boundaries, requirement checks, node states, shared techniques, canonical 9-discipline `leftId`/`rightId` ring closure, triads, seams, opposing-pole non-adjacency, depth rings, sibling spreading, determinism, and cross-sector SVG paths. |
+| **Evaluation & formatting** | [`evaluation.ts`](../../client/src/lib/knowledge/evaluation.ts) | Pure functions (no Svelte/DOM imports) for integer-tenths proficiency formatting (`0–999` internal → `0.0–99.9` client display), Stratum derivation, global capacity calculation, requirement/prerequisite checks, neighbor lookups, and graph bounds. |
+| **Interaction controller** | [`controller.svelte.ts`](../../client/src/lib/knowledge/controller.svelte.ts) | Svelte 5 rune state managing selected/hovered technique node, discipline sector focus/highlight filter, and pan/zoom/fit/sector viewport transforms. |
+| **UI components** | [`client/src/lib/components/knowledge/`](../../client/src/lib/components/knowledge/) | `KnowledgeAtlasModal.svelte`, `DisciplineLedgerBar.svelte`, `KnowledgeGraphCanvas.svelte`, `NodeInspectPanel.svelte`, `SpecializationLoadoutPanel.svelte`, and `DisciplineSigilSvg.svelte`. |
+| **Tests** | [`evaluation.spec.ts`](../../client/src/lib/knowledge/evaluation.spec.ts), [`radial-layout.spec.ts`](../../client/src/lib/knowledge/radial-layout.spec.ts) | Vitest suites verifying proficiency formatting, Stratum boundaries, requirement checks, canonical 9-discipline ring closure, seams, depth rings, sibling spreading, determinism, and cross-sector SVG paths. |
+
+## 2. Unified Technique Graph Model
+
+Techniques *are* the discoverable nodes on the Knowledge Atlas—there is no separate `KnowledgeNode` layer or two-step discovery flow:
+
+- Authoritative definitions are loaded recursively from `data/techniques/` (`<discipline>.json` → `/<discipline>/<id>`, `seams/<seam>.json` → `/seams/<seam>/<id>`).
+- Clicking any technique node on the radial wheel opens a single inspection card (`NodeInspectPanel.svelte`) showing its metadata, proficiency requirements, prerequisite techniques, and a single **Discover Technique** button (`technique.discover`).
+- Discovery state is tracked solely through `discovered_techniques` / `discoveredTechniqueIds`.
 
 ## 2. Graph Rendering & Interaction Approach
 
@@ -66,8 +74,8 @@ The atlas renders as a single interactive `<svg>` **Radial Knowledge Wheel** ins
 
 ## 4. Requirement Evaluation Rules
 
-- **Node discovery state:** `discovered` if present in `discoveredNodeIds`; else `available` iff every `disciplineRequirement` and every required prerequisite is satisfied; else `locked` with explicit missing tenths and missing prerequisite nodes.
-- **Technique evaluation:** Computed independently from the unlocking node's checks. Discovering a node never auto-discovers a technique, and discovering a technique never equips it.
+- **Discovery state:** `discovered` if present in `discoveredTechniqueIds`; else `available` iff every `disciplineRequirement` and every prerequisite technique (`prerequisiteNodeIds` mapped from `prerequisite_technique_ids`) is satisfied; else `locked` with explicit missing tenths and missing prerequisites.
+- **Loadout independence:** Discovering a technique never auto-equips it; loadout changes are validated separately at a Place of Contemplation.
 
 ## 5. Play Client Integration
 
@@ -75,19 +83,11 @@ The atlas renders as a single interactive `<svg>` **Radial Knowledge Wheel** ins
 - `PlayHud.svelte` exposes a **Knowledge** button alongside **Inventory**.
 - `play/+page.svelte` mounts `KnowledgeAtlasModal` at `z-40` and sets `StageCanvas` `interactive` to `false` while open so world clicks never fire beneath the atlas.
 
-## 6. Simulated Interactions & Non-Implemented Systems
+## 6. Server Integration
 
-- **Simulated locally (non-persistent):**
-  - *Simulate Node Discovery* adds an available node to local in-memory state.
-  - *Simulate Technique Discovery (Local)* adds a technique to local in-memory state when unlocked by at least one discovered node and its own proficiency checks pass.
-  - *Reset Simulation* restores the initial mock snapshot.
-- **Explicitly out of scope:** Server persistence/discovery, proficiency gain mechanics, technique specialization/loadouts (5-slot limit, global capacity spending), Places of Contemplation, technique execution, and combat integration.
-
-## 7. Data Needed From Future Server Integration
-
-When server-side M4 systems are built, replacing `mock-data.ts` and local simulation actions will require the server to provide:
-
-1. Canonical catalogue of the **nine disciplines** (IDs, display names, descriptions, ordering).
+- **Discover Technique** sends `technique.discover` with the canonical technique ID (e.g., `/blades/quick_slash`).
+- **Loadout** updates send `loadout.update` from the `SpecializationLoadoutPanel` tab while at a Place of Contemplation.
+- **Runtime actions** (`1`–`5` hotkeys or `TechniqueBar` clicks) send `technique.use`.
 2. Knowledge graph **nodes** (IDs, names, descriptions, discipline associations, discipline requirements, prerequisite node IDs, linked technique IDs, and layout coordinates or grouping metadata).
 3. Graph **connections** (source/target node IDs and whether each edge is a hard prerequisite).
 4. **Technique definitions** (IDs, names, descriptions, discipline associations, independent proficiency requirements, slot kind, global specialization cost, and discipline allocations).

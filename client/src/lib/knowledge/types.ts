@@ -67,9 +67,13 @@ export interface TechniqueReference {
 	proficiencyRequirements: DisciplineRequirement[];
 	slotKind: TechniqueSlotKind;
 	resource?: string;
+	resourceCost?: number;
+	cooldownMs?: number;
 	globalCost: number;
 	disciplineAllocations: TechniqueDisciplineAllocation[];
 	requiredWeaponDisciplines?: string[];
+	effectKind?: string;
+	effectSummary?: string;
 	effectDefined?: boolean;
 }
 
@@ -98,7 +102,6 @@ export interface CharacterKnowledgeState {
 	isMockData: boolean;
 	/** Stored integer tenths (`0..999`) keyed by discipline ID. */
 	proficiencies: Record<string, number>;
-	discoveredNodeIds: string[];
 	discoveredTechniqueIds: string[];
 }
 

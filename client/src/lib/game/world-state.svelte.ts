@@ -39,6 +39,7 @@ export class WorldController {
 	entities = $state<EntitySnapshot[]>([]);
 	localHealth = $derived(this.entities.find((e) => e.id === this.localEntityId)?.health);
 	localStamina = $state<ResourceSnapshot | undefined>(undefined);
+	localFocus = $state<ResourceSnapshot | undefined>(undefined);
 	messages = $state<StageChatMessage[]>([]);
 	disconnectReason = $state('');
 	loggingOut = $state(false);
@@ -67,10 +68,16 @@ export class WorldController {
 	progressionFeedbackKind = $state<'info' | 'error'>('info');
 	consumableCooldownUntil = $state(0);
 	consumableCooldownSeconds = $state(0);
+	techniqueCooldownDeadlines = $state<Record<string, number>>({});
+	techniqueNowMs = $state(Date.now());
+	techniqueToast = $state('');
+	queuedTechniqueId = $derived(this.progression?.queued_technique_id ?? '');
 	playerGold = $derived(totalCurrencyGold(this.inventorySlots));
 	inventoryCount = $derived(totalInventoryCount(this.inventorySlots));
 
 	private cooldownTimer: ReturnType<typeof setInterval> | null = null;
+	private techCooldownTimer: ReturnType<typeof setInterval> | null = null;
+	private techToastTimer: ReturnType<typeof setTimeout> | null = null;
 	private nextMsgId = 1;
 	private nextHitSeq = 1;
 	private intentionalExit = false;
@@ -127,6 +134,11 @@ export class WorldController {
 	destroy(): void {
 		this.intentionalExit = true;
 		this.stopCooldownTimer();
+		this.stopTechCooldownTimer();
+		if (this.techToastTimer !== null) {
+			clearTimeout(this.techToastTimer);
+			this.techToastTimer = null;
+		}
 		this.connection.destroy();
 	}
 
@@ -184,12 +196,6 @@ export class WorldController {
 		this.knowledgeOpen = false;
 	};
 
-	discoverNode = (nodeId: string): void => {
-		if (this.status !== 'in_stage' || this.isDead) return;
-		this.progressionFeedback = '';
-		this.connection.sendKnowledgeDiscover(nodeId);
-	};
-
 	discoverTechnique = (techniqueId: string): void => {
 		if (this.status !== 'in_stage' || this.isDead) return;
 		this.progressionFeedback = '';
@@ -206,6 +212,11 @@ export class WorldController {
 		if (this.status !== 'in_stage' || this.isDead) return;
 		this.progressionFeedback = '';
 		this.connection.sendTechniqueToggle(techniqueId, active);
+	};
+
+	useTechnique = (techniqueId: string): void => {
+		if (this.status !== 'in_stage' || this.isDead || !techniqueId) return;
+		this.connection.sendTechniqueUse(techniqueId);
 	};
 
 	closeShop = (): void => {
@@ -293,6 +304,22 @@ export class WorldController {
 			this.inventoryOpen = !this.inventoryOpen;
 		} else if (event.key === 'k' || event.key === 'K') {
 			this.knowledgeOpen = !this.knowledgeOpen;
+		} else if (
+			event.key >= '1' &&
+			event.key <= '5' &&
+			this.status === 'in_stage' &&
+			!this.isDead &&
+			!this.knowledgeOpen &&
+			!this.inventoryOpen &&
+			!this.shopOpen &&
+			!this.lootOpen
+		) {
+			const idx = Number(event.key) - 1;
+			const techId = this.progression?.loadout[idx];
+			if (techId) {
+				event.preventDefault();
+				this.useTechnique(techId);
+			}
 		}
 	};
 
@@ -325,6 +352,60 @@ export class WorldController {
 		}
 	}
 
+	private stopTechCooldownTimer(): void {
+		if (this.techCooldownTimer !== null) {
+			clearInterval(this.techCooldownTimer);
+			this.techCooldownTimer = null;
+		}
+	}
+
+	private syncTechCooldowns(): void {
+		const now = Date.now();
+		this.techniqueNowMs = now;
+		let anyActive = false;
+		for (const deadline of Object.values(this.techniqueCooldownDeadlines)) {
+			if (deadline > now) {
+				anyActive = true;
+				break;
+			}
+		}
+		if (!anyActive) {
+			this.stopTechCooldownTimer();
+		}
+	}
+
+	private updateTechCooldownDeadlines(cooldownsMs: Record<string, number> | undefined): void {
+		const now = Date.now();
+		const next: Record<string, number> = {};
+		let anyActive = false;
+		if (cooldownsMs) {
+			for (const [id, rem] of Object.entries(cooldownsMs)) {
+				if (rem > 0) {
+					next[id] = now + rem;
+					anyActive = true;
+				}
+			}
+		}
+		this.techniqueCooldownDeadlines = next;
+		this.techniqueNowMs = now;
+		if (anyActive && this.techCooldownTimer === null) {
+			this.techCooldownTimer = setInterval(() => this.syncTechCooldowns(), 100);
+		} else if (!anyActive) {
+			this.stopTechCooldownTimer();
+		}
+	}
+
+	private showTechniqueToast(message: string): void {
+		this.techniqueToast = message;
+		if (this.techToastTimer !== null) {
+			clearTimeout(this.techToastTimer);
+		}
+		this.techToastTimer = setTimeout(() => {
+			this.techToastTimer = null;
+			this.techniqueToast = '';
+		}, 3000);
+	}
+
 	private syncCooldownSeconds(): void {
 		const remMs = this.consumableCooldownUntil - Date.now();
 		if (remMs <= 0) {
@@ -352,6 +433,11 @@ export class WorldController {
 		this.progressionFeedback = '';
 		this.attackTargetId = '';
 		this.recentHits = {};
+		this.localStamina = undefined;
+		this.localFocus = undefined;
+		this.techniqueCooldownDeadlines = {};
+		this.techniqueToast = '';
+		this.stopTechCooldownTimer();
 		this.consumableCooldownUntil = 0;
 		this.consumableCooldownSeconds = 0;
 		this.stopCooldownTimer();
@@ -497,7 +583,12 @@ export class WorldController {
 
 			case Action.PlayerResources:
 				if (!this.localEntityId || msg.payload.entity_id === this.localEntityId) {
-					this.localStamina = msg.payload.stamina;
+					if (msg.payload.stamina) {
+						this.localStamina = msg.payload.stamina;
+					}
+					if (msg.payload.focus) {
+						this.localFocus = msg.payload.focus;
+					}
 				}
 				break;
 
@@ -512,13 +603,14 @@ export class WorldController {
 			case Action.PlayerProgression:
 				if (!this.localEntityId || msg.payload.entity_id === this.localEntityId) {
 					this.progression = msg.payload;
+					this.updateTechCooldownDeadlines(msg.payload.cooldowns_ms);
 				}
 				break;
 
-			case Action.KnowledgeDiscover:
-				if (msg.payload.success) {
-					this.progressionFeedbackKind = 'info';
-					this.progressionFeedback = `Discovered knowledge node (${msg.payload.node_id}).`;
+			case Action.TechniqueUse:
+				if (msg.payload.restored_health) {
+					this.addLog('system', 'Technique', `Restored +${msg.payload.restored_health} HP.`);
+					this.showTechniqueToast(`+${msg.payload.restored_health} HP`);
 				}
 				break;
 
@@ -624,6 +716,8 @@ export class WorldController {
 				if (this.knowledgeOpen) {
 					this.progressionFeedbackKind = 'error';
 					this.progressionFeedback = msg.payload.message;
+				} else if (this.status === 'in_stage') {
+					this.showTechniqueToast(msg.payload.message);
 				}
 				if (
 					msg.payload.code === ErrorCode.Unauthorized ||

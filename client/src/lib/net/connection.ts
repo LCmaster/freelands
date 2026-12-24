@@ -209,14 +209,6 @@ export class GameConnection {
 		});
 	}
 
-	sendKnowledgeDiscover(nodeId: string): string | null {
-		return this.send({
-			type: 'request',
-			action: Action.KnowledgeDiscover,
-			payload: { node_id: nodeId }
-		});
-	}
-
 	sendTechniqueDiscover(techniqueId: string): string | null {
 		return this.send({
 			type: 'request',
@@ -238,6 +230,14 @@ export class GameConnection {
 			type: 'request',
 			action: Action.TechniqueToggle,
 			payload: { technique_id: techniqueId, active }
+		});
+	}
+
+	sendTechniqueUse(techniqueId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.TechniqueUse,
+			payload: { technique_id: techniqueId }
 		});
 	}
 }

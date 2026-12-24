@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "discipline": "restoration",
+  "techniques": [
+    {
+      "id": "mend",
+      "name": "Mend",
+      "short_summary": "Basic restorative self-healing.",
+      "description": "Instantly channels focus to restore your own health.",
+      "discipline_requirements": [{ "discipline_id": "restoration", "min_proficiency": 0 }],
+      "prerequisite_technique_ids": [],
+      "lifecycle": "one_time",
+      "resource": "focus",
+      "resource_cost": 20,
+      "cooldown_ms": 8000,
+      "global_cost": 10,
+      "discipline_allocations": [],
+      "effect_summary": "Immediately restores 25 base health (scales with Acuity & Restoration).",
+      "effect": {
+        "kind": "self_heal",
+        "heal_amount": 25
+      }
+    }
+  ]
+}

@@ -1857,11 +1857,12 @@ func TestPlayerResourcesPrivateReplicationAndPublicHealth(t *testing.T) {
 		t.Fatalf("expected Bob health 175/175 in PlayerJoinedStage, got %+v", rec.joined)
 	}
 
-	// Runtime stamina change emits an unreliable private update only to the owner, without duplicates.
+	// Runtime stamina change (with regen pause delay) emits an unreliable private update only to the owner, without duplicates.
 	town := g.findStageBySlug("town_square")
 	beforeMutCount := len(rec.resources)
 	scA, _ := stage.Get[stage.StaminaComponent](town.ECS, idA)
 	scA.Current = 80
+	scA.RegenResumeAt = time.Now().Add(time.Second)
 	g.step(0.05)
 
 	afterFirstStep := rec.resources[beforeMutCount:]

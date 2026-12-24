@@ -19,7 +19,6 @@ function makeState(overrides: Partial<CharacterKnowledgeState> = {}): CharacterK
 	return {
 		isMockData: false,
 		proficiencies: {},
-		discoveredNodeIds: [],
 		discoveredTechniqueIds: [],
 		...overrides
 	};
@@ -218,7 +217,7 @@ describe('client knowledge map dataset reset', () => {
 			dataset,
 			makeState({
 				proficiencies: { blades: 600, stealth: 100 },
-				discoveredNodeIds: hamstring.prerequisiteNodeIds
+				discoveredTechniqueIds: hamstring.prerequisiteNodeIds
 			})
 		);
 		expect(onlySum.state).toBe('locked');
@@ -229,7 +228,7 @@ describe('client knowledge map dataset reset', () => {
 			dataset,
 			makeState({
 				proficiencies: { blades: 256, stealth: 256 },
-				discoveredNodeIds: hamstring.prerequisiteNodeIds
+				discoveredTechniqueIds: hamstring.prerequisiteNodeIds
 			})
 		);
 		expect(metBoth.state).toBe('available');
@@ -277,8 +276,7 @@ describe('requirement evaluation and technique independence', () => {
 			syntheticDataset,
 			makeState({
 				proficiencies: { blades: 200 },
-				discoveredNodeIds: ['blades_riposte'],
-				discoveredTechniqueIds: []
+				discoveredTechniqueIds: ['blades_riposte']
 			})
 		);
 		expect(evaluated['blades_riposte'].state).toBe('discovered');
@@ -289,8 +287,7 @@ describe('requirement evaluation and technique independence', () => {
 			syntheticDataset,
 			makeState({
 				proficiencies: { blades: 200 },
-				discoveredNodeIds: ['blades_riposte'],
-				discoveredTechniqueIds: []
+				discoveredTechniqueIds: ['blades_riposte']
 			})
 		);
 		expect(evalTech.unlockedByAnyDiscoveredNode).toBe(true);

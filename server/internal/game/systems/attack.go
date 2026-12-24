@@ -32,8 +32,12 @@ var targetQuery = stage.NewQuery(
 type Attack struct {
 	// Optional finalized Unarmed base damage endpoints.
 	// While unset (<= 0), Unarmed falls back to unarmedProfile.BaseDamage.
-	UnarmedNoviceBase float64
-	UnarmedEliteBase  float64
+	UnarmedNoviceBase         float64
+	UnarmedEliteBase          float64
+	Catalog                   *progression.Catalog
+	TechniqueSys              *Technique
+	OnQueuedTechniqueConsumed func(s *stage.Stage, attackerID stage.EntityID)
+	OnQueuedTechniqueFailed   func(s *stage.Stage, attackerID stage.EntityID, techID progression.TechniqueID, reason string)
 }
 
 func NewAttack() *Attack { return &Attack{} }
@@ -54,6 +58,15 @@ func stopAttack(s *stage.Stage, attackerID, targetID stage.EntityID, clearPath b
 	}
 }
 
+func (a *Attack) stopAttack(s *stage.Stage, attackerID, targetID stage.EntityID, clearPath bool) {
+	if a != nil && a.TechniqueSys != nil && a.TechniqueSys.ClearQueued(s, attackerID) {
+		if a.OnQueuedTechniqueConsumed != nil {
+			a.OnQueuedTechniqueConsumed(s, attackerID)
+		}
+	}
+	stopAttack(s, attackerID, targetID, clearPath)
+}
+
 func (a *Attack) Stop(s *stage.Stage, attackerID stage.EntityID) {
 	if s == nil || s.ECS == nil {
 		return
@@ -65,7 +78,7 @@ func (a *Attack) Stop(s *stage.Stage, attackerID stage.EntityID) {
 	if targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, attackerID); ok {
 		targetID = targetCmp.TargetID
 	}
-	stopAttack(s, attackerID, targetID, false)
+	a.stopAttack(s, attackerID, targetID, false)
 }
 
 func (a *Attack) ClearTarget(s *stage.Stage, targetID stage.EntityID) []stage.EntityID {
@@ -113,16 +126,16 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 		attackCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
 		targetID := targetCmp.TargetID
 		if _, ok := stage.Get[stage.AttackableComponent](s.ECS, targetID); !ok {
-			stopAttack(s, attackerID, targetID, true)
+			a.stopAttack(s, attackerID, targetID, true)
 			continue
 		}
 		if _, ok := stage.Get[stage.DeathComponent](s.ECS, targetID); ok {
-			stopAttack(s, attackerID, targetID, true)
+			a.stopAttack(s, attackerID, targetID, true)
 			continue
 		}
 		targetTransform, ok := stage.Get[stage.Transform](s.ECS, targetID)
 		if !ok {
-			stopAttack(s, attackerID, targetID, true)
+			a.stopAttack(s, attackerID, targetID, true)
 			continue
 		}
 
@@ -137,7 +150,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 		// Check attack range.
 		if dx*dx+dz*dz > attackRange*attackRange {
 			if attackCmp.ChaseRadius <= 0 {
-				stopAttack(s, attackerID, targetID, true)
+				a.stopAttack(s, attackerID, targetID, true)
 				continue
 			}
 
@@ -145,13 +158,13 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 			cdz := targetTransform.Position.Z - attackCmp.LastAttackPosition.Z
 			chaseR := float64(attackCmp.ChaseRadius)
 			if cdx*cdx+cdz*cdz > chaseR*chaseR {
-				stopAttack(s, attackerID, targetID, true)
+				a.stopAttack(s, attackerID, targetID, true)
 				continue
 			}
 
 			mc, hasMove := stage.Get[stage.MovementComponent](s.ECS, attackerID)
 			if !hasMove || mc.Speed <= 0 {
-				stopAttack(s, attackerID, targetID, true)
+				a.stopAttack(s, attackerID, targetID, true)
 				continue
 			}
 
@@ -183,6 +196,21 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 			if dmg <= 0 {
 				dmg = defaultAttackDamage
 			}
+			armorPen := attackCmp.ArmorPenetration
+			if a != nil && a.TechniqueSys != nil && a.Catalog != nil {
+				damageMult, bonusPen, consumed, failTechID, failReason := a.TechniqueSys.ConsumeQueuedWeaponStrike(
+					s, attackerID, a.Catalog, attackCmp.WeaponDiscipline,
+				)
+				if consumed {
+					dmg *= damageMult
+					armorPen = math.Min(1.0, armorPen+bonusPen)
+					if a.OnQueuedTechniqueConsumed != nil {
+						a.OnQueuedTechniqueConsumed(s, attackerID)
+					}
+				} else if failReason != "" && a.OnQueuedTechniqueFailed != nil {
+					a.OnQueuedTechniqueFailed(s, attackerID, failTechID, failReason)
+				}
+			}
 			// Execute attacks.
 			if s.Events != nil {
 				s.Events.Emit(stage.DamageEvent{
@@ -190,7 +218,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 					Target:           targetID,
 					Source:           attackerID,
 					RawAmount:        dmg,
-					ArmorPenetration: attackCmp.ArmorPenetration,
+					ArmorPenetration: armorPen,
 					WeaponDiscipline: attackCmp.WeaponDiscipline,
 					FromAttack:       true,
 				})
@@ -243,6 +271,10 @@ func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (
 			case progression.DisciplineMarksmanship:
 				masteryDmgBonus, _ = progression.MarksmanshipDamageBonus(prof)
 			}
+		}
+
+		if a != nil && a.Catalog != nil {
+			masteryDmgBonus += PassiveWeaponDamageBonus(s, attackerID, a.Catalog, weaponDisc)
 		}
 
 		damage = baseDamage * (1.0 + masteryDmgBonus)

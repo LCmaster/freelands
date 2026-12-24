@@ -769,28 +769,20 @@ describe('shared protocol fixtures', () => {
 		}
 	});
 
-	it('encodes and parses M4 progression, knowledge, loadout, and toggle messages', () => {
-		expect(
-			JSON.parse(
-				encodeClientRequest({
-					type: 'request',
-					action: Action.KnowledgeDiscover,
-					request_id: 'k1',
-					payload: { node_id: 'blades_quick_slash' }
-				})
-			)
-		).toMatchObject({ action: 'knowledge.discover', payload: { node_id: 'blades_quick_slash' } });
-
+	it('encodes and parses M4 progression, loadout, and toggle messages', () => {
 		expect(
 			JSON.parse(
 				encodeClientRequest({
 					type: 'request',
 					action: Action.TechniqueDiscover,
 					request_id: 't1',
-					payload: { technique_id: 'test_tech_a' }
+					payload: { technique_id: '/blades/quick_slash' }
 				})
 			)
-		).toMatchObject({ action: 'technique.discover', payload: { technique_id: 'test_tech_a' } });
+		).toMatchObject({
+			action: 'technique.discover',
+			payload: { technique_id: '/blades/quick_slash' }
+		});
 
 		expect(
 			JSON.parse(
@@ -798,12 +790,12 @@ describe('shared protocol fixtures', () => {
 					type: 'request',
 					action: Action.LoadoutUpdate,
 					request_id: 'l1',
-					payload: { technique_ids: ['test_tech_a', 'test_tech_b'] }
+					payload: { technique_ids: ['/blades/quick_slash', '/restoration/mend'] }
 				})
 			)
 		).toMatchObject({
 			action: 'loadout.update',
-			payload: { technique_ids: ['test_tech_a', 'test_tech_b'] }
+			payload: { technique_ids: ['/blades/quick_slash', '/restoration/mend'] }
 		});
 
 		expect(
@@ -812,12 +804,12 @@ describe('shared protocol fixtures', () => {
 					type: 'request',
 					action: Action.TechniqueToggle,
 					request_id: 'g1',
-					payload: { technique_id: 'test_tech_b', active: true }
+					payload: { technique_id: '/unarmed/steadfast_breath', active: true }
 				})
 			)
 		).toMatchObject({
 			action: 'technique.toggle',
-			payload: { technique_id: 'test_tech_b', active: true }
+			payload: { technique_id: '/unarmed/steadfast_breath', active: true }
 		});
 
 		const progEvt = parseServerMessage(
@@ -847,12 +839,11 @@ describe('shared protocol fixtures', () => {
 							secondary: { label: 'Stamina cost', current_percent: 0, max_percent: -25 }
 						}
 					],
-					discovered_nodes: ['blades_quick_slash'],
-					discovered_techniques: ['test_tech_a'],
-					loadout: ['test_tech_a'],
+					discovered_techniques: ['/blades/quick_slash'],
+					loadout: ['/blades/quick_slash'],
 					equipped_status: [
 						{
-							technique_id: 'test_tech_a',
+							technique_id: '/blades/quick_slash',
 							usable: false,
 							unavailable_reason: 'Requires compatible weapon (blades)',
 							sustained_active: false
@@ -867,6 +858,83 @@ describe('shared protocol fixtures', () => {
 			expect(progEvt.payload.global_capacity).toBe(55);
 			expect(progEvt.payload.equipped_status[0].usable).toBe(false);
 			expect(progEvt.payload.at_place_of_contemplation).toBe(true);
+		}
+	});
+
+	it('encodes technique.use and parses focus and technique runtime state', () => {
+		expect(
+			JSON.parse(
+				encodeClientRequest({
+					type: 'request',
+					action: Action.TechniqueUse,
+					request_id: 'u1',
+					payload: { technique_id: '/blades/quick_slash' }
+				})
+			)
+		).toMatchObject({
+			action: 'technique.use',
+			payload: { technique_id: '/blades/quick_slash' }
+		});
+
+		const resEvt = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'player.resources',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111',
+					stamina: { current: 85, maximum: 110 },
+					focus: { current: 80, maximum: 100 }
+				}
+			})
+		);
+		expect(resEvt?.action).toBe('player.resources');
+		if (resEvt?.action === 'player.resources') {
+			expect(resEvt.payload.focus).toEqual({ current: 80, maximum: 100 });
+		}
+
+		const useResp = parseServerMessage(
+			JSON.stringify({
+				type: 'response',
+				action: 'technique.use',
+				request_id: 'u1',
+				payload: {
+					technique_id: '/restoration/mend',
+					cooldown_ms: 8000,
+					restored_health: 25
+				}
+			})
+		);
+		expect(useResp?.action).toBe('technique.use');
+		if (useResp?.action === 'technique.use') {
+			expect(useResp.payload.restored_health).toBe(25);
+			expect(useResp.payload.cooldown_ms).toBe(8000);
+		}
+
+		const progRuntimeEvt = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'player.progression',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					entity_id: 'a1111111-1111-4111-8111-111111111111',
+					proficiencies: { blades: 20 },
+					highest_stratum: 'novice',
+					global_capacity: 30,
+					masteries: [],
+					discovered_techniques: ['/blades/quick_slash'],
+					loadout: ['/blades/quick_slash'],
+					equipped_status: [{ technique_id: '/blades/quick_slash', usable: true }],
+					at_place_of_contemplation: false,
+					queued_technique_id: '/blades/quick_slash',
+					cooldowns_ms: { '/restoration/mend': 4500 }
+				}
+			})
+		);
+		expect(progRuntimeEvt?.action).toBe('player.progression');
+		if (progRuntimeEvt?.action === 'player.progression') {
+			expect(progRuntimeEvt.payload.queued_technique_id).toBe('/blades/quick_slash');
+			expect(progRuntimeEvt.payload.cooldowns_ms).toEqual({ '/restoration/mend': 4500 });
 		}
 	});
 });

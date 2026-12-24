@@ -322,6 +322,7 @@ type PlayerResourcesUpdated struct {
 	StageID   uuid.UUID
 	EntityID  uuid.UUID
 	Stamina   *ResourceView
+	Focus     *ResourceView
 	Reliable  bool
 }
 
@@ -441,20 +442,7 @@ type MerchantResolved struct {
 	Offers        []MerchantOfferView
 }
 
-// Progression, Knowledge & Specialization events.
-
-type KnowledgeDiscoverRequested struct {
-	SessionID     uuid.UUID
-	CorrelationID string
-	NodeID        string
-}
-
-type KnowledgeDiscoverResolved struct {
-	SessionID     uuid.UUID
-	CorrelationID string
-	NodeID        string
-	Success       bool
-}
+// Progression & Specialization events.
 
 type TechniqueDiscoverRequested struct {
 	SessionID     uuid.UUID
@@ -494,6 +482,22 @@ type TechniqueToggleResolved struct {
 	CorrelationID string
 	TechniqueID   string
 	Active        bool
+}
+
+type TechniqueUseRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TechniqueID   string
+}
+
+type TechniqueUseResolved struct {
+	SessionID      uuid.UUID
+	CorrelationID  string
+	TechniqueID    string
+	Queued         bool
+	Active         bool
+	CooldownMs     int64
+	RestoredHealth int32
 }
 
 type MasteryEffectView struct {
@@ -536,40 +540,33 @@ type DisciplineAllocationView struct {
 	Amount       uint16
 }
 
-type KnowledgeNodeView struct {
-	ID                  string
-	Name                string
-	ShortSummary        string
-	Description         string
-	Stratum             string
-	IsPassive           bool
-	PendingDesign       bool
-	DisciplineIDs       []string
-	SeamID              string
-	Requirements        []DisciplineRequirementView
-	PrerequisiteNodeIDs []string
-	RelatedNodeIDs      []string
-	TechniqueIDs        []string
-}
-
 type TechniqueDefView struct {
 	ID                        string
 	Name                      string
+	ShortSummary              string
 	Description               string
+	Stratum                   string
+	SeamID                    string
+	PendingDesign             bool
 	DisciplineIDs             []string
 	Requirements              []DisciplineRequirementView
+	PrerequisiteTechniqueIDs  []string
+	RelatedTechniqueIDs       []string
 	Lifecycle                 string
 	Resource                  string
+	ResourceCost              int32
+	CooldownMs                int64
 	GlobalCost                uint16
 	Allocations               []DisciplineAllocationView
 	RequiredWeaponDisciplines []string
+	EffectKind                string
+	EffectSummary             string
 	EffectDefined             bool
 }
 
 type ProgressionCatalogView struct {
 	Disciplines []DisciplineMetaView
 	Seams       []SeamDefView
-	Nodes       []KnowledgeNodeView
 	Techniques  []TechniqueDefView
 }
 
@@ -588,10 +585,11 @@ type PlayerProgressionUpdated struct {
 	HighestStratum         string
 	GlobalCapacity         uint16
 	Masteries              []DisciplineMasteryView
-	DiscoveredNodes        []string
 	DiscoveredTechniques   []string
 	Loadout                []string
 	EquippedStatus         []EquippedTechniqueStatusView
 	AtPlaceOfContemplation bool
+	QueuedTechniqueID      string
+	CooldownsMs            map[string]int64
 	Catalog                *ProgressionCatalogView
 }

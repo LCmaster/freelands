@@ -90,6 +90,8 @@ type Game struct {
 	lootSys        *systems.Loot
 	merchantSys    *systems.Merchant
 	consumableSys  *systems.Consumable
+	techniqueSys   *systems.Technique
+	resourceRegen  *systems.ResourceRegen
 	inbox          *gameInbox
 
 	mu                   sync.Mutex
@@ -146,9 +148,13 @@ func New(opts Options, bus *events.Bus) *Game {
 	pickupSys := systems.NewPickup()
 	lootSys := systems.NewLoot()
 	consumableSys := systems.NewConsumable()
+	techniqueSys := systems.NewTechnique()
+	resourceRegen := systems.NewResourceRegen(progCatalog)
 	damageSys := systems.NewDamage()
 	respawnSys := systems.NewRespawn(log)
 	aiSys := systems.NewAI(attackSys)
+	attackSys.Catalog = progCatalog
+	attackSys.TechniqueSys = techniqueSys
 
 	g := &Game{
 		dataDir:            opts.DataDir,
@@ -167,19 +173,34 @@ func New(opts Options, bus *events.Bus) *Game {
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			aiSys, movementSys, attackSys, respawnSys, lootSys,
+			aiSys, movementSys, attackSys, resourceRegen, respawnSys, lootSys,
 		},
 		attackSys:     attackSys,
 		aiSys:         aiSys,
 		damageSys:     damageSys,
 		lootSys:       lootSys,
 		consumableSys: consumableSys,
+		techniqueSys:  techniqueSys,
+		resourceRegen: resourceRegen,
 		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		stopCh:        make(chan struct{}),
 		runningCh:     make(chan struct{}),
 		stoppedCh:     make(chan struct{}),
 		fatalCh:       make(chan struct{}),
 		faultedWakeCh: make(chan struct{}, 1),
+	}
+	resourceRegen.OnSustainedDeactivated = func(s *stage.Stage, entityID stage.EntityID, _ progression.TechniqueID) {
+		g.publishProgressionForEntity(s, entityID)
+	}
+	attackSys.OnQueuedTechniqueConsumed = func(s *stage.Stage, attackerID stage.EntityID) {
+		g.publishProgressionForEntity(s, attackerID)
+		g.publishResourcesForEntity(s, attackerID, true)
+	}
+	attackSys.OnQueuedTechniqueFailed = func(s *stage.Stage, attackerID stage.EntityID, _ progression.TechniqueID, reason string) {
+		g.publishProgressionForEntity(s, attackerID)
+		if sess := g.sessionByEntity(s, attackerID); sess != nil {
+			g.router.reject(sess.sessionID, "", gameevents.RejectionNotInteractable, reason)
+		}
 	}
 	g.router = &router{
 		bus:                bus,
@@ -193,8 +214,10 @@ func New(opts Options, bus *events.Bus) *Game {
 		pickup:             pickupSys,
 		loot:               lootSys,
 		consumable:         consumableSys,
+		technique:          techniqueSys,
 		progressionCatalog: progCatalog,
 		progressionStore:   opts.ProgressionStore,
+		onHealAward:        g.awardPlayerHealProficiency,
 		onPlayerRemoved:    g.cleanupCombatForDepartedPlayer,
 		logger:             log,
 	}
@@ -382,10 +405,10 @@ func (g *Game) subscribeLocked() {
 		onGameplay(g, "merchant.open", func(e gameevents.MerchantOpenRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantOpen),
 		onGameplay(g, "merchant.buy", func(e gameevents.MerchantBuyRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantBuy),
 		onGameplay(g, "merchant.sell", func(e gameevents.MerchantSellRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantSell),
-		onGameplay(g, "knowledge.discover", func(e gameevents.KnowledgeDiscoverRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleKnowledgeDiscover),
 		onGameplay(g, "technique.discover", func(e gameevents.TechniqueDiscoverRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueDiscover),
 		onGameplay(g, "loadout.update", func(e gameevents.LoadoutUpdateRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleLoadoutUpdate),
 		onGameplay(g, "technique.toggle", func(e gameevents.TechniqueToggleRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueToggle),
+		onGameplay(g, "technique.use", func(e gameevents.TechniqueUseRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueUse),
 	)
 }
 
@@ -890,11 +913,53 @@ func (g *Game) step(dt float64) {
 		for _, sys := range g.tickSystems {
 			sys.Tick(s, dt)
 		}
+		if g.techniqueSys != nil {
+			g.techniqueSys.ExpireQueued(s, g.publishProgressionForEntity)
+		}
 	}
 
 	g.events.Flush()
 	g.syncContemplationZones()
 	g.broadcastSnapshots()
+}
+
+func (g *Game) sessionByEntity(s *stage.Stage, entityID stage.EntityID) *playerSession {
+	for _, p := range s.Players {
+		if p != nil && p.EntityID == entityID {
+			if sess, ok := g.sessions.getByPlayer(p.ID); ok && sess.disconnectedAt.IsZero() {
+				return sess
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+func (g *Game) publishProgressionForEntity(s *stage.Stage, entityID stage.EntityID) {
+	if sess := g.sessionByEntity(s, entityID); sess != nil {
+		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false)
+	}
+}
+
+func (g *Game) publishResourcesForEntity(s *stage.Stage, entityID stage.EntityID, reliable bool) {
+	if sess := g.sessionByEntity(s, entityID); sess != nil {
+		publishPlayerResources(g.bus, s, sess, reliable, false)
+	}
+}
+
+func (g *Game) awardPlayerHealProficiency(s *stage.Stage, player *stage.Player, restoredHealth int32) {
+	if g.awardTable.HealRestored == 0 || restoredHealth <= 0 || player == nil {
+		return
+	}
+	discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, player.EntityID)
+	if !ok {
+		return
+	}
+	res, err := progression.AwardEffectiveHealing(&discCmp.Disciplines, restoredHealth, g.awardTable)
+	if err != nil || res.Gained == 0 {
+		return
+	}
+	g.applyPlayerDisciplineAward(s, player, discCmp)
 }
 
 func (g *Game) applyPlayerDisciplineAward(s *stage.Stage, player *stage.Player, discCmp *stage.DisciplinesComponent) {

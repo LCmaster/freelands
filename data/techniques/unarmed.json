@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "discipline": "unarmed",
+  "techniques": [
+    {
+      "id": "palm_strike",
+      "name": "Palm Strike",
+      "short_summary": "Focused open-hand impact.",
+      "description": "Queues a focused palm blow that amplifies your next unarmed strike.",
+      "discipline_requirements": [{ "discipline_id": "unarmed", "min_proficiency": 0 }],
+      "prerequisite_technique_ids": [],
+      "lifecycle": "one_time",
+      "resource": "stamina",
+      "resource_cost": 14,
+      "cooldown_ms": 5000,
+      "global_cost": 10,
+      "discipline_allocations": [],
+      "required_weapon_disciplines": ["unarmed"],
+      "effect_summary": "Next unarmed strike deals 140% damage.",
+      "effect": {
+        "kind": "weapon_strike",
+        "damage_multiplier": 1.4
+      }
+    },
+    {
+      "id": "steadfast_breath",
+      "name": "Steadfast Breath",
+      "short_summary": "Controlled breathing cadence.",
+      "description": "Sustained breathing rhythm that trades focus over time for faster stamina recovery.",
+      "discipline_requirements": [{ "discipline_id": "unarmed", "min_proficiency": 5 }],
+      "prerequisite_technique_ids": ["/unarmed/palm_strike"],
+      "lifecycle": "sustained",
+      "resource": "focus",
+      "resource_cost": 0,
+      "cooldown_ms": 2000,
+      "global_cost": 10,
+      "discipline_allocations": [{ "discipline_id": "unarmed", "amount": 5 }],
+      "effect_summary": "While active, boosts Stamina regeneration by +35% (drains 4.5 Focus/sec).",
+      "effect": {
+        "kind": "sustained_stamina_regen",
+        "stamina_regen_multiplier": 0.35,
+        "focus_upkeep_per_sec": 4.5
+      }
+    }
+  ]
+}

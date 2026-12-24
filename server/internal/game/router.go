@@ -26,13 +26,15 @@ type router struct {
 	dialogue        *systems.Dialogue
 	pickup          *systems.Pickup
 	loot            *systems.Loot
-	merchant        *systems.Merchant
+	merchant           *systems.Merchant
 	consumable         *systems.Consumable
+	technique          *systems.Technique
 	progressionCatalog *progression.Catalog
 	progressionStore   character.ProgressionStore
 	persistPlayer      func(s *stage.Stage, p *stage.Player) error
-	onPlayerRemoved func(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID)
-	logger          *logger.Logger
+	onHealAward        func(s *stage.Stage, p *stage.Player, restoredHealth int32)
+	onPlayerRemoved    func(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID)
+	logger             *logger.Logger
 }
 
 func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
@@ -359,41 +361,6 @@ func (r *router) handleEquipmentChange(
 	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
 }
 
-func (r *router) handleKnowledgeDiscover(evt gameevents.KnowledgeDiscoverRequested) {
-	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
-	if !ok {
-		return
-	}
-	discCmp, hasDisc := stage.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID)
-	progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
-	if !hasDisc || !hasProg {
-		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Progression state unavailable.")
-		return
-	}
-	nodeID := progression.NodeID(evt.NodeID)
-	if err := progression.CanDiscoverNode(r.progressionCatalog, nodeID, discCmp.Disciplines, progCmp.State.DiscoveredNodes); err != nil {
-		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, err.Error())
-		return
-	}
-	if r.progressionStore != nil {
-		if err := r.progressionStore.AddDiscoveredNode(context.Background(), sess.player.ID, nodeID); err != nil {
-			r.logger.Error("Failed to persist discovered node", logger.String("character_id", sess.player.ID.String()), logger.Err(err))
-			r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Failed to persist discovery.")
-			return
-		}
-	}
-	progCmp.State.DiscoveredNodes[nodeID] = true
-	sess.player.Progression = progCmp.State.Clone()
-
-	r.bus.Publish(gameevents.KnowledgeDiscoverResolved{
-		SessionID:     sess.sessionID,
-		CorrelationID: evt.CorrelationID,
-		NodeID:        string(nodeID),
-		Success:       true,
-	})
-	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
-}
-
 func (r *router) handleTechniqueDiscover(evt gameevents.TechniqueDiscoverRequested) {
 	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
@@ -406,7 +373,7 @@ func (r *router) handleTechniqueDiscover(evt gameevents.TechniqueDiscoverRequest
 		return
 	}
 	techID := progression.TechniqueID(evt.TechniqueID)
-	if err := progression.CanDiscoverTechnique(r.progressionCatalog, techID, discCmp.Disciplines, progCmp.State.DiscoveredNodes, progCmp.State.DiscoveredTechniques); err != nil {
+	if err := progression.CanDiscoverTechnique(r.progressionCatalog, techID, discCmp.Disciplines, progCmp.State.DiscoveredTechniques); err != nil {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, err.Error())
 		return
 	}
@@ -458,6 +425,9 @@ func (r *router) handleLoadoutUpdate(evt gameevents.LoadoutUpdateRequested) {
 	}
 	progCmp.State.ApplyLoadout(proposed)
 	sess.player.Progression = progCmp.State.Clone()
+	if r.attack != nil {
+		r.attack.RefreshActiveAttackStats(s, sess.player.EntityID)
+	}
 
 	out := make([]string, len(proposed))
 	for i, id := range proposed {
@@ -496,6 +466,37 @@ func (r *router) handleTechniqueToggle(evt gameevents.TechniqueToggleRequested) 
 		TechniqueID:   string(techID),
 		Active:        evt.Active,
 	})
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+}
+
+func (r *router) handleTechniqueUse(evt gameevents.TechniqueUseRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.technique == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Technique system unavailable.")
+		return
+	}
+	techID := progression.TechniqueID(evt.TechniqueID)
+	res, err := r.technique.Use(s, sess.player, r.progressionCatalog, techID)
+	if err != nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, err.Error())
+		return
+	}
+	if res.RestoredHealth > 0 && r.onHealAward != nil {
+		r.onHealAward(s, sess.player, res.RestoredHealth)
+	}
+	r.bus.Publish(gameevents.TechniqueUseResolved{
+		SessionID:      sess.sessionID,
+		CorrelationID:  evt.CorrelationID,
+		TechniqueID:    string(res.TechniqueID),
+		Queued:         res.Queued,
+		Active:         res.Active,
+		CooldownMs:     res.CooldownMs,
+		RestoredHealth: res.RestoredHealth,
+	})
+	publishPlayerResources(r.bus, s, sess, true, false)
 	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
 }
 

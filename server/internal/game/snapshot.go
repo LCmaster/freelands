@@ -14,24 +14,48 @@ func publishPlayerResources(bus *events.Bus, s *stage.Stage, sess *playerSession
 	if bus == nil || s == nil || sess == nil || sess.player == nil || sess.player.EntityID == uuid.Nil {
 		return
 	}
-	sc, ok := stage.Get[stage.StaminaComponent](s.ECS, sess.player.EntityID)
-	if !ok {
+	sc, hasStam := stage.Get[stage.StaminaComponent](s.ECS, sess.player.EntityID)
+	fc, hasFocus := stage.Get[stage.FocusComponent](s.ECS, sess.player.EntityID)
+	if !hasStam && !hasFocus {
 		return
 	}
-	res := gameevents.ResourceView{
-		Current: sc.Current,
-		Maximum: sc.Maximum,
+
+	var stamPtr *gameevents.ResourceView
+	var focusPtr *gameevents.ResourceView
+	changed := force
+
+	if hasStam {
+		res := gameevents.ResourceView{Current: sc.Current, Maximum: sc.Maximum}
+		stamPtr = &res
+		if !sess.hasSentResources || sess.lastSentStamina != res {
+			changed = true
+		}
 	}
-	if !force && sess.hasSentResources && sess.lastSentStamina == res {
+	if hasFocus {
+		fres := gameevents.ResourceView{Current: fc.Current, Maximum: fc.Maximum}
+		focusPtr = &fres
+		if !sess.hasSentFocus || sess.lastSentFocus != fres {
+			changed = true
+		}
+	}
+	if !changed {
 		return
 	}
-	sess.hasSentResources = true
-	sess.lastSentStamina = res
+
+	if stamPtr != nil {
+		sess.hasSentResources = true
+		sess.lastSentStamina = *stamPtr
+	}
+	if focusPtr != nil {
+		sess.hasSentFocus = true
+		sess.lastSentFocus = *focusPtr
+	}
 	bus.Publish(gameevents.PlayerResourcesUpdated{
 		SessionID: sess.sessionID,
 		StageID:   uuid.UUID(s.ID),
 		EntityID:  uuid.UUID(sess.player.EntityID),
-		Stamina:   &res,
+		Stamina:   stamPtr,
+		Focus:     focusPtr,
 		Reliable:  reliable,
 	})
 }

@@ -276,6 +276,15 @@ func FindSeam(a, b DisciplineID) (SeamDef, bool) {
 	return SeamDef{}, false
 }
 
+func FindSeamByID(id SeamID) (SeamDef, bool) {
+	for _, s := range canonicalSeams {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return SeamDef{}, false
+}
+
 func disciplineIndex(id DisciplineID) (int, bool) {
 	for i, d := range disciplineRing {
 		if d == id {

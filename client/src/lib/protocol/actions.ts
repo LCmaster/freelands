@@ -46,12 +46,12 @@ export const Action = {
 	MerchantBuy: 'merchant.buy',
 	MerchantSell: 'merchant.sell',
 
-	// Progression, Knowledge & Specialization (C->S / S->C)
+	// Progression & Specialization (C->S / S->C)
 	PlayerProgression: 'player.progression',
-	KnowledgeDiscover: 'knowledge.discover',
 	TechniqueDiscover: 'technique.discover',
 	LoadoutUpdate: 'loadout.update',
 	TechniqueToggle: 'technique.toggle',
+	TechniqueUse: 'technique.use',
 
 	// Combat Events (S->C broadcasts)
 	AttackStarted: 'attack.started',

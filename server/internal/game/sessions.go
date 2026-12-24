@@ -26,6 +26,8 @@ type playerSession struct {
 	disconnectedAt             time.Time
 	hasSentResources           bool
 	lastSentStamina            gameevents.ResourceView
+	hasSentFocus               bool
+	lastSentFocus              gameevents.ResourceView
 	hasSentContemplation       bool
 	lastAtPlaceOfContemplation bool
 }

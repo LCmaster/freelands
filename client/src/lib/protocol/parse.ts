@@ -214,7 +214,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				parsed.type !== 'event' ||
 				!isNonEmptyString(p.stage_id) ||
 				!isNonEmptyString(p.entity_id) ||
-				(p.stamina !== undefined && !isResourceSnapshot(p.stamina))
+				(p.stamina !== undefined && !isResourceSnapshot(p.stamina)) ||
+				(p.focus !== undefined && !isResourceSnapshot(p.focus))
 			) {
 				return null;
 			}
@@ -225,7 +226,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 					payload: {
 						stage_id: p.stage_id,
 						entity_id: p.entity_id,
-						...(p.stamina !== undefined ? { stamina: p.stamina } : {})
+						...(p.stamina !== undefined ? { stamina: p.stamina } : {}),
+						...(p.focus !== undefined ? { focus: p.focus } : {})
 					}
 				},
 				reqId
@@ -480,7 +482,6 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				!isNonNegativeInt(p.global_capacity) ||
 				!Array.isArray(p.masteries) ||
 				!p.masteries.every(isDisciplineMasterySnapshot) ||
-				!isStringArray(p.discovered_nodes) ||
 				!isStringArray(p.discovered_techniques) ||
 				!isStringArray(p.loadout) ||
 				!Array.isArray(p.equipped_status) ||
@@ -494,6 +495,15 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				if (!isNonNegativeInt(v)) return null;
 				profs[k] = v;
 			}
+			let cooldownsMs: Record<string, number> | undefined;
+			if (p.cooldowns_ms !== undefined) {
+				if (!isRecord(p.cooldowns_ms)) return null;
+				cooldownsMs = {};
+				for (const [k, v] of Object.entries(p.cooldowns_ms)) {
+					if (!isNonNegativeInt(v)) return null;
+					cooldownsMs[k] = v;
+				}
+			}
 			return withReqId(
 				{
 					type: 'event',
@@ -505,33 +515,19 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 						highest_stratum: p.highest_stratum,
 						global_capacity: p.global_capacity,
 						masteries: p.masteries,
-						discovered_nodes: p.discovered_nodes,
 						discovered_techniques: p.discovered_techniques,
 						loadout: p.loadout,
 						equipped_status: p.equipped_status,
-						at_place_of_contemplation: p.at_place_of_contemplation
+						at_place_of_contemplation: p.at_place_of_contemplation,
+						...(typeof p.queued_technique_id === 'string' && p.queued_technique_id.length > 0
+							? { queued_technique_id: p.queued_technique_id }
+							: {}),
+						...(cooldownsMs ? { cooldowns_ms: cooldownsMs } : {})
 					}
 				},
 				reqId
 			);
 		}
-
-		case Action.KnowledgeDiscover:
-			if (
-				parsed.type !== 'response' ||
-				!isNonEmptyString(p.node_id) ||
-				typeof p.success !== 'boolean'
-			) {
-				return null;
-			}
-			return withReqId(
-				{
-					type: 'response',
-					action: Action.KnowledgeDiscover,
-					payload: { node_id: p.node_id, success: p.success }
-				},
-				reqId
-			);
 
 		case Action.TechniqueDiscover:
 			if (
@@ -580,6 +576,25 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 					type: 'response',
 					action: Action.TechniqueToggle,
 					payload: { technique_id: p.technique_id, active: p.active }
+				},
+				reqId
+			);
+
+		case Action.TechniqueUse:
+			if (parsed.type !== 'response' || !isNonEmptyString(p.technique_id)) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'response',
+					action: Action.TechniqueUse,
+					payload: {
+						technique_id: p.technique_id,
+						...(typeof p.queued === 'boolean' ? { queued: p.queued } : {}),
+						...(typeof p.active === 'boolean' ? { active: p.active } : {}),
+						...(isNonNegativeInt(p.cooldown_ms) ? { cooldown_ms: p.cooldown_ms } : {}),
+						...(isNonNegativeInt(p.restored_health) ? { restored_health: p.restored_health } : {})
+					}
 				},
 				reqId
 			);

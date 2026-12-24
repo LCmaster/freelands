@@ -196,17 +196,15 @@ func (s *MemoryItemStore) DeleteCharacterItems(_ context.Context, characterID Ch
 }
 
 type MemoryProgressionStore struct {
-	mu          sync.RWMutex
-	nodes       map[CharacterID]map[progression.NodeID]bool
-	techniques  map[CharacterID]map[progression.TechniqueID]bool
-	loadouts    map[CharacterID][]progression.TechniqueID
+	mu         sync.RWMutex
+	techniques map[CharacterID]map[progression.TechniqueID]bool
+	loadouts   map[CharacterID][]progression.TechniqueID
 }
 
 var _ ProgressionStore = (*MemoryProgressionStore)(nil)
 
 func NewMemoryProgressionStore() *MemoryProgressionStore {
 	return &MemoryProgressionStore{
-		nodes:      make(map[CharacterID]map[progression.NodeID]bool),
 		techniques: make(map[CharacterID]map[progression.TechniqueID]bool),
 		loadouts:   make(map[CharacterID][]progression.TechniqueID),
 	}
@@ -220,9 +218,6 @@ func (s *MemoryProgressionStore) LoadCharacterProgression(_ context.Context, cha
 	defer s.mu.RUnlock()
 
 	var rec ProgressionRecord
-	for id := range s.nodes[characterID] {
-		rec.DiscoveredNodes = append(rec.DiscoveredNodes, id)
-	}
 	for id := range s.techniques[characterID] {
 		rec.DiscoveredTechniques = append(rec.DiscoveredTechniques, id)
 	}
@@ -230,19 +225,6 @@ func (s *MemoryProgressionStore) LoadCharacterProgression(_ context.Context, cha
 		rec.Loadout = append([]progression.TechniqueID(nil), lo...)
 	}
 	return rec, nil
-}
-
-func (s *MemoryProgressionStore) AddDiscoveredNode(_ context.Context, characterID CharacterID, nodeID progression.NodeID) error {
-	if characterID.IsNil() {
-		return ErrInvalidCharacterId
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.nodes[characterID] == nil {
-		s.nodes[characterID] = make(map[progression.NodeID]bool)
-	}
-	s.nodes[characterID][nodeID] = true
-	return nil
 }
 
 func (s *MemoryProgressionStore) AddDiscoveredTechnique(_ context.Context, characterID CharacterID, techniqueID progression.TechniqueID) error {

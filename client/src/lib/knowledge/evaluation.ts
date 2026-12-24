@@ -137,7 +137,7 @@ export function evaluateTechnique(
 ): EvaluatedTechniquePreview {
 	const nameMap = disciplineNames ?? buildDisciplineNameMap(dataset);
 	const sourceNodeIds = getTechniqueSourceNodeIds(technique.id, dataset);
-	const discoveredNodes = new Set(state.discoveredNodeIds);
+	const discovered = new Set(state.discoveredTechniqueIds);
 	const disciplineRequirements = evaluateDisciplineRequirements(
 		technique.proficiencyRequirements,
 		state.proficiencies,
@@ -146,10 +146,10 @@ export function evaluateTechnique(
 	return {
 		technique,
 		sourceNodeIds,
-		discovered: state.discoveredTechniqueIds.includes(technique.id),
+		discovered: discovered.has(technique.id),
 		disciplineRequirements,
 		allProficiencyRequirementsMet: disciplineRequirements.every((req) => req.met),
-		unlockedByAnyDiscoveredNode: sourceNodeIds.some((id) => discoveredNodes.has(id))
+		unlockedByAnyDiscoveredNode: sourceNodeIds.some((id) => discovered.has(id))
 	};
 }
 
@@ -162,7 +162,7 @@ export function evaluateKnowledgeNode(
 ): EvaluatedKnowledgeNode {
 	const dNames = disciplineNames ?? buildDisciplineNameMap(dataset);
 	const nNames = nodeNames ?? buildNodeNameMap(dataset);
-	const discoveredNodes = new Set(state.discoveredNodeIds);
+	const discoveredNodes = new Set(state.discoveredTechniqueIds);
 
 	const disciplineRequirements = evaluateDisciplineRequirements(
 		node.disciplineRequirements,

@@ -16,6 +16,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
+	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 )
 
@@ -69,9 +70,10 @@ type Options struct {
 	WSAuthTimeout     time.Duration
 	WSWriteTimeout    time.Duration
 	WSSendBufferSize  int
-	MaxConnections    int
-	TickRateHz        int
-	Logger            *logger.Logger
+	MaxConnections     int
+	TickRateHz         int
+	ProgressionCatalog *progression.Catalog
+	Logger             *logger.Logger
 }
 
 type Network struct {
@@ -168,7 +170,7 @@ func New(opts Options, bus *events.Bus, authSvc AuthService, charSvc CharacterSe
 	mux.Handle("GET "+apiPrefix+"/auth/me", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(authH.handleMe))))
 	mux.Handle("GET "+apiPrefix+"/characters", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleGetCharacters))))
 	mux.Handle("POST "+apiPrefix+"/characters", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleCreateCharacter))))
-	mux.Handle("GET "+apiPrefix+"/progression/catalog", loggingMiddleware(log, newProgressionCatalogHandler(nil)))
+	mux.Handle("GET "+apiPrefix+"/progression/catalog", loggingMiddleware(log, newProgressionCatalogHandler(opts.ProgressionCatalog)))
 	mux.Handle("GET "+wsEndpoint, wsH)
 
 	n := &Network{

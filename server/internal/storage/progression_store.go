@@ -33,22 +33,6 @@ func (s *CharacterProgressionStore) LoadCharacterProgression(ctx context.Context
 
 	var rec character.ProgressionRecord
 
-	nodeRows, err := s.db.QueryContext(ctx, s.d.rebind(`SELECT node_id FROM character_discovered_nodes WHERE character_id = ? ORDER BY node_id`), characterID.String())
-	if err != nil {
-		return character.ProgressionRecord{}, fmt.Errorf("load discovered nodes: %w", err)
-	}
-	defer nodeRows.Close()
-	for nodeRows.Next() {
-		var id string
-		if err := nodeRows.Scan(&id); err != nil {
-			return character.ProgressionRecord{}, fmt.Errorf("scan discovered node: %w", err)
-		}
-		rec.DiscoveredNodes = append(rec.DiscoveredNodes, progression.NodeID(id))
-	}
-	if err := nodeRows.Err(); err != nil {
-		return character.ProgressionRecord{}, fmt.Errorf("iterate discovered nodes: %w", err)
-	}
-
 	techRows, err := s.db.QueryContext(ctx, s.d.rebind(`SELECT technique_id FROM character_discovered_techniques WHERE character_id = ? ORDER BY technique_id`), characterID.String())
 	if err != nil {
 		return character.ProgressionRecord{}, fmt.Errorf("load discovered techniques: %w", err)
@@ -82,21 +66,6 @@ func (s *CharacterProgressionStore) LoadCharacterProgression(ctx context.Context
 	}
 
 	return rec, nil
-}
-
-func (s *CharacterProgressionStore) AddDiscoveredNode(ctx context.Context, characterID character.CharacterID, nodeID progression.NodeID) error {
-	if characterID.IsNil() {
-		return character.ErrInvalidCharacterId
-	}
-	query := s.d.rebind(`
-		INSERT INTO character_discovered_nodes (character_id, node_id)
-		VALUES (?, ?)
-		ON CONFLICT (character_id, node_id) DO NOTHING
-	`)
-	if _, err := s.db.ExecContext(ctx, query, characterID.String(), string(nodeID)); err != nil {
-		return fmt.Errorf("insert discovered node: %w", err)
-	}
-	return nil
 }
 
 func (s *CharacterProgressionStore) AddDiscoveredTechnique(ctx context.Context, characterID character.CharacterID, techniqueID progression.TechniqueID) error {

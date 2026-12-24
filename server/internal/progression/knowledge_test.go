@@ -2,6 +2,8 @@ package progression
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -9,22 +11,74 @@ func newCatalogWithSyntheticTechniques(t *testing.T) *Catalog {
 	t.Helper()
 	cat := DefaultCatalog()
 	cat.Techniques = map[TechniqueID]TechniqueDef{
-		"test_blade_reactive": {
-			ID:                        "test_blade_reactive",
-			Name:                      "Test Blade Reactive",
+		"/blades/quick_slash": {
+			ID:            "/blades/quick_slash",
+			Name:          "Quick Slash",
+			Stratum:       Novice,
+			DisciplineIDs: []DisciplineID{DisciplineBlades},
+			Requirements:  []DisciplineRequirement{{DisciplineID: DisciplineBlades, MinProficiency: 0}},
+			Lifecycle:     LifecycleOneTime,
+			Resource:      ResourceStamina,
+			ResourceCost:  15,
+			GlobalCost:    10,
+		},
+		"/blades/feint": {
+			ID:                       "/blades/feint",
+			Name:                     "Feint",
+			Stratum:                  Novice,
+			DisciplineIDs:            []DisciplineID{DisciplineBlades},
+			Requirements:             []DisciplineRequirement{{DisciplineID: DisciplineBlades, MinProficiency: 92}},
+			PrerequisiteTechniqueIDs: []TechniqueID{"/blades/quick_slash"},
+			Lifecycle:                LifecycleOneTime,
+			Resource:                 ResourceStamina,
+			ResourceCost:             10,
+			GlobalCost:               10,
+		},
+		"/blades/riposte": {
+			ID:                        "/blades/riposte",
+			Name:                      "Riposte",
 			Description:               "Synthetic blade technique for unit tests.",
+			Stratum:                   Apprentice,
 			DisciplineIDs:             []DisciplineID{DisciplineBlades},
 			Requirements:              []DisciplineRequirement{{DisciplineID: DisciplineBlades, MinProficiency: 263}},
+			PrerequisiteTechniqueIDs:  []TechniqueID{"/blades/feint"},
 			Lifecycle:                 LifecycleReactive,
 			Resource:                  ResourceStamina,
+			ResourceCost:              15,
 			GlobalCost:                30,
 			Allocations:               []DisciplineAllocation{{DisciplineID: DisciplineBlades, Amount: 20}},
 			RequiredWeaponDisciplines: []DisciplineID{DisciplineBlades},
 		},
-		"test_arcana_sustained": {
-			ID:            "test_arcana_sustained",
+		"/stealth/distract": {
+			ID:            "/stealth/distract",
+			Name:          "Distract",
+			Stratum:       Novice,
+			DisciplineIDs: []DisciplineID{DisciplineStealth},
+			Requirements:  []DisciplineRequirement{{DisciplineID: DisciplineStealth, MinProficiency: 61}},
+			Lifecycle:     LifecycleOneTime,
+			Resource:      ResourceStamina,
+			GlobalCost:    10,
+		},
+		"/seams/blades__stealth/hamstring": {
+			ID:                        "/seams/blades__stealth/hamstring",
+			Name:                      "Hamstring",
+			Description:               "Synthetic convergent technique for unit tests.",
+			Stratum:                   Apprentice,
+			DisciplineIDs:             []DisciplineID{DisciplineBlades, DisciplineStealth},
+			SeamID:                    "blades__stealth",
+			Requirements:              []DisciplineRequirement{{DisciplineID: DisciplineBlades, MinProficiency: 256}, {DisciplineID: DisciplineStealth, MinProficiency: 256}},
+			PrerequisiteTechniqueIDs:  []TechniqueID{"/blades/feint", "/stealth/distract"},
+			Lifecycle:                 LifecycleOneTime,
+			Resource:                  ResourceStamina,
+			GlobalCost:                50,
+			Allocations:               []DisciplineAllocation{{DisciplineID: DisciplineBlades, Amount: 25}, {DisciplineID: DisciplineStealth, Amount: 25}},
+			RequiredWeaponDisciplines: []DisciplineID{DisciplineBlades},
+		},
+		"/arcana/sustained": {
+			ID:            "/arcana/sustained",
 			Name:          "Test Arcana Sustained",
 			Description:   "Synthetic sustained technique for unit tests.",
+			Stratum:       Novice,
 			DisciplineIDs: []DisciplineID{DisciplineArcana},
 			Requirements:  []DisciplineRequirement{{DisciplineID: DisciplineArcana, MinProficiency: 57}},
 			Lifecycle:     LifecycleSustained,
@@ -32,33 +86,11 @@ func newCatalogWithSyntheticTechniques(t *testing.T) *Catalog {
 			GlobalCost:    20,
 			Allocations:   []DisciplineAllocation{{DisciplineID: DisciplineArcana, Amount: 15}},
 		},
-		"test_stealth_reactive": {
-			ID:            "test_stealth_reactive",
-			Name:          "Test Stealth Reactive",
-			Description:   "Synthetic stealth technique for unit tests.",
-			DisciplineIDs: []DisciplineID{DisciplineStealth},
-			Requirements:  []DisciplineRequirement{{DisciplineID: DisciplineStealth, MinProficiency: 414}},
-			Lifecycle:     LifecycleReactive,
-			Resource:      ResourceStamina,
-			GlobalCost:    35,
-			Allocations:   []DisciplineAllocation{{DisciplineID: DisciplineStealth, Amount: 25}},
-		},
-		"test_hybrid_strike": {
-			ID:                        "test_hybrid_strike",
-			Name:                      "Test Hybrid Strike",
-			Description:               "Synthetic convergent technique for unit tests.",
-			DisciplineIDs:             []DisciplineID{DisciplineBlades, DisciplineStealth},
-			Requirements:              []DisciplineRequirement{{DisciplineID: DisciplineBlades, MinProficiency: 458}, {DisciplineID: DisciplineStealth, MinProficiency: 458}},
-			Lifecycle:                 LifecycleOneTime,
-			Resource:                  ResourceStamina,
-			GlobalCost:                50,
-			Allocations:               []DisciplineAllocation{{DisciplineID: DisciplineBlades, Amount: 25}, {DisciplineID: DisciplineStealth, Amount: 25}},
-			RequiredWeaponDisciplines: []DisciplineID{DisciplineBlades},
-		},
-		"test_restoration_passive": {
-			ID:            "test_restoration_passive",
+		"/restoration/passive": {
+			ID:            "/restoration/passive",
 			Name:          "Test Restoration Passive",
 			Description:   "Synthetic passive technique for unit tests.",
+			Stratum:       Elite,
 			DisciplineIDs: []DisciplineID{DisciplineRestoration},
 			Requirements:  []DisciplineRequirement{{DisciplineID: DisciplineRestoration, MinProficiency: 911}},
 			Lifecycle:     LifecyclePassive,
@@ -66,20 +98,15 @@ func newCatalogWithSyntheticTechniques(t *testing.T) *Catalog {
 			GlobalCost:    50,
 			Allocations:   []DisciplineAllocation{{DisciplineID: DisciplineRestoration, Amount: 35}},
 		},
-	}
-	for i := range cat.Nodes {
-		switch cat.Nodes[i].ID {
-		case "blades_riposte", "blades_flowing_cut":
-			cat.Nodes[i].TechniqueIDs = []TechniqueID{"test_blade_reactive"}
-		case "arcana_light_orb":
-			cat.Nodes[i].TechniqueIDs = []TechniqueID{"test_arcana_sustained"}
-		case "stealth_shadow_step":
-			cat.Nodes[i].TechniqueIDs = []TechniqueID{"test_stealth_reactive"}
-		case "seam_blades__stealth_vital_strike":
-			cat.Nodes[i].TechniqueIDs = []TechniqueID{"test_hybrid_strike"}
-		case "restoration_miracle_of_breath":
-			cat.Nodes[i].TechniqueIDs = []TechniqueID{"test_restoration_passive"}
-		}
+		"/unarmed/pending": {
+			ID:            "/unarmed/pending",
+			Name:          "Unarmed Pending",
+			Stratum:       Novice,
+			PendingDesign: true,
+			DisciplineIDs: []DisciplineID{DisciplineUnarmed},
+			Lifecycle:     LifecycleOneTime,
+			Resource:      ResourceStamina,
+		},
 	}
 	if err := cat.Validate(); err != nil {
 		t.Fatalf("synthetic catalog Validate failed: %v", err)
@@ -87,130 +114,220 @@ func newCatalogWithSyntheticTechniques(t *testing.T) *Catalog {
 	return cat
 }
 
-func TestDefaultCatalogStructure(t *testing.T) {
+func TestDefaultCatalogEmpty(t *testing.T) {
 	cat := DefaultCatalog()
-	if len(cat.Nodes) != 117 {
-		t.Fatalf("expected 117 nodes, got %d", len(cat.Nodes))
-	}
 	if len(cat.Techniques) != 0 {
-		t.Fatalf("expected empty default technique registry, got %d", len(cat.Techniques))
-	}
-	pendingCount := 0
-	for _, n := range cat.Nodes {
-		if n.PendingDesign {
-			pendingCount++
-		}
-		if len(n.TechniqueIDs) != 0 {
-			t.Fatalf("node %q unexpectedly links placeholder techniques %v", n.ID, n.TechniqueIDs)
-		}
-		for _, dID := range n.DisciplineIDs {
-			if dID == "defense" {
-				t.Fatalf("node %q still references removed Defense discipline", n.ID)
-			}
-		}
-	}
-	// 9 Unarmed pure nodes + 12 nodes across 3 redesigned seams = 21 pending structural nodes.
-	if pendingCount != 21 {
-		t.Fatalf("expected 21 pending design nodes, got %d", pendingCount)
+		t.Fatalf("expected 0 default techniques, got %d", len(cat.Techniques))
 	}
 }
 
-func TestNodeAndTechniqueDiscoveryRules(t *testing.T) {
+func TestLoadCatalogFromDataDir(t *testing.T) {
+	cat, err := LoadCatalog("../../../data")
+	if err != nil {
+		t.Fatalf("LoadCatalog failed: %v", err)
+	}
+	if len(cat.Techniques) != 6 {
+		t.Fatalf("expected 6 starter techniques, got %d", len(cat.Techniques))
+	}
+	for _, tech := range cat.Techniques {
+		if !tech.EffectDefined || tech.Effect == nil {
+			t.Fatalf("expected technique %q to have an effect defined", tech.ID)
+		}
+	}
+
+	qs, ok := cat.Technique("/blades/quick_slash")
+	if !ok || qs.ResourceCost != 15 || qs.CooldownMs != 4000 {
+		t.Fatalf("unexpected /blades/quick_slash: %+v (ok=%v)", qs, ok)
+	}
+	ea, ok := cat.Technique("/blades/edge_alignment")
+	if !ok || len(ea.PrerequisiteTechniqueIDs) != 1 || ea.PrerequisiteTechniqueIDs[0] != "/blades/quick_slash" {
+		t.Fatalf("unexpected /blades/edge_alignment: %+v (ok=%v)", ea, ok)
+	}
+	sb, ok := cat.Technique("/unarmed/steadfast_breath")
+	if !ok || sb.Lifecycle != LifecycleSustained || sb.Effect.FocusUpkeepPerSec != 4.5 {
+		t.Fatalf("unexpected /unarmed/steadfast_breath: %+v (ok=%v)", sb, ok)
+	}
+	// Verify mastery discounts apply cleanly: Blades reduces Stamina, Restoration reduces Focus,
+	// while Unarmed reduces Stamina only (not Focus upkeep).
+	if got := EffectiveResourceCost(qs, Disciplines{Blades: 999}); got != 11 {
+		t.Fatalf("expected Blades 999 Quick Slash cost 11 (25%% off 15), got %d", got)
+	}
+	mend, ok := cat.Technique("/restoration/mend")
+	if !ok {
+		t.Fatal("missing /restoration/mend")
+	}
+	if got := EffectiveResourceCost(mend, Disciplines{Restoration: 999}); got != 15 {
+		t.Fatalf("expected Restoration 999 Mend cost 15 (25%% off 20), got %d", got)
+	}
+	if got := EffectiveFocusUpkeepPerSec(sb, Disciplines{Unarmed: 999}); got != 4.5 {
+		t.Fatalf("expected Unarmed 999 Steadfast Breath Focus upkeep unchanged at 4.5, got %v", got)
+	}
+}
+
+func TestLoadCatalogSeamAndValidationErrors(t *testing.T) {
+	dir := t.TempDir()
+	techDir := filepath.Join(dir, "techniques")
+	seamsDir := filepath.Join(techDir, "seams")
+	if err := os.MkdirAll(seamsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Valid pure + seam files with path-derived IDs.
+	if err := os.WriteFile(filepath.Join(techDir, "blades.json"), []byte(`{
+		"version": 1,
+		"discipline": "blades",
+		"techniques": [{
+			"id": "quick_slash",
+			"name": "Quick Slash",
+			"description": "Fast cut.",
+			"discipline_requirements": [{"discipline_id": "blades", "min_proficiency": 0}],
+			"lifecycle": "one_time",
+			"resource": "stamina",
+			"global_cost": 10,
+			"discipline_allocations": []
+		}]
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(seamsDir, "blades__stealth.json"), []byte(`{
+		"version": 1,
+		"discipline": "blades__stealth",
+		"techniques": [{
+			"id": "hamstring",
+			"name": "Hamstring",
+			"description": "Slow the target.",
+			"discipline_requirements": [
+				{"discipline_id": "blades", "min_proficiency": 200},
+				{"discipline_id": "stealth", "min_proficiency": 200}
+			],
+			"prerequisite_technique_ids": ["/blades/quick_slash"],
+			"lifecycle": "one_time",
+			"resource": "stamina",
+			"global_cost": 20,
+			"discipline_allocations": []
+		}]
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cat, err := LoadCatalog(dir)
+	if err != nil {
+		t.Fatalf("expected valid seam catalog, got %v", err)
+	}
+	hs, ok := cat.Technique("/seams/blades__stealth/hamstring")
+	if !ok || hs.SeamID != "blades__stealth" || len(hs.DisciplineIDs) != 2 {
+		t.Fatalf("unexpected seam technique: %+v (ok=%v)", hs, ok)
+	}
+
+	// Header/path mismatch must fail.
+	badPath := filepath.Join(techDir, "stealth.json")
+	if err := os.WriteFile(badPath, []byte(`{"version":1,"discipline":"blades","techniques":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(dir); !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("expected ErrInvalidCatalog for header/path mismatch, got %v", err)
+	}
+	_ = os.Remove(badPath)
+
+	// Local ID containing '/' must fail.
+	if err := os.WriteFile(filepath.Join(techDir, "blades.json"), []byte(`{"version":1,"discipline":"blades","techniques":[{"id":"sub/slash","name":"Bad","description":"","discipline_requirements":[],"lifecycle":"one_time","resource":"stamina","global_cost":1,"discipline_allocations":[]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(dir); !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("expected ErrInvalidCatalog for slash in local id, got %v", err)
+	}
+
+	// Unknown prerequisite must fail.
+	if err := os.WriteFile(filepath.Join(techDir, "blades.json"), []byte(`{"version":1,"discipline":"blades","techniques":[{"id":"bad","name":"Bad","description":"","discipline_requirements":[{"discipline_id":"blades","min_proficiency":0}],"prerequisite_technique_ids":["/blades/missing"],"lifecycle":"one_time","resource":"stamina","global_cost":1,"discipline_allocations":[]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(dir); !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("expected ErrInvalidCatalog for missing prerequisite, got %v", err)
+	}
+
+	// Unknown JSON field must fail.
+	if err := os.WriteFile(filepath.Join(techDir, "blades.json"), []byte(`{"version":1,"discipline":"blades","techniques":[],"unknown_field":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(dir); err == nil {
+		t.Fatal("expected strict JSON decode error for unknown field")
+	}
+}
+
+func TestTechniqueDiscoveryRules(t *testing.T) {
 	cat := newCatalogWithSyntheticTechniques(t)
 	var d Disciplines
-	discoveredNodes := map[NodeID]bool{}
-	discoveredTechs := map[TechniqueID]bool{}
+	discovered := map[TechniqueID]bool{}
 
-	// Pending design node cannot be discovered.
-	if err := CanDiscoverNode(cat, "unarmed_pending_1", d, discoveredNodes); !errors.Is(err, ErrNodePendingDesign) {
-		t.Fatalf("expected ErrNodePendingDesign, got %v", err)
+	if err := CanDiscoverTechnique(cat, "/unarmed/pending", d, discovered); !errors.Is(err, ErrTechniquePendingDesign) {
+		t.Fatalf("expected ErrTechniquePendingDesign, got %v", err)
 	}
 
-	// Discover blades prerequisite chain up to Riposte.
 	d.Blades = 263
-	for _, id := range []NodeID{"blades_quick_slash", "blades_feint", "blades_edge_alignment", "blades_riposte"} {
-		if err := CanDiscoverNode(cat, id, d, discoveredNodes); err != nil {
+	// Missing prerequisite check.
+	if err := CanDiscoverTechnique(cat, "/blades/feint", d, discovered); !errors.Is(err, ErrTechniquePrerequisitesNotMet) {
+		t.Fatalf("expected ErrTechniquePrerequisitesNotMet before quick_slash, got %v", err)
+	}
+
+	for _, id := range []TechniqueID{"/blades/quick_slash", "/blades/feint", "/blades/riposte"} {
+		if err := CanDiscoverTechnique(cat, id, d, discovered); err != nil {
 			t.Fatalf("expected %q discoverable, got %v", id, err)
 		}
-		discoveredNodes[id] = true
+		discovered[id] = true
 	}
 
-	// Permanent discovery: cannot discover twice.
-	if err := CanDiscoverNode(cat, "blades_riposte", d, discoveredNodes); !errors.Is(err, ErrNodeAlreadyDiscovered) {
-		t.Fatalf("expected ErrNodeAlreadyDiscovered, got %v", err)
+	if err := CanDiscoverTechnique(cat, "/blades/riposte", d, discovered); !errors.Is(err, ErrTechniqueAlreadyDiscovered) {
+		t.Fatalf("expected ErrTechniqueAlreadyDiscovered, got %v", err)
 	}
 
-	// Seam node requires BOTH adjacent disciplines independently.
 	d.Stealth = 100
-	discoveredNodes["stealth_low_profile"] = true
-	discoveredNodes["stealth_distract"] = true
-	if err := CanDiscoverNode(cat, "seam_blades__stealth_hamstring", d, discoveredNodes); !errors.Is(err, ErrNodeRequirementsNotMet) {
-		t.Fatalf("expected ErrNodeRequirementsNotMet when Stealth < 256, got %v", err)
+	discovered["/stealth/distract"] = true
+	if err := CanDiscoverTechnique(cat, "/seams/blades__stealth/hamstring", d, discovered); !errors.Is(err, ErrTechniqueRequirementsMet) {
+		t.Fatalf("expected ErrTechniqueRequirementsMet when Stealth < 256, got %v", err)
 	}
 	d.Stealth = 256
-	if err := CanDiscoverNode(cat, "seam_blades__stealth_hamstring", d, discoveredNodes); err != nil {
-		t.Fatalf("expected seam node discoverable with both >= 256, got %v", err)
-	}
-
-	// Technique unlocked by discovered node validates its own proficiency independently.
-	if err := CanDiscoverTechnique(cat, "test_blade_reactive", d, discoveredNodes, discoveredTechs); err != nil {
-		t.Fatalf("expected test_blade_reactive discoverable, got %v", err)
-	}
-	d.Blades = 200
-	if err := CanDiscoverTechnique(cat, "test_blade_reactive", d, discoveredNodes, discoveredTechs); !errors.Is(err, ErrTechniqueRequirementsMet) {
-		t.Fatalf("expected independent technique req check to fail at Blades 200, got %v", err)
-	}
-
-	// Multiple nodes unlock the same technique.
-	sources := cat.UnlockSources("test_blade_reactive")
-	if len(sources) != 2 {
-		t.Fatalf("expected 2 unlock sources for test_blade_reactive, got %v", sources)
+	if err := CanDiscoverTechnique(cat, "/seams/blades__stealth/hamstring", d, discovered); err != nil {
+		t.Fatalf("expected seam technique discoverable with both >= 256, got %v", err)
 	}
 }
 
 func TestLoadoutValidationHybridCostAndEquipmentCompatibility(t *testing.T) {
 	cat := newCatalogWithSyntheticTechniques(t)
 	d := Disciplines{
-		Blades:      460, // Adept -> global capacity 75
+		Blades:      460,
 		Stealth:     460,
 		Arcana:      100,
-		Restoration: 920, // Elite -> global capacity 100
+		Restoration: 920,
 	}
 	discovered := map[TechniqueID]bool{
-		"test_blade_reactive":      true, // global 30, blades 20
-		"test_arcana_sustained":    true, // global 20, arcana 15
-		"test_stealth_reactive":    true, // global 35, stealth 25
-		"test_hybrid_strike":       true, // hybrid: global 50 ONCE, blades 25 + stealth 25
-		"test_restoration_passive": true, // global 50, restoration 35
+		"/blades/riposte":                   true,
+		"/arcana/sustained":                 true,
+		"/seams/blades__stealth/hamstring":  true,
+		"/restoration/passive":              true,
 	}
 
-	// Must be at a Place of Contemplation.
-	if err := ValidateLoadout(cat, []TechniqueID{"test_arcana_sustained"}, d, discovered, false); !errors.Is(err, ErrNotAtPlaceOfContemplation) {
+	if err := ValidateLoadout(cat, []TechniqueID{"/arcana/sustained"}, d, discovered, false); !errors.Is(err, ErrNotAtPlaceOfContemplation) {
 		t.Fatalf("expected ErrNotAtPlaceOfContemplation, got %v", err)
 	}
 
-	// Hybrid technique counts GlobalCost ONCE (50 + 30 + 20 = 100 == capacity 100).
-	validHybrid := []TechniqueID{"test_hybrid_strike", "test_blade_reactive", "test_arcana_sustained"}
+	validHybrid := []TechniqueID{"/seams/blades__stealth/hamstring", "/blades/riposte", "/arcana/sustained"}
 	if err := ValidateLoadout(cat, validHybrid, d, discovered, true); err != nil {
 		t.Fatalf("expected valid hybrid loadout using 100/100 capacity, got %v", err)
 	}
 
-	// Duplicate technique rejected.
-	if err := ValidateLoadout(cat, []TechniqueID{"test_arcana_sustained", "test_arcana_sustained"}, d, discovered, true); !errors.Is(err, ErrDuplicateTechnique) {
+	if err := ValidateLoadout(cat, []TechniqueID{"/arcana/sustained", "/arcana/sustained"}, d, discovered, true); !errors.Is(err, ErrDuplicateTechnique) {
 		t.Fatalf("expected ErrDuplicateTechnique, got %v", err)
 	}
 
-	// Global capacity exceeded (50 + 50 + 20 = 120 > 100).
-	if err := ValidateLoadout(cat, []TechniqueID{"test_hybrid_strike", "test_restoration_passive", "test_arcana_sustained"}, d, discovered, true); !errors.Is(err, ErrGlobalCapacityExceeded) {
+	if err := ValidateLoadout(cat, []TechniqueID{"/seams/blades__stealth/hamstring", "/restoration/passive", "/arcana/sustained"}, d, discovered, true); !errors.Is(err, ErrGlobalCapacityExceeded) {
 		t.Fatalf("expected ErrGlobalCapacityExceeded, got %v", err)
 	}
 
-	// Per-discipline allocation exceeded.
 	lowBlades := d
 	lowBlades.Blades = 458
 	lowBlades.Arcana = 100
-	cat.Techniques["tech_test_heavy_alloc"] = TechniqueDef{
-		ID:            "tech_test_heavy_alloc",
+	cat.Techniques["/blades/heavy_alloc"] = TechniqueDef{
+		ID:            "/blades/heavy_alloc",
 		Name:          "Test Heavy Alloc",
 		DisciplineIDs: []DisciplineID{DisciplineBlades},
 		Lifecycle:     LifecycleOneTime,
@@ -218,42 +335,47 @@ func TestLoadoutValidationHybridCostAndEquipmentCompatibility(t *testing.T) {
 		GlobalCost:    10,
 		Allocations:   []DisciplineAllocation{{DisciplineID: DisciplineBlades, Amount: 500}},
 	}
-	discovered["tech_test_heavy_alloc"] = true
-	if err := ValidateLoadout(cat, []TechniqueID{"tech_test_heavy_alloc"}, lowBlades, discovered, true); !errors.Is(err, ErrDisciplineAllocExceeded) {
+	discovered["/blades/heavy_alloc"] = true
+	if err := ValidateLoadout(cat, []TechniqueID{"/blades/heavy_alloc"}, lowBlades, discovered, true); !errors.Is(err, ErrDisciplineAllocExceeded) {
 		t.Fatalf("expected ErrDisciplineAllocExceeded, got %v", err)
 	}
 
-	// 5-technique limit enforced.
-	six := []TechniqueID{"test_blade_reactive", "test_arcana_sustained", "test_stealth_reactive", "test_hybrid_strike", "test_restoration_passive", "tech_test_heavy_alloc"}
+	cat.Techniques["/arcana/sixth"] = TechniqueDef{
+		ID:            "/arcana/sixth",
+		Name:          "Test Sixth",
+		DisciplineIDs: []DisciplineID{DisciplineArcana},
+		Lifecycle:     LifecycleOneTime,
+		Resource:      ResourceFocus,
+		GlobalCost:    1,
+	}
+	discovered["/arcana/sixth"] = true
+	six := []TechniqueID{"/blades/riposte", "/arcana/sustained", "/seams/blades__stealth/hamstring", "/restoration/passive", "/blades/heavy_alloc", "/arcana/sixth"}
 	if err := ValidateLoadout(cat, six, d, discovered, true); !errors.Is(err, ErrTooManyTechniques) {
 		t.Fatalf("expected ErrTooManyTechniques, got %v", err)
 	}
 
-	// Equipment compatibility: blade technique requires blades; equipping heavy_arms makes it unusable but leaves it equipped.
-	bladeTech, _ := cat.Technique("test_blade_reactive")
+	bladeTech, _ := cat.Technique("/blades/riposte")
 	if ok, _ := CheckTechniqueEquipmentCompatibility(bladeTech, DisciplineBlades); !ok {
-		t.Fatal("expected test_blade_reactive usable with blades")
+		t.Fatal("expected /blades/riposte usable with blades")
 	}
 	if ok, _ := CheckTechniqueEquipmentCompatibility(bladeTech, DisciplineHeavyArms); ok {
-		t.Fatal("expected test_blade_reactive unusable with heavy_arms")
+		t.Fatal("expected /blades/riposte unusable with heavy_arms")
 	}
 
-	// Sustained technique toggling & independent active effects.
 	state := NewCharacterState()
-	state.ActiveEffects = []ActiveTechniqueEffect{{TechniqueID: "test_restoration_passive", RemainingMs: 25000}}
-	state.ApplyLoadout([]TechniqueID{"test_arcana_sustained"})
-	if err := state.ToggleSustained(cat, "test_arcana_sustained", true, DisciplineBlades); err != nil {
+	state.ActiveEffects = []ActiveTechniqueEffect{{TechniqueID: "/restoration/passive", RemainingMs: 25000}}
+	state.ApplyLoadout([]TechniqueID{"/arcana/sustained"})
+	if err := state.ToggleSustained(cat, "/arcana/sustained", true, DisciplineBlades); err != nil {
 		t.Fatalf("expected ToggleSustained on succeeded, got %v", err)
 	}
-	if !state.ActiveSustained["test_arcana_sustained"] {
-		t.Fatal("expected test_arcana_sustained active")
+	if !state.ActiveSustained["/arcana/sustained"] {
+		t.Fatal("expected /arcana/sustained active")
 	}
-	// Swapping loadout does NOT cancel existing ActiveEffects.
-	state.ApplyLoadout([]TechniqueID{"test_blade_reactive"})
+	state.ApplyLoadout([]TechniqueID{"/blades/riposte"})
 	if len(state.ActiveEffects) != 1 || state.ActiveEffects[0].RemainingMs != 25000 {
 		t.Fatalf("expected ActiveEffects to persist across loadout change, got %+v", state.ActiveEffects)
 	}
-	if state.ActiveSustained["test_arcana_sustained"] {
+	if state.ActiveSustained["/arcana/sustained"] {
 		t.Fatal("expected unequipped sustained technique to be deactivated")
 	}
 }

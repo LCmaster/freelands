@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
@@ -21,9 +22,6 @@ func loadPlayerProgressionState(store character.ProgressionStore, ch character.C
 	rec, err := store.LoadCharacterProgression(context.Background(), ch.ID)
 	if err != nil {
 		return state, err
-	}
-	for _, id := range rec.DiscoveredNodes {
-		state.DiscoveredNodes[id] = true
 	}
 	for _, id := range rec.DiscoveredTechniques {
 		state.DiscoveredTechniques[id] = true
@@ -77,48 +75,6 @@ func buildProgressionCatalogView(cat *progression.Catalog) *gameevents.Progressi
 			Theme:         sm.Theme,
 		})
 	}
-	nodes := make([]gameevents.KnowledgeNodeView, 0, len(cat.Nodes))
-	for _, n := range cat.Nodes {
-		dIDs := make([]string, len(n.DisciplineIDs))
-		for i, id := range n.DisciplineIDs {
-			dIDs[i] = string(id)
-		}
-		reqs := make([]gameevents.DisciplineRequirementView, len(n.Requirements))
-		for i, r := range n.Requirements {
-			reqs[i] = gameevents.DisciplineRequirementView{
-				DisciplineID:   string(r.DisciplineID),
-				MinProficiency: r.MinProficiency,
-			}
-		}
-		prereqs := make([]string, len(n.PrerequisiteNodeIDs))
-		for i, id := range n.PrerequisiteNodeIDs {
-			prereqs[i] = string(id)
-		}
-		related := make([]string, len(n.RelatedNodeIDs))
-		for i, id := range n.RelatedNodeIDs {
-			related[i] = string(id)
-		}
-		techIDs := make([]string, len(n.TechniqueIDs))
-		for i, id := range n.TechniqueIDs {
-			techIDs[i] = string(id)
-		}
-		nodes = append(nodes, gameevents.KnowledgeNodeView{
-			ID:                  string(n.ID),
-			Name:                n.Name,
-			ShortSummary:        n.ShortSummary,
-			Description:         n.Description,
-			Stratum:             n.Stratum.String(),
-			IsPassive:           n.IsPassive,
-			PendingDesign:       n.PendingDesign,
-			DisciplineIDs:       dIDs,
-			SeamID:              string(n.SeamID),
-			Requirements:        reqs,
-			PrerequisiteNodeIDs: prereqs,
-			RelatedNodeIDs:      related,
-			TechniqueIDs:        techIDs,
-		})
-	}
-
 	techIDs := make([]string, 0, len(cat.Techniques))
 	for id := range cat.Techniques {
 		techIDs = append(techIDs, string(id))
@@ -139,6 +95,14 @@ func buildProgressionCatalogView(cat *progression.Catalog) *gameevents.Progressi
 				MinProficiency: r.MinProficiency,
 			}
 		}
+		prereqs := make([]string, len(t.PrerequisiteTechniqueIDs))
+		for i, id := range t.PrerequisiteTechniqueIDs {
+			prereqs[i] = string(id)
+		}
+		related := make([]string, len(t.RelatedTechniqueIDs))
+		for i, id := range t.RelatedTechniqueIDs {
+			related[i] = string(id)
+		}
 		allocs := make([]gameevents.DisciplineAllocationView, len(t.Allocations))
 		for i, a := range t.Allocations {
 			allocs[i] = gameevents.DisciplineAllocationView{
@@ -150,17 +114,31 @@ func buildProgressionCatalogView(cat *progression.Catalog) *gameevents.Progressi
 		for i, id := range t.RequiredWeaponDisciplines {
 			reqWeapons[i] = string(id)
 		}
+		effectKind := ""
+		if t.Effect != nil {
+			effectKind = string(t.Effect.Kind)
+		}
 		techs = append(techs, gameevents.TechniqueDefView{
 			ID:                        string(t.ID),
 			Name:                      t.Name,
+			ShortSummary:              t.ShortSummary,
 			Description:               t.Description,
+			Stratum:                   t.Stratum.String(),
+			SeamID:                    string(t.SeamID),
+			PendingDesign:             t.PendingDesign,
 			DisciplineIDs:             dIDs,
 			Requirements:              reqs,
+			PrerequisiteTechniqueIDs:  prereqs,
+			RelatedTechniqueIDs:       related,
 			Lifecycle:                 string(t.Lifecycle),
 			Resource:                  string(t.Resource),
+			ResourceCost:              t.ResourceCost,
+			CooldownMs:                t.CooldownMs,
 			GlobalCost:                t.GlobalCost,
 			Allocations:               allocs,
 			RequiredWeaponDisciplines: reqWeapons,
+			EffectKind:                effectKind,
+			EffectSummary:             t.EffectSummary,
 			EffectDefined:             t.EffectDefined,
 		})
 	}
@@ -168,7 +146,6 @@ func buildProgressionCatalogView(cat *progression.Catalog) *gameevents.Progressi
 	return &gameevents.ProgressionCatalogView{
 		Disciplines: discs,
 		Seams:       seams,
-		Nodes:       nodes,
 		Techniques:  techs,
 	}
 }
@@ -221,14 +198,6 @@ func publishPlayerProgression(bus *events.Bus, s *stage.Stage, sess *playerSessi
 	}
 	capVal := highest.SpecializationCapacity()
 
-	nodes := make([]string, 0, len(progState.DiscoveredNodes))
-	for id, ok := range progState.DiscoveredNodes {
-		if ok {
-			nodes = append(nodes, string(id))
-		}
-	}
-	sort.Strings(nodes)
-
 	techs := make([]string, 0, len(progState.DiscoveredTechniques))
 	for id, ok := range progState.DiscoveredTechniques {
 		if ok {
@@ -261,6 +230,22 @@ func publishPlayerProgression(bus *events.Bus, s *stage.Stage, sess *playerSessi
 	sess.hasSentContemplation = true
 	sess.lastAtPlaceOfContemplation = atSpot
 
+	var queuedID string
+	now := time.Now()
+	if progState.QueuedTechnique != nil && now.Before(progState.QueuedTechnique.ExpiresAt) {
+		queuedID = string(progState.QueuedTechnique.TechniqueID)
+	}
+	var cooldownsMs map[string]int64
+	for tID, readyAt := range progState.Cooldowns {
+		rem := readyAt.Sub(now).Milliseconds()
+		if rem > 0 {
+			if cooldownsMs == nil {
+				cooldownsMs = make(map[string]int64)
+			}
+			cooldownsMs[string(tID)] = rem
+		}
+	}
+
 	var catView *gameevents.ProgressionCatalogView
 	if includeCatalog {
 		catView = buildProgressionCatalogView(cat)
@@ -274,11 +259,12 @@ func publishPlayerProgression(bus *events.Bus, s *stage.Stage, sess *playerSessi
 		HighestStratum:         highest.String(),
 		GlobalCapacity:         capVal,
 		Masteries:              masteries,
-		DiscoveredNodes:        nodes,
 		DiscoveredTechniques:   techs,
 		Loadout:                loadout,
 		EquippedStatus:         equippedStatus,
 		AtPlaceOfContemplation: atSpot,
+		QueuedTechniqueID:      queuedID,
+		CooldownsMs:            cooldownsMs,
 		Catalog:                catView,
 	})
 }

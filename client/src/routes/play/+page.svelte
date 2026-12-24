@@ -9,11 +9,21 @@
 	import PlayHud from '#lib/components/play/PlayHud.svelte';
 	import ShopPanel from '#lib/components/play/ShopPanel.svelte';
 	import StageChat from '#lib/components/play/StageChat.svelte';
+	import TechniqueBar from '#lib/components/play/TechniqueBar.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
 	import { STAGE_SIZE, WorldController } from '#lib/game/world-state.svelte.ts';
+	import type { TechniqueDefSnapshot } from '#lib/protocol/index.ts';
 
 	const world = new WorldController();
+
+	let techniquesById = $derived.by(() => {
+		const map: Record<string, TechniqueDefSnapshot> = {};
+		for (const t of world.progressionCatalog?.techniques ?? []) {
+			map[t.id] = t;
+		}
+		return map;
+	});
 
 	onMount(() => {
 		world.init();
@@ -106,7 +116,26 @@
 				open={world.knowledgeOpen}
 				progression={world.progression}
 				catalog={world.progressionCatalog}
+				feedback={world.progressionFeedback}
+				feedbackKind={world.progressionFeedbackKind}
+				onDiscoverTechnique={world.discoverTechnique}
+				onUpdateLoadout={world.updateLoadout}
+				onToggleTechnique={world.toggleTechnique}
 				onClose={world.closeKnowledge}
+			/>
+
+			<TechniqueBar
+				visible={world.status === 'in_stage' && !world.isDead && !world.knowledgeOpen}
+				stamina={world.localStamina}
+				focus={world.localFocus}
+				loadout={world.progression?.loadout ?? []}
+				equippedStatus={world.progression?.equipped_status ?? []}
+				{techniquesById}
+				queuedTechniqueId={world.queuedTechniqueId}
+				cooldownDeadlines={world.techniqueCooldownDeadlines}
+				nowMs={world.techniqueNowMs}
+				toast={world.techniqueToast}
+				onUseTechnique={world.useTechnique}
 			/>
 
 			<StageChat

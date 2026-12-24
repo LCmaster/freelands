@@ -111,6 +111,12 @@ func (a *gameAdapter) subscribe() []func() {
 					Maximum: evt.Stamina.Maximum,
 				}
 			}
+			if evt.Focus != nil {
+				payload.Focus = &protocol.ResourceSnapshot{
+					Current: evt.Focus.Current,
+					Maximum: evt.Focus.Maximum,
+				}
+			}
 			a.sendEvent(evt.SessionID, protocol.ActionPlayerResources, payload, evt.Reliable)
 		}),
 		events.On(a.bus, func(evt gameevents.PlayerJoinedStage) {
@@ -279,12 +285,6 @@ func (a *gameAdapter) subscribe() []func() {
 				CooldownMs:      evt.CooldownMs,
 			})
 		}),
-		events.On(a.bus, func(evt gameevents.KnowledgeDiscoverResolved) {
-			a.sendResponse(evt.SessionID, evt.CorrelationID, protocol.ActionKnowledgeDiscover, protocol.KnowledgeDiscoverResponsePayload{
-				NodeID:  evt.NodeID,
-				Success: evt.Success,
-			})
-		}),
 		events.On(a.bus, func(evt gameevents.TechniqueDiscoverResolved) {
 			a.sendResponse(evt.SessionID, evt.CorrelationID, protocol.ActionTechniqueDiscover, protocol.TechniqueDiscoverResponsePayload{
 				TechniqueID: evt.TechniqueID,
@@ -301,6 +301,15 @@ func (a *gameAdapter) subscribe() []func() {
 			a.sendResponse(evt.SessionID, evt.CorrelationID, protocol.ActionTechniqueToggle, protocol.TechniqueToggleResponsePayload{
 				TechniqueID: evt.TechniqueID,
 				Active:      evt.Active,
+			})
+		}),
+		events.On(a.bus, func(evt gameevents.TechniqueUseResolved) {
+			a.sendResponse(evt.SessionID, evt.CorrelationID, protocol.ActionTechniqueUse, protocol.TechniqueUseResponsePayload{
+				TechniqueID:    evt.TechniqueID,
+				Queued:         evt.Queued,
+				Active:         evt.Active,
+				CooldownMs:     evt.CooldownMs,
+				RestoredHealth: evt.RestoredHealth,
 			})
 		}),
 		events.On(a.bus, func(evt gameevents.PlayerProgressionUpdated) {
@@ -344,11 +353,12 @@ func (a *gameAdapter) subscribe() []func() {
 				HighestStratum:         evt.HighestStratum,
 				GlobalCapacity:         evt.GlobalCapacity,
 				Masteries:              masteries,
-				DiscoveredNodes:        evt.DiscoveredNodes,
 				DiscoveredTechniques:   evt.DiscoveredTechniques,
 				Loadout:                evt.Loadout,
 				EquippedStatus:         eqStatus,
 				AtPlaceOfContemplation: evt.AtPlaceOfContemplation,
+				QueuedTechniqueID:      evt.QueuedTechniqueID,
+				CooldownsMs:            evt.CooldownsMs,
 				Catalog:                catSnap,
 			}, true)
 		}),
@@ -579,18 +589,6 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			Quantity:      *req.Quantity,
 		})
 
-	case protocol.ActionKnowledgeDiscover:
-		req, err := protocol.DecodePayload[protocol.KnowledgeDiscoverRequestPayload](msg)
-		if err != nil {
-			a.sendDecodeError(sessionID, msg.RequestID, err)
-			return
-		}
-		a.bus.Publish(gameevents.KnowledgeDiscoverRequested{
-			SessionID:     sessionID,
-			CorrelationID: msg.RequestID,
-			NodeID:        req.NodeID,
-		})
-
 	case protocol.ActionTechniqueDiscover:
 		req, err := protocol.DecodePayload[protocol.TechniqueDiscoverRequestPayload](msg)
 		if err != nil {
@@ -626,6 +624,18 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			CorrelationID: msg.RequestID,
 			TechniqueID:   req.TechniqueID,
 			Active:        *req.Active,
+		})
+
+	case protocol.ActionTechniqueUse:
+		req, err := protocol.DecodePayload[protocol.TechniqueUseRequestPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		a.bus.Publish(gameevents.TechniqueUseRequested{
+			SessionID:     sessionID,
+			CorrelationID: msg.RequestID,
+			TechniqueID:   req.TechniqueID,
 		})
 
 	default:
@@ -809,31 +819,6 @@ func encodeProgressionCatalog(cat *gameevents.ProgressionCatalogView) *protocol.
 			Theme:         sm.Theme,
 		}
 	}
-	nodes := make([]protocol.KnowledgeNodeSnapshot, len(cat.Nodes))
-	for i, n := range cat.Nodes {
-		reqs := make([]protocol.DisciplineRequirementSnapshot, len(n.Requirements))
-		for j, r := range n.Requirements {
-			reqs[j] = protocol.DisciplineRequirementSnapshot{
-				DisciplineID:   r.DisciplineID,
-				MinProficiency: r.MinProficiency,
-			}
-		}
-		nodes[i] = protocol.KnowledgeNodeSnapshot{
-			ID:                  n.ID,
-			Name:                n.Name,
-			ShortSummary:        n.ShortSummary,
-			Description:         n.Description,
-			Stratum:             n.Stratum,
-			IsPassive:           n.IsPassive,
-			PendingDesign:       n.PendingDesign,
-			DisciplineIDs:       n.DisciplineIDs,
-			SeamID:              n.SeamID,
-			Requirements:        reqs,
-			PrerequisiteNodeIDs: n.PrerequisiteNodeIDs,
-			RelatedNodeIDs:      n.RelatedNodeIDs,
-			TechniqueIDs:        n.TechniqueIDs,
-		}
-	}
 	techs := make([]protocol.TechniqueDefSnapshot, len(cat.Techniques))
 	for i, t := range cat.Techniques {
 		reqs := make([]protocol.DisciplineRequirementSnapshot, len(t.Requirements))
@@ -853,21 +838,30 @@ func encodeProgressionCatalog(cat *gameevents.ProgressionCatalogView) *protocol.
 		techs[i] = protocol.TechniqueDefSnapshot{
 			ID:                        t.ID,
 			Name:                      t.Name,
+			ShortSummary:              t.ShortSummary,
 			Description:               t.Description,
+			Stratum:                   t.Stratum,
+			SeamID:                    t.SeamID,
+			PendingDesign:             t.PendingDesign,
 			DisciplineIDs:             t.DisciplineIDs,
 			Requirements:              reqs,
+			PrerequisiteTechniqueIDs:  t.PrerequisiteTechniqueIDs,
+			RelatedTechniqueIDs:       t.RelatedTechniqueIDs,
 			Lifecycle:                 t.Lifecycle,
 			Resource:                  t.Resource,
+			ResourceCost:              t.ResourceCost,
+			CooldownMs:                t.CooldownMs,
 			GlobalCost:                t.GlobalCost,
 			Allocations:               allocs,
 			RequiredWeaponDisciplines: t.RequiredWeaponDisciplines,
+			EffectKind:                t.EffectKind,
+			EffectSummary:             t.EffectSummary,
 			EffectDefined:             t.EffectDefined,
 		}
 	}
 	return &protocol.ProgressionCatalogSnapshot{
 		Disciplines: discs,
 		Seams:       seams,
-		Nodes:       nodes,
 		Techniques:  techs,
 	}
 }

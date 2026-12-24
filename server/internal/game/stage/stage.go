@@ -413,7 +413,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	}
 
 	Set(s.ECS, entityID, DisciplinesComponent{Disciplines: p.Character.Disciplines})
-	if p.Progression.DiscoveredNodes == nil || p.Progression.DiscoveredTechniques == nil || p.Progression.ActiveSustained == nil {
+	if p.Progression.DiscoveredTechniques == nil || p.Progression.ActiveSustained == nil {
 		p.Progression = progression.NewCharacterState()
 	}
 	Set(s.ECS, entityID, ProgressionComponent{State: p.Progression.Clone()})

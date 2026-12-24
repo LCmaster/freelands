@@ -467,18 +467,23 @@ The following mastery effects are conceptually established, but their exact form
 
 ## 5.4 Knowledge Discovery and the Knowledge Map
 
-The **knowledge map** is the system through which characters discover new knowledge and gain access to techniques.
+The **Knowledge Atlas** is the radial graph through which characters discover techniques directly. Techniques *are* the discoverable nodes on the Knowledge Atlas—there is no separate `KnowledgeNode` entity or two-step node-then-technique discovery flow.
 
-### Graph Structure
+### Graph Structure & Authoring
 
-The knowledge map comprises **117 total nodes**:
+Authoritative technique definitions live under `data/techniques/` and use path-derived canonical IDs matching `data/items/`:
 
-- **81 pure-discipline nodes:** `9` per discipline.
-- **36 adjacent-seam nodes:** `4` per seam.
+- **Pure discipline files:** `data/techniques/<discipline>.json` with header `"discipline": "<discipline>"` → canonical ID `/<discipline>/<id>` (for example, `data/techniques/blades.json` entry `"quick_slash"` → `"/blades/quick_slash"`).
+- **Adjacent seam files:** `data/techniques/seams/<seam>.json` with header `"discipline": "<seam>"` → canonical ID `/seams/<seam>/<id>` (for example, `data/techniques/seams/blades__stealth.json` entry `"hamstring"` → `"/seams/blades__stealth/hamstring"`).
 
-**Pure-discipline node distribution (per discipline):**
+The long-term design target for the full Knowledge Atlas comprises **117 total techniques**:
 
-| Stratum | Nodes per discipline |
+- **81 pure-discipline techniques:** `9` per discipline.
+- **36 adjacent-seam techniques:** `4` per seam.
+
+**Pure-discipline distribution (per discipline):**
+
+| Stratum | Techniques per discipline |
 |---|---:|
 | **Novice** | `3` |
 | **Apprentice** | `2` |
@@ -486,9 +491,9 @@ The knowledge map comprises **117 total nodes**:
 | **Veteran** | `1` |
 | **Elite** | `1` |
 
-**Seam-node distribution (per adjacent seam):**
+**Seam distribution (per adjacent seam):**
 
-| Stratum | Nodes per seam |
+| Stratum | Techniques per seam |
 |---|---:|
 | **Apprentice** | `2` |
 | **Adept** | `1` |
@@ -496,40 +501,28 @@ The knowledge map comprises **117 total nodes**:
 
 ### Graph Rules
 
-- The knowledge map is a **graph**, not a linear tree.
-- Nodes can connect to multiple other nodes and support hybrid progression paths linking different disciplines.
-- Nodes may require proficiency in multiple disciplines.
-- **Seam discovery requires practice in both adjacent disciplines.**
-- Connections represent **knowledge relationships**, not necessarily prerequisites.
-- **Discovered knowledge remains permanently discovered.**
-- Multiple nodes may unlock the same technique.
-- **Knowledge nodes and techniques are separate concepts.**
-- Node requirements and technique requirements are **independently validated** and must not be collapsed into one check.
+- The Knowledge Atlas is a **graph**, not a linear tree.
+- Techniques can list multiple `prerequisite_technique_ids` (always full canonical IDs such as `"/blades/quick_slash"`) and optional `related_technique_ids`, supporting branching and converging hybrid paths.
+- **Seam discovery requires practice in both adjacent disciplines** (each requirement `>= 200` / `20.0` unless marked `pending_design`).
+- **Discovered techniques remain permanently discovered.**
+- Discovery is a **single step** (`technique.discover`): the server checks discipline proficiency requirements and prerequisite techniques directly on the technique definition.
 
 ```mermaid
 flowchart LR
-    NodeA["Pure Node A (Blades)"] --> TechX["Technique X (independent Blades req.)"]
-    NodeB["Seam Node B (Heavy Arms + Blades)"] --> TechX
-    NodeC["Seam Node C (Blades + Stealth)"] --> TechY["Hybrid Technique Y"]
-    NodeA --> NodeC
+    Slash["/blades/quick_slash"] --> Edge["/blades/edge_alignment (passive)"]
+    Slash --> Hamstring["/seams/blades__stealth/hamstring"]
+    Distract["/stealth/distract"] --> Hamstring
 ```
 
 ### Pending Graph Revisions (Defense → Unarmed)
 
-Because **Defense** was replaced by **Unarmed**, the following portions of the 117-node graph require redesign while preserving the 81 + 36 = 117 structure and stratum distributions:
+Because **Defense** was replaced by **Unarmed**, the remaining full-atlas definitions for **Unarmed** and its adjacent seams (`Heavy Arms + Blades`, `Restoration + Unarmed`, `Unarmed + Heavy Arms`) are still being authored incrementally under `data/techniques/` (see [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions)).
 
-1. The **nine pure-discipline Unarmed nodes**.
-2. The **Heavy Arms + Blades** seam (4 nodes).
-3. The **Restoration + Unarmed** seam (4 nodes).
-4. The **Unarmed + Heavy Arms** seam (4 nodes).
-
-Final node definitions, technique names, and proficiency requirements for Unarmed and these three affected seams are **pending design** (see [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions)).
-
-The client knowledge graph uses radial discipline ordering following the canonical clockwise ring: **Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed → Heavy Arms**.
+The client Knowledge Atlas uses radial discipline ordering following the canonical clockwise ring: **Heavy Arms → Blades → Stealth → Marksmanship → Wildcraft → Artifice → Arcana → Restoration → Unarmed → Heavy Arms**.
 
 ## 5.5 Techniques and Specialization
 
-**Techniques** are specific capabilities that characters discover through knowledge progression and choose to **specialize** in. **Specialized means equipped**: a character's selected techniques form their current **loadout**.
+**Techniques** are specific capabilities that characters discover on the Knowledge Atlas and choose to **specialize** in. **Specialized means equipped**: a character's selected techniques form their current **loadout**.
 
 ### Technique Slots
 
@@ -542,8 +535,8 @@ Each technique defines:
 
 - A **global specialization cost** (charged against global specialization capacity).
 - One or more **discipline allocations** (checked against the corresponding discipline proficiencies).
-- Its own **proficiency requirements** (checked independently from knowledge node requirements).
-- **Discovery requirements** (must be discovered before specialization).
+- Its **proficiency requirements** (checked during both discovery and loadout validation).
+- Its **prerequisite technique IDs** (`prerequisite_technique_ids`, must be discovered before discovering this technique).
 
 For a **hybrid technique**, its global specialization cost is counted **once**, even when multiple disciplines contribute to its allocations. Each discipline allocation is checked independently against that discipline's proficiency.
 

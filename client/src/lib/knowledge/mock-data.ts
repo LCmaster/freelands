@@ -197,7 +197,6 @@ export function createMockCharacterKnowledgeState(): CharacterKnowledgeState {
 			restoration: 0,
 			unarmed: 0
 		},
-		discoveredNodeIds: [],
 		discoveredTechniqueIds: []
 	};
 }

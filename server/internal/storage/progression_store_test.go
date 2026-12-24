@@ -125,25 +125,22 @@ func TestCharacterProgressionStorePersistenceAndAtomicLoadout(t *testing.T) {
 	store := db.CharacterProgression()
 
 	// Permanent discovery (idempotent).
-	if err := store.AddDiscoveredNode(ctx, chID, "blades_quick_slash"); err != nil {
-		t.Fatalf("AddDiscoveredNode: %v", err)
-	}
-	if err := store.AddDiscoveredNode(ctx, chID, "blades_quick_slash"); err != nil {
-		t.Fatalf("idempotent AddDiscoveredNode: %v", err)
-	}
-	if err := store.AddDiscoveredTechnique(ctx, chID, "test_tech_a"); err != nil {
+	if err := store.AddDiscoveredTechnique(ctx, chID, "/blades/quick_slash"); err != nil {
 		t.Fatalf("AddDiscoveredTechnique: %v", err)
 	}
-	if err := store.AddDiscoveredTechnique(ctx, chID, "test_tech_b"); err != nil {
+	if err := store.AddDiscoveredTechnique(ctx, chID, "/blades/quick_slash"); err != nil {
+		t.Fatalf("idempotent AddDiscoveredTechnique: %v", err)
+	}
+	if err := store.AddDiscoveredTechnique(ctx, chID, "/restoration/mend"); err != nil {
 		t.Fatalf("AddDiscoveredTechnique 2: %v", err)
 	}
 
-	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"test_tech_a", "test_tech_b"}); err != nil {
+	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"/blades/quick_slash", "/restoration/mend"}); err != nil {
 		t.Fatalf("SaveLoadout: %v", err)
 	}
 
 	// Duplicate technique fails atomically and leaves previous loadout unchanged.
-	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"test_tech_b", "test_tech_b"}); !errors.Is(err, progression.ErrDuplicateTechnique) {
+	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"/restoration/mend", "/restoration/mend"}); !errors.Is(err, progression.ErrDuplicateTechnique) {
 		t.Fatalf("expected ErrDuplicateTechnique, got %v", err)
 	}
 
@@ -157,17 +154,23 @@ func TestCharacterProgressionStorePersistenceAndAtomicLoadout(t *testing.T) {
 	}
 	defer func() { _ = db2.Close() }()
 
+	// Migration 0006 must have dropped the legacy character_discovered_nodes table.
+	var legacyNodesTable int
+	if err := db2.sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'character_discovered_nodes'`).Scan(&legacyNodesTable); err != nil {
+		t.Fatalf("check legacy nodes table: %v", err)
+	}
+	if legacyNodesTable != 0 {
+		t.Fatalf("expected character_discovered_nodes table to be dropped by migration 0006")
+	}
+
 	rec, err := db2.CharacterProgression().LoadCharacterProgression(ctx, chID)
 	if err != nil {
 		t.Fatalf("LoadCharacterProgression: %v", err)
 	}
-	if len(rec.DiscoveredNodes) != 1 || rec.DiscoveredNodes[0] != "blades_quick_slash" {
-		t.Fatalf("unexpected discovered nodes: %+v", rec.DiscoveredNodes)
-	}
 	if len(rec.DiscoveredTechniques) != 2 {
 		t.Fatalf("unexpected discovered techniques: %+v", rec.DiscoveredTechniques)
 	}
-	if len(rec.Loadout) != 2 || rec.Loadout[0] != "test_tech_a" || rec.Loadout[1] != "test_tech_b" {
+	if len(rec.Loadout) != 2 || rec.Loadout[0] != "/blades/quick_slash" || rec.Loadout[1] != "/restoration/mend" {
 		t.Fatalf("unexpected loadout after failed duplicate update: %+v", rec.Loadout)
 	}
 
@@ -175,7 +178,7 @@ func TestCharacterProgressionStorePersistenceAndAtomicLoadout(t *testing.T) {
 	if err := db2.Characters().DeleteByIDAndAccount(ctx, chID, accID); err != nil {
 		t.Fatalf("DeleteByIDAndAccount: %v", err)
 	}
-	for _, tbl := range []string{"character_discovered_nodes", "character_discovered_techniques", "character_loadout"} {
+	for _, tbl := range []string{"character_discovered_techniques", "character_loadout"} {
 		var cnt int
 		if err := db2.sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+tbl+` WHERE character_id = ?`, chID.String()).Scan(&cnt); err != nil {
 			t.Fatalf("count %s: %v", tbl, err)
