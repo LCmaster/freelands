@@ -127,7 +127,6 @@ export class WorldController {
 	init(): void {
 		if (authSession.isAuthenticated) {
 			void this.hydrateCharacterAttributes();
-			void this.hydrateProgressionCatalog();
 			this.connect();
 		}
 	}
@@ -163,6 +162,7 @@ export class WorldController {
 		this.knowledgeOpen = false;
 		this.deathMessage = 'You died';
 		this.deathSubtitle = '';
+		void this.hydrateProgressionCatalog();
 		this.connection.connect(PUBLIC_WS_URL);
 	};
 

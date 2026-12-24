@@ -10,7 +10,7 @@
       "discipline_requirements": [
         {
           "discipline_id": "restoration",
-          "min_proficiency": 2
+          "min_proficiency": 0
         }
       ],
       "prerequisite_technique_ids": [],
