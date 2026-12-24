@@ -1,0 +1,246 @@
+{
+  "version": 1,
+  "id": "66666666-6666-4666-8666-666666666666",
+  "slug": "contemplation_hall",
+  "name": "Hall of Contemplation",
+  "width": 24,
+  "height": 24,
+  "spawn_points": {
+    "default": {
+      "position": {
+        "x": 12,
+        "y": 0,
+        "z": 20
+      },
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      }
+    },
+    "entrance": {
+      "position": {
+        "x": 12,
+        "y": 0,
+        "z": 20
+      },
+      "rotation": {
+        "x": 0,
+        "y": 180,
+        "z": 0
+      }
+    }
+  },
+  "entities": [
+    {
+      "id": "66666666-0000-4000-8000-000000000001",
+      "name": "Exit Door",
+      "archetype_id": "/structures/doors/wooden/inn_door",
+      "transform": {
+        "position": {
+          "x": 12,
+          "y": 0,
+          "z": 23
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "door.open",
+          "label": "Exit to Town Square",
+          "range": 3.5
+        },
+        "portal": {
+          "target_stage_id": "11111111-1111-4111-8111-111111111111",
+          "target_spawn": "contemplation_hall_entrance"
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000002",
+      "name": "Knowledge Astrolabe",
+      "archetype_id": "/objects/furniture/astrolabe_table",
+      "transform": {
+        "position": {
+          "x": 12,
+          "y": 0,
+          "z": 12
+        }
+      },
+      "components": {
+        "contemplation": {
+          "radius": 4.5
+        },
+        "interactable": {
+          "action": "contemplation.open",
+          "label": "Contemplate",
+          "range": 3.5
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000003",
+      "name": "Archive Keeper",
+      "archetype_id": "/characters/humanoids/scholars/archive_keeper",
+      "transform": {
+        "position": {
+          "x": 16,
+          "y": 0,
+          "z": 8
+        },
+        "rotation": {
+          "x": 0,
+          "y": -35,
+          "z": 0
+        }
+      },
+      "components": {
+        "interactable": {
+          "action": "npc.talk",
+          "label": "Talk to Archive Keeper",
+          "range": 3.5
+        },
+        "dialogue": {
+          "greeting": "Archive Keeper: Welcome to the Hall of Contemplation. Step beside the Knowledge Astrolabe to attune up to five discovered techniques within your global capacity—your skills grow through practice, and here you shape how they serve you."
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000004",
+      "name": "North Bookshelf West",
+      "archetype_id": "/objects/furniture/bookshelf",
+      "transform": {
+        "position": {
+          "x": 7,
+          "y": 0,
+          "z": 2
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000005",
+      "name": "North Bookshelf Center",
+      "archetype_id": "/objects/furniture/bookshelf",
+      "transform": {
+        "position": {
+          "x": 12,
+          "y": 0,
+          "z": 2
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000006",
+      "name": "North Bookshelf East",
+      "archetype_id": "/objects/furniture/bookshelf",
+      "transform": {
+        "position": {
+          "x": 17,
+          "y": 0,
+          "z": 2
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000007",
+      "name": "West Bookshelf North",
+      "archetype_id": "/objects/furniture/bookshelf",
+      "transform": {
+        "position": {
+          "x": 2,
+          "y": 0,
+          "z": 8
+        },
+        "rotation": {
+          "x": 0,
+          "y": 90,
+          "z": 0
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000008",
+      "name": "West Bookshelf South",
+      "archetype_id": "/objects/furniture/bookshelf",
+      "transform": {
+        "position": {
+          "x": 2,
+          "y": 0,
+          "z": 16
+        },
+        "rotation": {
+          "x": 0,
+          "y": 90,
+          "z": 0
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000009",
+      "name": "East Bookshelf North",
+      "archetype_id": "/objects/furniture/bookshelf",
+      "transform": {
+        "position": {
+          "x": 22,
+          "y": 0,
+          "z": 8
+        },
+        "rotation": {
+          "x": 0,
+          "y": -90,
+          "z": 0
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000010",
+      "name": "East Bookshelf South",
+      "archetype_id": "/objects/furniture/bookshelf",
+      "transform": {
+        "position": {
+          "x": 22,
+          "y": 0,
+          "z": 16
+        },
+        "rotation": {
+          "x": 0,
+          "y": -90,
+          "z": 0
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000011",
+      "name": "Study Lectern West",
+      "archetype_id": "/objects/furniture/study_lectern",
+      "transform": {
+        "position": {
+          "x": 6,
+          "y": 0,
+          "z": 6
+        },
+        "rotation": {
+          "x": 0,
+          "y": 45,
+          "z": 0
+        }
+      }
+    },
+    {
+      "id": "66666666-0000-4000-8000-000000000012",
+      "name": "Study Lectern East",
+      "archetype_id": "/objects/furniture/study_lectern",
+      "transform": {
+        "position": {
+          "x": 18,
+          "y": 0,
+          "z": 15
+        },
+        "rotation": {
+          "x": 0,
+          "y": -135,
+          "z": 0
+        }
+      }
+    }
+  ]
+}

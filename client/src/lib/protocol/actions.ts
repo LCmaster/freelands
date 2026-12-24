@@ -48,6 +48,7 @@ export const Action = {
 
 	// Progression & Specialization (C->S / S->C)
 	PlayerProgression: 'player.progression',
+	ContemplationOpen: 'contemplation.open',
 	TechniqueDiscover: 'technique.discover',
 	LoadoutUpdate: 'loadout.update',
 	TechniqueToggle: 'technique.toggle',
@@ -69,7 +70,8 @@ export type InteractAction =
 	| typeof Action.TargetAttack
 	| typeof Action.ItemPickup
 	| typeof Action.ContainerOpen
-	| typeof Action.MerchantOpen;
+	| typeof Action.MerchantOpen
+	| typeof Action.ContemplationOpen;
 
 export const ErrorCategory = {
 	Protocol: 1,

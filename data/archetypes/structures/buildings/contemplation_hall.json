@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "contemplation_hall_building",
+      "name": "Hall of Contemplation",
+      "kind": "location",
+      "category": "buildings"
+    }
+  ]
+}

@@ -451,7 +451,7 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			Text:          req.Text,
 		})
 
-	case protocol.ActionDoorOpen, protocol.ActionDoorClose, protocol.ActionNPCTalk, protocol.ActionTargetAttack, protocol.ActionItemPickup, protocol.ActionContainerOpen, protocol.ActionMerchantOpen:
+	case protocol.ActionDoorOpen, protocol.ActionDoorClose, protocol.ActionNPCTalk, protocol.ActionTargetAttack, protocol.ActionItemPickup, protocol.ActionContainerOpen, protocol.ActionMerchantOpen, protocol.ActionContemplationOpen:
 		req, err := protocol.DecodePayload[protocol.InteractRequestPayload](msg)
 		if err != nil {
 			a.sendDecodeError(sessionID, msg.RequestID, err)
@@ -476,6 +476,8 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			a.bus.Publish(gameevents.ContainerOpenRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
 		case protocol.ActionMerchantOpen:
 			a.bus.Publish(gameevents.MerchantOpenRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
+		case protocol.ActionContemplationOpen:
+			a.bus.Publish(gameevents.ContemplationOpenRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
 		}
 
 	case protocol.ActionInventoryEquip:
@@ -724,6 +726,8 @@ func mapInteractionAction(action gameevents.InteractionAction) (protocol.Action,
 		return protocol.ActionContainerOpen, true
 	case gameevents.InteractionMerchantOpen:
 		return protocol.ActionMerchantOpen, true
+	case gameevents.InteractionContemplationOpen:
+		return protocol.ActionContemplationOpen, true
 	default:
 		return "", false
 	}

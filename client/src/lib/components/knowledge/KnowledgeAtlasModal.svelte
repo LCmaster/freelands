@@ -15,10 +15,12 @@
 
 	interface Props {
 		open: boolean;
+		activeTab: 'graph' | 'loadout';
 		progression: PlayerProgressionPayload | null;
 		catalog: ProgressionCatalogSnapshot | null;
 		feedback: string;
 		feedbackKind: 'info' | 'error';
+		onSelectTab: (tab: 'graph' | 'loadout') => void;
 		onDiscoverTechnique: (techniqueId: string) => void;
 		onUpdateLoadout: (techniqueIds: string[]) => void;
 		onToggleTechnique: (techniqueId: string, active: boolean) => void;
@@ -27,10 +29,12 @@
 
 	let {
 		open,
+		activeTab,
 		progression,
 		catalog,
 		feedback,
 		feedbackKind,
+		onSelectTab,
 		onDiscoverTechnique,
 		onUpdateLoadout,
 		onToggleTechnique,
@@ -39,7 +43,6 @@
 
 	const controller = new KnowledgeGraphController();
 
-	let activeTab = $state<'graph' | 'loadout'>('graph');
 	let canvasWidth = $state(0);
 	let canvasHeight = $state(0);
 
@@ -116,14 +119,14 @@
 						<MetalButton
 							variant={activeTab === 'graph' ? 'brass' : 'iron'}
 							size="sm"
-							onclick={() => (activeTab = 'graph')}
+							onclick={() => onSelectTab('graph')}
 						>
 							Knowledge Graph
 						</MetalButton>
 						<MetalButton
 							variant={activeTab === 'loadout' ? 'brass' : 'iron'}
 							size="sm"
-							onclick={() => (activeTab = 'loadout')}
+							onclick={() => onSelectTab('loadout')}
 						>
 							Loadout ({equippedLoadout.length}/5)
 						</MetalButton>

@@ -48,6 +48,7 @@ const (
 
 	// Progression & Specialization (C->S / S->C)
 	ActionPlayerProgression Action = "player.progression"
+	ActionContemplationOpen Action = "contemplation.open"
 	ActionTechniqueDiscover Action = "technique.discover"
 	ActionLoadoutUpdate     Action = "loadout.update"
 	ActionTechniqueToggle   Action = "technique.toggle"

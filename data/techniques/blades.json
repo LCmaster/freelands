@@ -7,7 +7,12 @@
       "name": "Quick Slash",
       "short_summary": "Foundational blade strike technique.",
       "description": "Queues a swift blade strike that amplifies your next auto-attack swing.",
-      "discipline_requirements": [{ "discipline_id": "blades", "min_proficiency": 0 }],
+      "discipline_requirements": [
+        {
+          "discipline_id": "blades",
+          "min_proficiency": 2
+        }
+      ],
       "prerequisite_technique_ids": [],
       "lifecycle": "one_time",
       "resource": "stamina",
@@ -15,7 +20,9 @@
       "cooldown_ms": 4000,
       "global_cost": 10,
       "discipline_allocations": [],
-      "required_weapon_disciplines": ["blades"],
+      "required_weapon_disciplines": [
+        "blades"
+      ],
       "effect_summary": "Next blade swing deals 135% weapon damage.",
       "effect": {
         "kind": "weapon_strike",
@@ -27,15 +34,29 @@
       "name": "Edge Alignment",
       "short_summary": "Passive blade form refinement.",
       "description": "Passively sharpens your blade strikes while equipped and wielding a blade.",
-      "discipline_requirements": [{ "discipline_id": "blades", "min_proficiency": 10 }],
-      "prerequisite_technique_ids": ["/blades/quick_slash"],
+      "discipline_requirements": [
+        {
+          "discipline_id": "blades",
+          "min_proficiency": 10
+        }
+      ],
+      "prerequisite_technique_ids": [
+        "/blades/quick_slash"
+      ],
       "lifecycle": "passive",
       "resource": "none",
       "resource_cost": 0,
       "cooldown_ms": 0,
       "global_cost": 12,
-      "discipline_allocations": [{ "discipline_id": "blades", "amount": 5 }],
-      "required_weapon_disciplines": ["blades"],
+      "discipline_allocations": [
+        {
+          "discipline_id": "blades",
+          "amount": 5
+        }
+      ],
+      "required_weapon_disciplines": [
+        "blades"
+      ],
       "effect_summary": "+10% blade weapon damage while equipped and wielding a blade.",
       "effect": {
         "kind": "passive_weapon_damage",

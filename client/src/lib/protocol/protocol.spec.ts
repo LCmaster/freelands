@@ -937,4 +937,37 @@ describe('shared protocol fixtures', () => {
 			expect(progRuntimeEvt.payload.cooldowns_ms).toEqual({ '/restoration/mend': 4500 });
 		}
 	});
+
+	it('encodes and parses contemplation.open interaction messages', () => {
+		expect(
+			JSON.parse(
+				encodeClientRequest({
+					type: 'request',
+					action: Action.ContemplationOpen,
+					request_id: 'c1',
+					payload: { target_id: '66666666-0000-4000-8000-000000000002' }
+				})
+			)
+		).toMatchObject({
+			action: 'contemplation.open',
+			payload: { target_id: '66666666-0000-4000-8000-000000000002' }
+		});
+
+		const resp = parseServerMessage(
+			JSON.stringify({
+				type: 'response',
+				action: 'contemplation.open',
+				request_id: 'c1',
+				payload: {
+					target_id: '66666666-0000-4000-8000-000000000002',
+					success: true
+				}
+			})
+		);
+		expect(resp?.action).toBe('contemplation.open');
+		if (resp?.action === 'contemplation.open') {
+			expect(resp.payload.success).toBe(true);
+			expect(resp.payload.target_id).toBe('66666666-0000-4000-8000-000000000002');
+		}
+	});
 });

@@ -59,6 +59,7 @@ export class WorldController {
 	lootItems = $state<InventorySlotSnapshot[]>([]);
 	inventoryOpen = $state(false);
 	knowledgeOpen = $state(false);
+	knowledgeTab = $state<'graph' | 'loadout'>('graph');
 	inventoryCapacity = $state(20);
 	inventorySlots = $state<InventorySlotSnapshot[]>([]);
 	playerEquipment = $state<Record<string, ItemSummarySnapshot>>({});
@@ -189,7 +190,15 @@ export class WorldController {
 	};
 
 	toggleKnowledge = (): void => {
-		this.knowledgeOpen = !this.knowledgeOpen;
+		const next = !this.knowledgeOpen;
+		if (next) {
+			this.knowledgeTab = 'graph';
+		}
+		this.knowledgeOpen = next;
+	};
+
+	setKnowledgeTab = (tab: 'graph' | 'loadout'): void => {
+		this.knowledgeTab = tab;
 	};
 
 	closeKnowledge = (): void => {
@@ -691,6 +700,18 @@ export class WorldController {
 					'Interact',
 					msg.payload.message || (msg.payload.success ? 'Interacted.' : 'Cannot interact.')
 				);
+				break;
+
+			case Action.ContemplationOpen:
+				if (msg.payload.success) {
+					this.shopOpen = false;
+					this.lootOpen = false;
+					this.inventoryOpen = false;
+					this.knowledgeTab = 'loadout';
+					this.knowledgeOpen = true;
+				} else {
+					this.addLog('error', 'Interact', msg.payload.message || 'Cannot contemplate here.');
+				}
 				break;
 
 			case Action.ItemPickup:

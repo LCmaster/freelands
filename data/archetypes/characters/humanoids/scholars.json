@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "archive_keeper",
+      "name": "Archive Keeper",
+      "kind": "npc",
+      "category": "npcs"
+    }
+  ]
+}

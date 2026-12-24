@@ -361,6 +361,33 @@ func (r *router) handleEquipmentChange(
 	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
 }
 
+func (r *router) handleContemplationOpen(evt gameevents.ContemplationOpenRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if stage.Has[stage.DeathComponent](s.ECS, sess.player.EntityID) {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, "Cannot contemplate while dead.")
+		return
+	}
+	if err := s.ResolveInteractable(sess.player.EntityID, evt.TargetID, stage.ActionContemplationOpen); err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionContemplationOpen, err)
+		return
+	}
+	if !stage.Has[stage.ContemplationComponent](s.ECS, evt.TargetID) {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, "Target is not a Place of Contemplation.")
+		return
+	}
+	r.bus.Publish(gameevents.InteractionResolved{
+		SessionID:     sess.sessionID,
+		CorrelationID: evt.CorrelationID,
+		Action:        gameevents.InteractionContemplationOpen,
+		TargetID:      evt.TargetID,
+		Success:       true,
+	})
+	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false)
+}
+
 func (r *router) handleTechniqueDiscover(evt gameevents.TechniqueDiscoverRequested) {
 	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {

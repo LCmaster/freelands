@@ -114,10 +114,12 @@
 
 			<KnowledgeAtlasModal
 				open={world.knowledgeOpen}
+				activeTab={world.knowledgeTab}
 				progression={world.progression}
 				catalog={world.progressionCatalog}
 				feedback={world.progressionFeedback}
 				feedbackKind={world.progressionFeedbackKind}
+				onSelectTab={world.setKnowledgeTab}
 				onDiscoverTechnique={world.discoverTechnique}
 				onUpdateLoadout={world.updateLoadout}
 				onToggleTechnique={world.toggleTechnique}

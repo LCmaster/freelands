@@ -405,6 +405,7 @@ func (g *Game) subscribeLocked() {
 		onGameplay(g, "merchant.open", func(e gameevents.MerchantOpenRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantOpen),
 		onGameplay(g, "merchant.buy", func(e gameevents.MerchantBuyRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantBuy),
 		onGameplay(g, "merchant.sell", func(e gameevents.MerchantSellRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleMerchantSell),
+		onGameplay(g, "contemplation.open", func(e gameevents.ContemplationOpenRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleContemplationOpen),
 		onGameplay(g, "technique.discover", func(e gameevents.TechniqueDiscoverRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueDiscover),
 		onGameplay(g, "loadout.update", func(e gameevents.LoadoutUpdateRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleLoadoutUpdate),
 		onGameplay(g, "technique.toggle", func(e gameevents.TechniqueToggleRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueToggle),

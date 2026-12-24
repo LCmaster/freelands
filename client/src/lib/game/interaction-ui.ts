@@ -6,7 +6,8 @@ export interface HoveredInteractable {
 	action: string;
 }
 
-export type ActionVisualKind = 'attack' | 'talk' | 'pickup' | 'loot' | 'trade' | 'door' | 'default';
+export type ActionVisualKind =
+	'attack' | 'talk' | 'pickup' | 'loot' | 'trade' | 'door' | 'contemplate' | 'default';
 
 export interface EntityActionOption {
 	action: string;
@@ -34,6 +35,8 @@ export function getActionVisualKind(action: string | null | undefined): ActionVi
 		case Action.DoorOpen:
 		case Action.DoorClose:
 			return 'door';
+		case Action.ContemplationOpen:
+			return 'contemplate';
 		default:
 			return 'default';
 	}
@@ -75,6 +78,11 @@ const CURSOR_DEFS: Record<Exclude<ActionVisualKind, 'default'>, CursorDef> = {
 		hotspotX: 12,
 		hotspotY: 12,
 		svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M6 20V9a6 6 0 0 1 12 0v11H6z" fill="#92400e" stroke="#1c1917" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 3.2V20" stroke="#451a03" stroke-width="1.2"/><path d="M4 20h16" stroke="#1c1917" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="12.5" r="1.2" fill="#facc15"/></svg>`
+	},
+	contemplate: {
+		hotspotX: 12,
+		hotspotY: 12,
+		svg: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#d4a74a" stroke-width="2"/><ellipse cx="12" cy="12" rx="8.5" ry="3.8" fill="none" stroke="#f5d380" stroke-width="1.4" transform="rotate(-35 12 12)"/><ellipse cx="12" cy="12" rx="8.5" ry="3.8" fill="none" stroke="#b88934" stroke-width="1.4" transform="rotate(35 12 12)"/><circle cx="12" cy="12" r="2.2" fill="#fde68a" stroke="#451a03" stroke-width="1"/></svg>`
 	}
 };
 
@@ -88,7 +96,8 @@ const CURSOR_VALUES: Record<Exclude<ActionVisualKind, 'default'>, string> = {
 	pickup: buildCursorValue(CURSOR_DEFS.pickup),
 	loot: buildCursorValue(CURSOR_DEFS.loot),
 	trade: buildCursorValue(CURSOR_DEFS.trade),
-	door: buildCursorValue(CURSOR_DEFS.door)
+	door: buildCursorValue(CURSOR_DEFS.door),
+	contemplate: buildCursorValue(CURSOR_DEFS.contemplate)
 };
 
 export function getActionCursor(action: string | null | undefined, interactive: boolean): string {

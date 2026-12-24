@@ -164,6 +164,43 @@ func TestLoadCatalogFromDataDir(t *testing.T) {
 	}
 }
 
+func TestLoadCatalogResolvesParentDataDir(t *testing.T) {
+	root := t.TempDir()
+	techDir := filepath.Join(root, "data", "techniques")
+	subDir := filepath.Join(root, "server")
+	if err := os.MkdirAll(techDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(techDir, "blades.json"), []byte(`{
+		"version": 1,
+		"discipline": "blades",
+		"techniques": [{
+			"id": "quick_slash",
+			"name": "Quick Slash",
+			"description": "Fast cut.",
+			"discipline_requirements": [{"discipline_id": "blades", "min_proficiency": 0}],
+			"lifecycle": "one_time",
+			"resource": "stamina",
+			"global_cost": 10,
+			"discipline_allocations": []
+		}]
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(subDir)
+	cat, err := LoadCatalog("data")
+	if err != nil {
+		t.Fatalf("LoadCatalog(\"data\") from server subdir failed: %v", err)
+	}
+	if _, ok := cat.Technique("/blades/quick_slash"); !ok {
+		t.Fatalf("expected /blades/quick_slash loaded from ../data/techniques")
+	}
+}
+
 func TestLoadCatalogSeamAndValidationErrors(t *testing.T) {
 	dir := t.TempDir()
 	techDir := filepath.Join(dir, "techniques")

@@ -12,6 +12,24 @@
             "name": "Tavern Table",
             "kind": "object",
             "category": "props"
+        },
+        {
+            "id": "astrolabe_table",
+            "name": "Knowledge Astrolabe",
+            "kind": "object",
+            "category": "props"
+        },
+        {
+            "id": "bookshelf",
+            "name": "Bookshelf",
+            "kind": "object",
+            "category": "props"
+        },
+        {
+            "id": "study_lectern",
+            "name": "Study Lectern",
+            "kind": "object",
+            "category": "props"
         }
     ]
 }

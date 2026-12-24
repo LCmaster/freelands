@@ -75,6 +75,7 @@ const (
 	InteractionItemPickup
 	InteractionContainerOpen
 	InteractionMerchantOpen
+	InteractionContemplationOpen
 )
 
 func (a InteractionAction) String() string {
@@ -93,6 +94,8 @@ func (a InteractionAction) String() string {
 		return "container.open"
 	case InteractionMerchantOpen:
 		return "merchant.open"
+	case InteractionContemplationOpen:
+		return "contemplation.open"
 	default:
 		return "unknown"
 	}
@@ -443,6 +446,12 @@ type MerchantResolved struct {
 }
 
 // Progression & Specialization events.
+
+type ContemplationOpenRequested struct {
+	SessionID     uuid.UUID
+	CorrelationID string
+	TargetID      uuid.UUID
+}
 
 type TechniqueDiscoverRequested struct {
 	SessionID     uuid.UUID

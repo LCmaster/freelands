@@ -69,8 +69,9 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 		t.Fatalf("NewCharacter: %v", err)
 	}
 	ch.Disciplines = progression.Disciplines{
-		Blades:  20,
-		Unarmed: 10,
+		Blades:      20,
+		Unarmed:     10,
+		Restoration: 10,
 	}
 	if err := charRepo.Create(ctx, ch); err != nil {
 		t.Fatalf("charRepo.Create: %v", err)
@@ -144,12 +145,71 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 		t.Fatal("expected loadout update outside Place of Contemplation to be rejected")
 	}
 
-	// Move player next to Town Fountain (20, 0, 24) -> enters Place of Contemplation.
+	// Move player next to Town Fountain (20, 0, 24) -> Town Fountain is no longer a Place of Contemplation.
 	sess, _ := g.sessions.getBySession(sessID)
 	stage.Set(s.ECS, sess.player.EntityID, stage.Transform{Position: stage.Vec3{X: 20, Z: 24}})
 	g.syncContemplationZones()
+	if lastProg.AtPlaceOfContemplation {
+		t.Fatal("expected Town Fountain to no longer be a Place of Contemplation")
+	}
+
+	// Transition player into Hall of Contemplation.
+	hallID := stage.StageID(uuid.MustParse("66666666-6666-4666-8666-666666666666"))
+	hall, ok := g.stages[hallID]
+	if !ok {
+		t.Fatal("expected contemplation_hall stage to be loaded")
+	}
+	g.handleStageTransition(stage.StageTransitionEvent{
+		FromStage:     s,
+		TargetID:      sess.player.EntityID,
+		CharacterID:   ch.ID,
+		TargetStageID: hallID,
+		TargetSpawn:   "entrance",
+	})
+	g.router.handleStageLoaded(gameevents.StageLoadedRequested{
+		SessionID:     sessID,
+		CorrelationID: "load-hall",
+		StageID:       uuid.UUID(hallID),
+	})
+	g.syncContemplationZones()
+	if lastProg.AtPlaceOfContemplation {
+		t.Fatal("expected Hall entrance (12,0,20) to be outside Knowledge Astrolabe radius")
+	}
+
+	astrolabeID := uuid.MustParse("66666666-0000-4000-8000-000000000002")
+	var lastInteract gameevents.InteractionResolved
+	var hasInteract bool
+	events.On(bus, func(evt gameevents.InteractionResolved) {
+		lastInteract = evt
+		hasInteract = true
+	})
+
+	// Out-of-range contemplation.open is rejected.
+	hasReject = false
+	g.router.handleContemplationOpen(gameevents.ContemplationOpenRequested{
+		SessionID:     sessID,
+		CorrelationID: "contemp-far",
+		TargetID:      astrolabeID,
+	})
+	if !hasReject {
+		t.Fatal("expected contemplation.open out of range to be rejected")
+	}
+
+	// Move beside Knowledge Astrolabe (12, 0, 14) -> enters contemplation zone & opens cleanly.
+	stage.Set(hall.ECS, sess.player.EntityID, stage.Transform{Position: stage.Vec3{X: 12, Z: 14}})
+	g.syncContemplationZones()
 	if !lastProg.AtPlaceOfContemplation {
-		t.Fatal("expected player near Town Fountain to be at a Place of Contemplation")
+		t.Fatal("expected player beside Knowledge Astrolabe to be at a Place of Contemplation")
+	}
+	hasReject = false
+	hasInteract = false
+	g.router.handleContemplationOpen(gameevents.ContemplationOpenRequested{
+		SessionID:     sessID,
+		CorrelationID: "contemp-ok",
+		TargetID:      astrolabeID,
+	})
+	if hasReject || !hasInteract || !lastInteract.Success || lastInteract.Action != gameevents.InteractionContemplationOpen {
+		t.Fatalf("expected contemplation.open success, got reject=%v interact=%+v", hasReject, lastInteract)
 	}
 
 	// Equip valid loadout (10 + 10 + 10 = 30 == Novice global capacity).
@@ -160,11 +220,11 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 		TechniqueIDs:  []string{"/blades/quick_slash", "/restoration/mend", "/unarmed/steadfast_breath"},
 	})
 	if hasReject {
-		t.Fatalf("expected valid loadout update at fountain, got rejection: %s", lastReject.Message)
+		t.Fatalf("expected valid loadout update at Knowledge Astrolabe, got rejection: %s", lastReject.Message)
 	}
 
 	// Injure player and cast Mend -> restores HP, spends Focus, awards 1 Restoration prof, persists!
-	hc, _ := stage.Get[stage.HealthComponent](s.ECS, sess.player.EntityID)
+	hc, _ := stage.Get[stage.HealthComponent](hall.ECS, sess.player.EntityID)
 	hc.Current = 50
 	hasReject = false
 	g.router.handleTechniqueUse(gameevents.TechniqueUseRequested{
@@ -175,8 +235,8 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	if hasReject {
 		t.Fatalf("Mend rejected: %s", lastReject.Message)
 	}
-	if lastProg.Proficiencies["restoration"] != 1 {
-		t.Fatalf("expected Restoration 1 after effective Mend, got %d", lastProg.Proficiencies["restoration"])
+	if lastProg.Proficiencies["restoration"] != 11 {
+		t.Fatalf("expected Restoration 11 after effective Mend, got %d", lastProg.Proficiencies["restoration"])
 	}
 	if lastProg.CooldownsMs["/restoration/mend"] <= 0 {
 		t.Fatalf("expected Mend cooldown reported, got %+v", lastProg.CooldownsMs)
@@ -197,7 +257,7 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	}
 
 	// Equipping an axe (heavy_arms) leaves /blades/quick_slash equipped but marks it unusable.
-	inv, _ := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
+	inv, _ := stage.Get[stage.InventoryComponent](hall.ECS, sess.player.EntityID)
 	axeDef, _ := g.items.Get(item.ItemDefinitionID("/weapons/woodcutters_axe"))
 	axeItem, err := item.NewItemInstance(axeDef)
 	if err != nil {
@@ -230,8 +290,8 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 		t.Fatalf("expected progression persisted across reconnect, got techs=%d loadout=%d",
 			len(lastProg.DiscoveredTechniques), len(lastProg.Loadout))
 	}
-	if lastProg.Proficiencies["restoration"] != 1 {
-		t.Fatalf("expected Restoration 1 after reconnect, got %d", lastProg.Proficiencies["restoration"])
+	if lastProg.Proficiencies["restoration"] != 11 {
+		t.Fatalf("expected Restoration 11 after reconnect, got %d", lastProg.Proficiencies["restoration"])
 	}
 }
 

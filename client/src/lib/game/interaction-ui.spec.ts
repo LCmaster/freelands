@@ -30,6 +30,7 @@ describe('getActionVisualKind', () => {
 		expect(getActionVisualKind(Action.MerchantOpen)).toBe('trade');
 		expect(getActionVisualKind(Action.DoorOpen)).toBe('door');
 		expect(getActionVisualKind(Action.DoorClose)).toBe('door');
+		expect(getActionVisualKind(Action.ContemplationOpen)).toBe('contemplate');
 	});
 
 	it('falls back to default for missing or unknown actions', () => {
@@ -62,7 +63,8 @@ describe('getActionCursor', () => {
 			Action.ContainerOpen,
 			Action.MerchantOpen,
 			Action.DoorOpen,
-			Action.DoorClose
+			Action.DoorClose,
+			Action.ContemplationOpen
 		];
 
 		for (const action of actions) {

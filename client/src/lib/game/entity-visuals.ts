@@ -11,10 +11,15 @@ export interface EntityVisualMeta {
 	isEntityDead: boolean;
 	isAttackable: boolean;
 	isMerchant: boolean;
+	isScholar: boolean;
 	isOutfitter: boolean;
+	isContemplationHall: boolean;
 	isLootBag: boolean;
 	isDoor: boolean;
 	isFountain: boolean;
+	isAstrolabeTable: boolean;
+	isBookshelf: boolean;
+	isStudyLectern: boolean;
 	isWoodenCrate: boolean;
 	isProvisionBarrel: boolean;
 	isGrainSack: boolean;
@@ -35,12 +40,19 @@ export function getEntityVisualMeta(
 	isLocalPlayer: boolean
 ): EntityVisualMeta {
 	const isOutfitter = entity.archetype_id === '/structures/buildings/outfitter/outfitter_building';
+	const isContemplationHall =
+		entity.archetype_id === '/structures/buildings/contemplation_hall/contemplation_hall_building';
 	const isLootBag = entity.archetype_id === '/objects/containers/loot_bag';
 	const isMerchant = entity.interactable?.action === Action.MerchantOpen;
+	const isScholar = entity.archetype_id === '/characters/humanoids/scholars/archive_keeper';
 	const isEntityDead = Boolean(entity.health && entity.health.current <= 0);
 	const isAttackable = entity.interactable?.action === Action.TargetAttack;
 	const isDoor = Boolean(entity.door || entity.archetype_id === 'inn_door');
-	const isFountain = entity.archetype_id === 'fountain';
+	const isFountain =
+		entity.archetype_id === 'fountain' || entity.archetype_id === '/props/town/fountain';
+	const isAstrolabeTable = entity.archetype_id === '/objects/furniture/astrolabe_table';
+	const isBookshelf = entity.archetype_id === '/objects/furniture/bookshelf';
+	const isStudyLectern = entity.archetype_id === '/objects/furniture/study_lectern';
 	const isWoodenCrate = entity.archetype_id === '/props/inn/wooden_crate';
 	const isProvisionBarrel = entity.archetype_id === '/props/inn/provision_barrel';
 	const isGrainSack = entity.archetype_id === '/props/inn/grain_sack';
@@ -59,7 +71,9 @@ export function getEntityVisualMeta(
 				: '#059669'
 			: isMerchant
 				? '#0f766e'
-				: '#d97706';
+				: isScholar
+					? '#312e81'
+					: '#d97706';
 
 	const headColor =
 		entity.kind === 'player'
@@ -68,27 +82,32 @@ export function getEntityVisualMeta(
 				: '#34d399'
 			: isMerchant
 				? '#5eead4'
-				: '#fbbf24';
+				: isScholar
+					? '#e0c078'
+					: '#fbbf24';
 
 	const showBaseNameplate =
 		entity.kind === 'player' ||
 		entity.kind === 'npc' ||
 		entity.kind === 'creature' ||
 		isLootBag ||
+		isAstrolabeTable ||
 		(entity.kind === 'item' && Boolean(entity.interactable)) ||
 		Boolean(entity.health && entity.interactable?.action === Action.TargetAttack);
 
 	const nameplateY = isLootBag
 		? 1.35
-		: entity.kind === 'item'
-			? 1.15
-			: creatureVariant === 'rat'
-				? 1.45
-				: creatureVariant === 'wolf'
-					? 2.1
-					: entity.kind === 'creature'
-						? 1.85
-						: 2.9;
+		: isAstrolabeTable
+			? 2.45
+			: entity.kind === 'item'
+				? 1.15
+				: creatureVariant === 'rat'
+					? 1.45
+					: creatureVariant === 'wolf'
+						? 2.1
+						: entity.kind === 'creature'
+							? 1.85
+							: 2.9;
 
 	const promptY = isLootBag
 		? 0.95
@@ -128,20 +147,27 @@ export function getEntityVisualMeta(
 						? { shape: 'cylinder', radius: 0.8, height: 1.1, yOffset: 0.55 }
 						: isDoor
 							? { shape: 'box', width: 1.8, height: 2.5, depth: 1.0, yOffset: 1.25 }
-							: isWoodenCrate || isProvisionBarrel || isGrainSack
-								? { shape: 'cylinder', radius: 0.8, height: 1.25, yOffset: 0.625 }
-								: entity.kind === 'location'
-									? { shape: 'box', width: 6.4, height: 4.4, depth: 6.4, yOffset: 2.2 }
-									: { shape: 'cylinder', radius: 0.85, height: 2.1, yOffset: 1.05 };
+							: isAstrolabeTable
+								? { shape: 'cylinder', radius: 1.35, height: 2.2, yOffset: 1.1 }
+								: isWoodenCrate || isProvisionBarrel || isGrainSack
+									? { shape: 'cylinder', radius: 0.8, height: 1.25, yOffset: 0.625 }
+									: entity.kind === 'location'
+										? { shape: 'box', width: 6.4, height: 4.4, depth: 6.4, yOffset: 2.2 }
+										: { shape: 'cylinder', radius: 0.85, height: 2.1, yOffset: 1.05 };
 
 	return {
 		isEntityDead,
 		isAttackable,
 		isMerchant,
+		isScholar,
 		isOutfitter,
+		isContemplationHall,
 		isLootBag,
 		isDoor,
 		isFountain,
+		isAstrolabeTable,
+		isBookshelf,
+		isStudyLectern,
 		isWoodenCrate,
 		isProvisionBarrel,
 		isGrainSack,

@@ -33,6 +33,7 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		{domain: gameevents.InteractionItemPickup, wire: protocol.ActionItemPickup},
 		{domain: gameevents.InteractionContainerOpen, wire: protocol.ActionContainerOpen},
 		{domain: gameevents.InteractionMerchantOpen, wire: protocol.ActionMerchantOpen},
+		{domain: gameevents.InteractionContemplationOpen, wire: protocol.ActionContemplationOpen},
 	}
 	for _, tc := range supported {
 		got, ok := mapInteractionAction(tc.domain)

@@ -46,6 +46,22 @@ func DefaultCatalog() *Catalog {
 	return cat
 }
 
+func resolveDataDir(configured string) (string, error) {
+	if configured == "" {
+		return "", fmt.Errorf("data directory path cannot be empty")
+	}
+	if info, err := os.Stat(configured); err == nil && info.IsDir() {
+		return filepath.Clean(configured), nil
+	}
+	if !filepath.IsAbs(configured) {
+		parent := filepath.Join("..", configured)
+		if info, err := os.Stat(parent); err == nil && info.IsDir() {
+			return filepath.Clean(parent), nil
+		}
+	}
+	return "", fmt.Errorf("data directory %q not found", configured)
+}
+
 // LoadCatalog recursively reads and strictly validates technique files under
 // `<dataDir>/techniques/`.
 //
@@ -53,7 +69,11 @@ func DefaultCatalog() *Catalog {
 //   - `<dataDir>/techniques/blades.json` with id `"quick_slash"` -> `"/blades/quick_slash"`
 //   - `<dataDir>/techniques/seams/blades__stealth.json` with id `"hamstring"` -> `"/seams/blades__stealth/hamstring"`
 func LoadCatalog(dataDir string) (*Catalog, error) {
-	root := filepath.Join(dataDir, "techniques")
+	resolved, err := resolveDataDir(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Join(resolved, "techniques")
 	info, err := os.Stat(root)
 	if err != nil {
 		return nil, fmt.Errorf("stat %q: %w", root, err)

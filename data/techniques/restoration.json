@@ -7,7 +7,12 @@
       "name": "Mend",
       "short_summary": "Basic restorative self-healing.",
       "description": "Instantly channels focus to restore your own health.",
-      "discipline_requirements": [{ "discipline_id": "restoration", "min_proficiency": 0 }],
+      "discipline_requirements": [
+        {
+          "discipline_id": "restoration",
+          "min_proficiency": 2
+        }
+      ],
       "prerequisite_technique_ids": [],
       "lifecycle": "one_time",
       "resource": "focus",

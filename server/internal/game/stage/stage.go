@@ -29,8 +29,9 @@ const (
 	ActionNPCTalk       = "npc.talk"
 	ActionTargetAttack  = "target.attack"
 	ActionItemPickup    = "item.pickup"
-	ActionContainerOpen = "container.open"
-	ActionMerchantOpen  = "merchant.open"
+	ActionContainerOpen     = "container.open"
+	ActionMerchantOpen      = "merchant.open"
+	ActionContemplationOpen = "contemplation.open"
 
 	ArchetypeLootBag = "/objects/containers/loot_bag"
 )

@@ -451,6 +451,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 		case Action.NPCTalk:
 		case Action.TargetAttack:
 		case Action.ItemPickup:
+		case Action.ContemplationOpen:
 			if (
 				parsed.type !== 'response' ||
 				!isNonEmptyString(p.target_id) ||
