@@ -2091,11 +2091,10 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	bus.Publish(gameevents.ContainerTakeRequested{SessionID: sid, CorrelationID: "take-crate-dagger", TargetID: crateID, Slot: 0})
 	g.step(0.05)
 
-	// Player inventory now has slot 0 = 3x /materials/rat_tail, slot 1 = Rusty Dagger.
+	// Player inventory now has slot 0 = 3x /materials/rat_tail, slot 1 = 1x stackable Rusty Dagger.
 	inv, _ := stage.Get[stage.InventoryComponent](cellar.ECS, sess.player.EntityID)
-	daggerInstanceID := inv.Slots[1].InstanceID
-	if inv.Slots[0].Quantity != 3 || daggerInstanceID.IsNil() {
-		t.Fatalf("expected 3x rat_tail + dagger instance in inventory, got slots %+v", inv.Slots[:2])
+	if inv.Slots[0].Quantity != 3 || inv.Slots[1].DefinitionID != "/weapons/rusty_dagger" || !inv.Slots[1].InstanceID.IsNil() || inv.Slots[1].Quantity != 1 {
+		t.Fatalf("expected 3x rat_tail + stackable dagger in inventory, got slots %+v", inv.Slots[:2])
 	}
 
 	// Equip Rusty Dagger in slot 1 -> moves out of slot 1 into EquipmentComponent[main_hand].
@@ -2105,8 +2104,8 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	if got, ok := eq.Get("/weapons/rusty_dagger"); ok {
 		t.Fatalf("unexpected key %+v", got)
 	}
-	if eqDagger, ok := eq.Get("main_hand"); !ok || eqDagger.InstanceID != daggerInstanceID {
-		t.Fatalf("expected dagger %s equipped in main_hand, got %+v ok=%v", daggerInstanceID, eqDagger, ok)
+	if eqDagger, ok := eq.Get("main_hand"); !ok || eqDagger.DefinitionID != "/weapons/rusty_dagger" || !eqDagger.InstanceID.IsNil() || eqDagger.Quantity != 1 {
+		t.Fatalf("expected stackable dagger equipped in main_hand, got %+v ok=%v", eqDagger, ok)
 	}
 
 	// Simulate travel to Outfitter: place player directly into outfitter via stage transition event + StageLoaded.
@@ -2193,11 +2192,11 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	if restoredCoins != 44 {
 		t.Fatalf("expected 44 Gold Coins in slot 5 after restart, got slots %+v", latestInv.Slots)
 	}
-	if latestInv.Equipment["main_hand"].InstanceID != daggerInstanceID.String() {
-		t.Fatalf("expected equipped dagger InstanceID %s preserved, got %+v", daggerInstanceID, latestInv.Equipment["main_hand"])
+	if latestInv.Equipment["main_hand"].DefinitionID != "/weapons/rusty_dagger" || latestInv.Equipment["main_hand"].InstanceID != "" {
+		t.Fatalf("expected equipped stackable dagger preserved, got %+v", latestInv.Equipment["main_hand"])
 	}
-	if latestInv.Equipment["head"].InstanceID != capEq.InstanceID.String() {
-		t.Fatalf("expected equipped cap InstanceID %s preserved, got %+v", capEq.InstanceID, latestInv.Equipment["head"])
+	if latestInv.Equipment["head"].DefinitionID != "/armor/leather_cap" || latestInv.Equipment["head"].InstanceID != "" {
+		t.Fatalf("expected equipped stackable cap preserved, got %+v", latestInv.Equipment["head"])
 	}
 }
 
@@ -2487,13 +2486,11 @@ func TestInventoryDropGathersNearbySplitsFarAndReLoots(t *testing.T) {
 	if err := db.Characters().Create(ctx, ch); err != nil {
 		t.Fatalf("Characters().Create failed: %v", err)
 	}
-	daggerInstID := item.NewItemID()
 	if err := db.CharacterItems().SaveCharacterState(ctx, ch.ID, []character.ItemRecord{
 		{
 			Container:    character.ContainerInventory,
 			Slot:         "0",
 			DefinitionID: "/weapons/rusty_dagger",
-			InstanceID:   daggerInstID.String(),
 			Quantity:     1,
 		},
 		{
@@ -2547,18 +2544,18 @@ func TestInventoryDropGathersNearbySplitsFarAndReLoots(t *testing.T) {
 		t.Fatalf("expected 3rd drop at far location to spawn new bag, got %+v", rec.drops)
 	}
 
-	// Walk back to bag 1 and re-loot dagger -> InstanceID preserved!
+	// Walk back to bag 1 and re-loot dagger -> persists cleanly as stackable equipment.
 	stage.Set(town.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 20, Z: 20}))
 	bus.Publish(gameevents.ContainerOpenRequested{SessionID: sid, CorrelationID: "open-drop-bag", TargetID: bag1ID})
 	bus.Publish(gameevents.ContainerTakeRequested{SessionID: sid, CorrelationID: "take-dagger", TargetID: bag1ID, Slot: 0})
 	g.step(0.05)
 
 	inv, _ := stage.Get[stage.InventoryComponent](town.ECS, sess.player.EntityID)
-	if !inv.HasInstance(daggerInstID) {
-		t.Fatalf("expected re-looted dagger InstanceID %s preserved in inventory, got %+v", daggerInstID, inv.Slots)
+	if inv.TotalQuantity("/weapons/rusty_dagger") != 1 {
+		t.Fatalf("expected re-looted dagger in inventory, got %+v", inv.Slots)
 	}
 	persisted, err := db.CharacterItems().LoadCharacterItems(ctx, ch.ID)
-	if err != nil || len(persisted) != 1 || persisted[0].InstanceID != daggerInstID.String() {
-		t.Fatalf("expected only re-looted dagger persisted in SQLite, got %+v err=%v", persisted, err)
+	if err != nil || len(persisted) != 1 || persisted[0].DefinitionID != "/weapons/rusty_dagger" || persisted[0].InstanceID != "" {
+		t.Fatalf("expected only re-looted stackable dagger persisted in SQLite, got %+v err=%v", persisted, err)
 	}
 }

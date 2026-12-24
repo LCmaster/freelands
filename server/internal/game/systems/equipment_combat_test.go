@@ -46,14 +46,12 @@ func TestEquippedWeaponOverridesUnarmedCombatProfile(t *testing.T) {
 	if !ok {
 		t.Fatal("expected worn_shortsword in catalog")
 	}
-	swordInst, _ := item.NewItemInstance(swordDef)
 	invPtr, _ := stage.Get[stage.InventoryComponent](s.ECS, playerID)
 	eqPtr, _ := stage.Get[stage.EquipmentComponent](s.ECS, playerID)
-	slot, err := invPtr.AddInstance(swordInst, swordDef)
-	if err != nil {
-		t.Fatalf("AddInstance failed: %v", err)
+	if _, _, err := invPtr.AddStack(swordDef, 1); err != nil {
+		t.Fatalf("AddStack failed: %v", err)
 	}
-	if _, _, err := stage.EquipFromSlot(invPtr, eqPtr, cat, slot); err != nil {
+	if _, _, err := stage.EquipFromSlot(invPtr, eqPtr, cat, 0); err != nil {
 		t.Fatalf("EquipFromSlot failed: %v", err)
 	}
 	atk.RefreshActiveAttackStats(s, playerID)
@@ -102,10 +100,9 @@ func TestEquippedArmorMitigatesIncomingDamage(t *testing.T) {
 	invPtr, _ := stage.Get[stage.InventoryComponent](s.ECS, defender)
 	eqPtr, _ := stage.Get[stage.EquipmentComponent](s.ECS, defender)
 
-	capInst, _ := item.NewItemInstance(capDef)
-	jerkinInst, _ := item.NewItemInstance(jerkinDef)
-	slotCap, _ := invPtr.AddInstance(capInst, capDef)
-	slotJerkin, _ := invPtr.AddInstance(jerkinInst, jerkinDef)
+	_, _, _ = invPtr.AddStack(capDef, 1)
+	_, _, _ = invPtr.AddStack(jerkinDef, 1)
+	slotCap, slotJerkin := 0, 1
 
 	damage := NewDamage()
 

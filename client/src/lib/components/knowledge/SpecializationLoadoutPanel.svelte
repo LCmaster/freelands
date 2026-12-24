@@ -1,6 +1,7 @@
 <script lang="ts">
 	import LeatherWell from '#lib/components/ui/LeatherWell.svelte';
 	import MetalButton from '#lib/components/ui/MetalButton.svelte';
+	import TechniqueIcon from './TechniqueIcon.svelte';
 	import { formatProficiency } from '#lib/knowledge/evaluation.ts';
 	import type {
 		DisciplinePresentation,
@@ -114,8 +115,8 @@
 		{#if atPlaceOfContemplation}
 			<strong>At a Place of Contemplation:</strong> Save your 5-slot loadout atomically below.
 		{:else}
-			<strong>Not at a Place of Contemplation:</strong> Stand near the Town Fountain in Town Square to
-			change your equipped techniques.
+			<strong>Not at a Place of Contemplation:</strong> Visit the Hall of Contemplation in Town Square
+			and stand beside the Knowledge Astrolabe to change your equipped techniques.
 		{/if}
 	</div>
 
@@ -174,34 +175,46 @@
 						{@const isCommitted = equippedLoadout.includes(techId)}
 						<div class="rounded-xs border border-[#5a452f] bg-[#16110c] p-2.5">
 							<div class="flex items-start justify-between gap-2">
-								<div class="min-w-0">
-									<div class="font-display text-xs font-bold text-[#f2d086]">
-										{tech?.name ?? techId}
+								<div class="flex min-w-0 items-start gap-2.5">
+									<div
+										class="shrink-0 rounded-xs border border-[#6e563a] bg-[#0f0b07] p-0.5 shadow-[inset_0_1px_3px_rgba(0,0,0,0.85)]"
+									>
+										<TechniqueIcon
+											techniqueId={techId}
+											lifecycle={tech?.slotKind}
+											effectKind={tech?.effectKind}
+											class="h-9 w-9"
+										/>
 									</div>
-									{#if tech}
-										<p class="mt-0.5 text-[10px] text-[#b9ab92]">
-											{tech.effectSummary || tech.description}
-										</p>
-										<div class="mt-1 flex flex-wrap gap-1 text-[9px] uppercase">
-											<span
-												class="rounded-xs border border-[#6e5b42] bg-[#241c13] px-1.5 py-0.5 text-[#dfd0b4]"
-											>
-												{SLOT_LABELS[tech.slotKind]}
-											</span>
-											<span
-												class="rounded-xs border border-[#564733] bg-[#1c1610] px-1.5 py-0.5 text-[#c7b38b]"
-											>
-												Cap: {tech.globalCost}
-											</span>
-											{#if isCommitted && status && !status.usable}
-												<span
-													class="rounded-xs border border-amber-600/80 bg-amber-950/70 px-1.5 py-0.5 text-amber-200"
-												>
-													{status.unavailable_reason ?? 'Incompatible weapon'}
-												</span>
-											{/if}
+									<div class="min-w-0">
+										<div class="font-display text-xs font-bold text-[#f2d086]">
+											{tech?.name ?? techId}
 										</div>
-									{/if}
+										{#if tech}
+											<p class="mt-0.5 text-[10px] text-[#b9ab92]">
+												{tech.effectSummary || tech.description}
+											</p>
+											<div class="mt-1 flex flex-wrap gap-1 text-[9px] uppercase">
+												<span
+													class="rounded-xs border border-[#6e5b42] bg-[#241c13] px-1.5 py-0.5 text-[#dfd0b4]"
+												>
+													{SLOT_LABELS[tech.slotKind]}
+												</span>
+												<span
+													class="rounded-xs border border-[#564733] bg-[#1c1610] px-1.5 py-0.5 text-[#c7b38b]"
+												>
+													Cap: {tech.globalCost}
+												</span>
+												{#if isCommitted && status && !status.usable}
+													<span
+														class="rounded-xs border border-amber-600/80 bg-amber-950/70 px-1.5 py-0.5 text-amber-200"
+													>
+														{status.unavailable_reason ?? 'Incompatible weapon'}
+													</span>
+												{/if}
+											</div>
+										{/if}
+									</div>
 								</div>
 								<div class="flex shrink-0 items-center gap-1.5">
 									{#if isCommitted && tech?.slotKind === 'sustained'}
@@ -249,7 +262,7 @@
 
 			{#if discoveredTechniqueIds.length === 0}
 				<p class="py-4 text-center text-[11px] text-[#9e9079] italic">
-					No techniques discovered yet. Discover nodes and techniques on the Knowledge Graph tab.
+					No techniques discovered yet. Discover techniques on the Knowledge Graph tab.
 				</p>
 			{:else}
 				<div class="space-y-2">
@@ -258,24 +271,36 @@
 						{@const inDraft = draftLoadout.includes(techId)}
 						<div class="rounded-xs border border-[#4d4236] bg-[#14100c] p-2.5">
 							<div class="flex items-start justify-between gap-2">
-								<div class="min-w-0">
-									<div class="font-display text-xs font-bold text-[#ece4d3]">
-										{tech?.name ?? techId}
+								<div class="flex min-w-0 items-start gap-2.5">
+									<div
+										class="shrink-0 rounded-xs border border-[#5c4a35] bg-[#0f0b07] p-0.5 shadow-[inset_0_1px_3px_rgba(0,0,0,0.85)]"
+									>
+										<TechniqueIcon
+											techniqueId={techId}
+											lifecycle={tech?.slotKind}
+											effectKind={tech?.effectKind}
+											class="h-9 w-9"
+										/>
 									</div>
-									{#if tech}
-										<p class="mt-0.5 text-[10px] leading-relaxed text-[#b9ab92]">
-											{tech.effectSummary || tech.description}
-										</p>
-										<div class="mt-1 flex flex-wrap gap-1.5 text-[9px] text-[#c7b38b]">
-											<span>Cap: {tech.globalCost}</span>
-											{#if tech.resourceCost && tech.resource !== 'none'}
-												<span>· {tech.resourceCost} {tech.resource}</span>
-											{/if}
-											{#if tech.cooldownMs}
-												<span>· {(tech.cooldownMs / 1000).toFixed(0)}s CD</span>
-											{/if}
+									<div class="min-w-0">
+										<div class="font-display text-xs font-bold text-[#ece4d3]">
+											{tech?.name ?? techId}
 										</div>
-									{/if}
+										{#if tech}
+											<p class="mt-0.5 text-[10px] leading-relaxed text-[#b9ab92]">
+												{tech.effectSummary || tech.description}
+											</p>
+											<div class="mt-1 flex flex-wrap gap-1.5 text-[9px] text-[#c7b38b]">
+												<span>Cap: {tech.globalCost}</span>
+												{#if tech.resourceCost && tech.resource !== 'none'}
+													<span>· {tech.resourceCost} {tech.resource}</span>
+												{/if}
+												{#if tech.cooldownMs}
+													<span>· {(tech.cooldownMs / 1000).toFixed(0)}s CD</span>
+												{/if}
+											</div>
+										{/if}
+									</div>
 								</div>
 								<MetalButton
 									variant="iron"

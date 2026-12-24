@@ -132,6 +132,7 @@ type ItemDefinition struct {
 	Description string           `json:"description,omitempty"`
 	Weight      int32            `json:"weight"`
 	MaxStack    int32            `json:"max_stack"`
+	Unique      bool             `json:"unique,omitempty"`
 	Value       int64            `json:"value,omitempty"`
 	Slot        EquipmentSlot    `json:"slot"`
 	Weapon      *WeaponStats     `json:"weapon,omitempty"`
@@ -141,6 +142,10 @@ type ItemDefinition struct {
 
 func (d ItemDefinition) IsStackable() bool {
 	return d.MaxStack > 1
+}
+
+func (d ItemDefinition) IsUnique() bool {
+	return d.Unique
 }
 
 func (d ItemDefinition) IsEquippable() bool {
@@ -177,13 +182,16 @@ func (d ItemDefinition) Validate() error {
 	if d.MaxStack < 1 {
 		return fmt.Errorf("item %q max_stack must be >= 1, got %d", d.ID, d.MaxStack)
 	}
+	if d.Unique && d.MaxStack != 1 {
+		return fmt.Errorf("unique item %q must have max_stack == 1, got %d", d.ID, d.MaxStack)
+	}
+	if !d.Unique && d.MaxStack == 1 {
+		return fmt.Errorf("non-unique item %q must have max_stack > 1 (set unique: true for max_stack == 1)", d.ID)
+	}
 
 	if d.Type == ItemTypeEquipment {
 		if !d.Slot.IsEquipSlot() {
 			return fmt.Errorf("equipment item %q must have an equippable slot, got %q", d.ID, d.Slot)
-		}
-		if d.MaxStack != 1 {
-			return fmt.Errorf("equipment item %q cannot be stackable (max_stack=%d)", d.ID, d.MaxStack)
 		}
 	} else {
 		if d.Slot != EquipmentNoSlot {

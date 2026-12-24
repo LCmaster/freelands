@@ -72,8 +72,7 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 	if name == "" || len(items) != 2 {
 		t.Fatalf("expected 2 rolled wolf items in loot bag, got name=%q items=%+v", name, items)
 	}
-	capInstID := items[1].InstanceID
-	if capInstID.IsNil() || items[0].DefinitionID != "/materials/wolf_pelt" || items[1].DefinitionID != "/armor/leather_cap" {
+	if !items[1].InstanceID.IsNil() || items[0].DefinitionID != "/materials/wolf_pelt" || items[1].DefinitionID != "/armor/leather_cap" || items[1].Quantity != 1 {
 		t.Fatalf("unexpected rolled wolf loot items: %+v", items)
 	}
 
@@ -91,7 +90,7 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 
 	// Partial stack overflow leaves remainder in container.
 	invPtr.Slots[0] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 18} // room for 2 more in slot 0
-	invPtr.Slots[1] = stage.ItemEntry{DefinitionID: "/armor/padded_tunic", InstanceID: item.NewItemID(), Quantity: 1}
+	invPtr.Slots[1] = stage.ItemEntry{DefinitionID: "/armor/padded_tunic", Quantity: 1}
 	chestID := forest.SpawnEntity(uuid.New(), "Chest", stage.EntityObject, "", *wolfTr)
 	stage.Set(forest.ECS, chestID, stage.InteractableComponent{Action: stage.ActionContainerOpen, Label: "Open Chest", Range: 3.0})
 	stage.Set(forest.ECS, chestID, stage.LootContainerComponent{
@@ -108,16 +107,16 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 		t.Fatalf("expected 2 taken and 1 remaining in chest, got taken=%+v rem=%+v slot0=%+v", takenTail, remChest, invPtr.Slots[0])
 	}
 
-	// Clear inventory -> loot both items off loot bag -> InstanceID preserved and loot bag despawns on empty.
+	// Clear inventory -> loot both items off loot bag -> loot bag despawns on empty.
 	invPtr.Slots[0] = stage.ItemEntry{}
 	invPtr.Slots[1] = stage.ItemEntry{}
 
 	takenCap, remBag, _, err := loot.Take(forest, playerID, bagID, 1, 0)
-	if err != nil || takenCap.InstanceID != capInstID || len(remBag) != 1 {
+	if err != nil || !takenCap.InstanceID.IsNil() || takenCap.DefinitionID != "/armor/leather_cap" || len(remBag) != 1 {
 		t.Fatalf("Take(cap) = (%+v, %+v, %v)", takenCap, remBag, err)
 	}
-	if !invPtr.HasInstance(capInstID) {
-		t.Fatalf("expected cap instance %s in player inventory", capInstID)
+	if invPtr.Slots[0].DefinitionID != "/armor/leather_cap" || invPtr.Slots[0].Quantity != 1 {
+		t.Fatalf("expected cap in player inventory slot 0, got %+v", invPtr.Slots[0])
 	}
 
 	takenPelt, remBag, undoEmptyBag, err := loot.Take(forest, playerID, bagID, 0, 0)
@@ -160,7 +159,7 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 	invPtr.Slots[1] = stage.ItemEntry{}
 	partialBagID := loot.spawnLootBag(forest, "Loot Bag", wolfTr.Position, []stage.ItemEntry{
 		{DefinitionID: ratTailDef.ID, Quantity: 5},
-		{DefinitionID: "/armor/leather_cap", InstanceID: item.NewItemID(), Quantity: 1},
+		{DefinitionID: "/armor/leather_cap", Quantity: 1},
 	})
 	if _, _, _, err := loot.Take(forest, playerID, partialBagID, 0, 6); !errors.Is(err, stage.ErrInsufficientQuantity) {
 		t.Fatalf("expected ErrInsufficientQuantity taking 6 of 5, got %v", err)
@@ -198,12 +197,11 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 	tailDef, _ := itemCat.Get("/materials/rat_tail")
 	goldDef, _ := itemCat.Get(item.GoldCoinDefinitionID)
 
-	daggerInst, _ := item.NewItemInstance(daggerDef)
 	inv := stage.NewInventory(6)
-	_, _ = inv.AddInstance(daggerInst, daggerDef) // slot 0
-	_, _, _ = inv.AddStack(tailDef, 5)            // slot 1
-	_, _, _ = inv.AddStack(tailDef, 2)            // slot 1 -> total 7 rat tails
-	_, _, _ = inv.AddStack(goldDef, 25)           // slot 2
+	_, _, _ = inv.AddStack(daggerDef, 1) // slot 0
+	_, _, _ = inv.AddStack(tailDef, 5)   // slot 1
+	_, _, _ = inv.AddStack(tailDef, 2)   // slot 1 -> total 7 rat tails
+	_, _, _ = inv.AddStack(goldDef, 25)  // slot 2
 
 	ch, _ := character.NewCharacter(
 		character.AccountID(uuid.New()),
@@ -224,12 +222,12 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 	now := time.Unix(4000, 0).UTC()
 	loot := &Loot{Now: func() time.Time { return now }}
 
-	// Drop Rusty Dagger at (20, 20) -> creates Loot Bag (not crate), preserving InstanceID.
+	// Drop Rusty Dagger at (20, 20) -> creates Loot Bag (not crate).
 	res1, _, err := loot.DropFromInventory(town, p, 0, 1)
 	if err != nil {
 		t.Fatalf("DropFromInventory(dagger) failed: %v", err)
 	}
-	if res1.BagID == uuid.Nil || res1.BagID == crateID || res1.Entry.InstanceID != daggerInst.ID {
+	if res1.BagID == uuid.Nil || res1.BagID == crateID || !res1.Entry.InstanceID.IsNil() || res1.Entry.DefinitionID != daggerDef.ID {
 		t.Fatalf("unexpected drop1 result: %+v (crate=%s)", res1, crateID)
 	}
 	if !invPtr.Slots[0].IsEmpty() {
@@ -253,7 +251,7 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 	if err != nil || len(bagItems) != 2 {
 		t.Fatalf("expected 2 merged entries in bag (dagger + 7x rat_tail), got items=%+v err=%v", bagItems, err)
 	}
-	if bagItems[0].InstanceID != daggerInst.ID || bagItems[1].DefinitionID != tailDef.ID || bagItems[1].Quantity != 7 {
+	if bagItems[0].DefinitionID != daggerDef.ID || bagItems[0].Quantity != 1 || bagItems[1].DefinitionID != tailDef.ID || bagItems[1].Quantity != 7 {
 		t.Fatalf("unexpected gathered bag items: %+v", bagItems)
 	}
 

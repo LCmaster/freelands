@@ -30,7 +30,9 @@ func TestPickupWorldItems(t *testing.T) {
 
 	daggerID := uuid.MustParse("55555555-0000-4000-8000-000000000007")
 	daggerBefore, _ := stage.Get[stage.ItemComponent](outfitter.ECS, daggerID)
-	expectedInstanceID := daggerBefore.Entry.InstanceID
+	if !daggerBefore.Entry.InstanceID.IsNil() {
+		t.Fatalf("expected stackable world dagger to have nil InstanceID, got %s", daggerBefore.Entry.InstanceID)
+	}
 
 	// Non-interactable display leather cap cannot be collected.
 	capID := uuid.MustParse("55555555-0000-4000-8000-000000000008")
@@ -70,29 +72,29 @@ func TestPickupWorldItems(t *testing.T) {
 		t.Fatal("world dagger must remain when inventory is full")
 	}
 
-	// Free slot 1 and pick up dagger -> removes world entity and preserves InstanceID.
+	// Free slot 1 and pick up dagger -> removes world entity and adds stackable entry.
 	invPtr.Slots[1] = stage.ItemEntry{}
 	entry, undoDagger, err := pickup.Pickup(outfitter, actorID, daggerID)
 	if err != nil {
 		t.Fatalf("Pickup(dagger) failed: %v", err)
 	}
-	if entry.InstanceID != expectedInstanceID || entry.DefinitionID != "/weapons/rusty_dagger" || entry.Quantity != 1 {
+	if !entry.InstanceID.IsNil() || entry.DefinitionID != "/weapons/rusty_dagger" || entry.Quantity != 1 {
 		t.Fatalf("unexpected transferred entry: %+v", entry)
 	}
 	if outfitter.ECS.HasEntity(daggerID) {
 		t.Fatal("expected world dagger entity removed after pickup")
 	}
-	if !invPtr.HasInstance(expectedInstanceID) {
-		t.Fatalf("expected dagger instance %s in player inventory", expectedInstanceID)
+	if invPtr.Slots[1].DefinitionID != "/weapons/rusty_dagger" || invPtr.Slots[1].Quantity != 1 {
+		t.Fatalf("expected dagger in slot 1, got %+v", invPtr.Slots[1])
 	}
 
-	// Undo restores world item entity + interactable component and removes from inventory; then re-pick up.
+	// Undo restores world item entity + interactable component and clears inventory; then re-pick up.
 	undoDagger()
-	if !outfitter.ECS.HasEntity(daggerID) || invPtr.HasInstance(expectedInstanceID) {
+	if !outfitter.ECS.HasEntity(daggerID) || !invPtr.Slots[1].IsEmpty() {
 		t.Fatal("expected Pickup undo to resurrect world dagger and clear inventory")
 	}
 	entry, _, err = pickup.Pickup(outfitter, actorID, daggerID)
-	if err != nil || entry.InstanceID != expectedInstanceID {
+	if err != nil || entry.DefinitionID != "/weapons/rusty_dagger" {
 		t.Fatalf("re-Pickup(dagger) failed: %+v, %v", entry, err)
 	}
 

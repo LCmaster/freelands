@@ -29,6 +29,7 @@ func testInventoryItemCatalog() (*item.Catalog, item.ItemDefinition, item.ItemDe
 		Category: "weapons",
 		Weight:   1000,
 		MaxStack: 1,
+		Unique:   true,
 		Value:    10,
 		Slot:     item.EquipmentMainHandSlot,
 		Weapon: &item.WeaponStats{

@@ -9,7 +9,7 @@
       "category": "weapons",
       "slot": "main_hand",
       "weight": 1000,
-      "max_stack": 1,
+      "max_stack": 10,
       "value": 10,
       "weapon": {
         "discipline": "blades",
@@ -27,7 +27,7 @@
       "category": "weapons",
       "slot": "main_hand",
       "weight": 2500,
-      "max_stack": 1,
+      "max_stack": 10,
       "value": 25,
       "weapon": {
         "discipline": "blades",
@@ -45,7 +45,7 @@
       "category": "weapons",
       "slot": "main_hand",
       "weight": 4000,
-      "max_stack": 1,
+      "max_stack": 10,
       "value": 45,
       "weapon": {
         "discipline": "heavy_arms",

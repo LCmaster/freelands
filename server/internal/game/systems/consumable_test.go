@@ -54,9 +54,8 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	_, _, _ = inv.AddStack(potionDef, 2) // slot 0
 	_, _, _ = inv.AddStack(breadDef, 1)  // slot 1
 	_, _, _ = inv.AddStack(tonicDef, 1)  // slot 2
-	daggerInst, _ := item.NewItemInstance(daggerDef)
-	_, _ = inv.AddInstance(daggerInst, daggerDef) // slot 3
-	_, _, _ = inv.AddStack(goldDef, 10)           // slot 4
+	_, _, _ = inv.AddStack(daggerDef, 1) // slot 3
+	_, _, _ = inv.AddStack(goldDef, 10)  // slot 4
 
 	now := time.Unix(1000, 0).UTC()
 	cons := &Consumable{Now: func() time.Time { return now }}

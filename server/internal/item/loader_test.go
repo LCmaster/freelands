@@ -23,7 +23,7 @@ func TestLoadCatalog(t *testing.T) {
 	if !ok {
 		t.Fatal("expected /weapons/rusty_dagger in catalog")
 	}
-	if dagger.ID != "/weapons/rusty_dagger" || dagger.Weight != 1000 || dagger.MaxStack != 1 || dagger.IsStackable() || !dagger.IsEquippable() {
+	if dagger.ID != "/weapons/rusty_dagger" || dagger.Weight != 1000 || dagger.MaxStack != 10 || !dagger.IsStackable() || dagger.IsUnique() || !dagger.IsEquippable() {
 		t.Fatalf("unexpected dagger definition: %+v", dagger)
 	}
 	if dagger.Weapon == nil || dagger.Weapon.BaseDamage != 10 || time.Duration(dagger.Weapon.AttackInterval) != 1100*time.Millisecond || dagger.Weapon.Range != 2.2 {
@@ -34,7 +34,7 @@ func TestLoadCatalog(t *testing.T) {
 	if !ok {
 		t.Fatal("expected /armor/leather_cap in catalog")
 	}
-	if capDef.ID != "/armor/leather_cap" || capDef.Weight != 1200 || capDef.MaxStack != 1 || !capDef.IsEquippable() {
+	if capDef.ID != "/armor/leather_cap" || capDef.Weight != 1200 || capDef.MaxStack != 10 || !capDef.IsStackable() || capDef.IsUnique() || !capDef.IsEquippable() {
 		t.Fatalf("unexpected cap definition: %+v", capDef)
 	}
 	if capDef.Armor == nil || capDef.Armor.Mitigation != 6 {
@@ -87,6 +87,7 @@ func TestNewItemInstance(t *testing.T) {
 		Name:     "Rusty Dagger",
 		Type:     ItemTypeEquipment,
 		MaxStack: 1,
+		Unique:   true,
 		Slot:     EquipmentMainHandSlot,
 	}
 	inst, err := NewItemInstance(dagger)
@@ -132,7 +133,7 @@ func TestItemDefinitionValidateErrors(t *testing.T) {
 			Type:     ItemTypeEquipment,
 			Category: "weapons",
 			Weight:   1500,
-			MaxStack: 1,
+			MaxStack: 10,
 			Value:    10,
 			Slot:     EquipmentMainHandSlot,
 			Weapon: &WeaponStats{
@@ -142,6 +143,16 @@ func TestItemDefinitionValidateErrors(t *testing.T) {
 				Range:          2.2,
 			},
 		}
+	}
+
+	uniqueWeapon := validWeapon()
+	uniqueWeapon.Unique = true
+	uniqueWeapon.MaxStack = 1
+	if err := uniqueWeapon.Validate(); err != nil {
+		t.Fatalf("expected unique weapon with max_stack=1 to be valid, got %v", err)
+	}
+	if err := validWeapon().Validate(); err != nil {
+		t.Fatalf("expected stackable non-unique weapon with max_stack=10 to be valid, got %v", err)
 	}
 
 	tests := []struct {
@@ -185,9 +196,14 @@ func TestItemDefinitionValidateErrors(t *testing.T) {
 			wantErr: "max_stack must be >= 1",
 		},
 		{
-			name:    "stackable equipment",
-			mutate:  func(d *ItemDefinition) { d.MaxStack = 5 },
-			wantErr: "cannot be stackable",
+			name:    "unique item with max_stack > 1",
+			mutate:  func(d *ItemDefinition) { d.Unique = true; d.MaxStack = 5 },
+			wantErr: "unique item",
+		},
+		{
+			name:    "non-unique item with max_stack == 1",
+			mutate:  func(d *ItemDefinition) { d.Unique = false; d.MaxStack = 1 },
+			wantErr: "non-unique item",
 		},
 		{
 			name:    "equipment with none slot",
@@ -277,12 +293,12 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 	}{
 		{
 			name:    "empty item id",
-			content: `{"version":1,"category":"weapons","items":[{"id":"","name":"Broken","type":"equipment","category":"weapons","weight":100,"max_stack":1,"slot":"main_hand"}]}`,
+			content: `{"version":1,"category":"weapons","items":[{"id":"","name":"Broken","type":"equipment","category":"weapons","weight":100,"max_stack":10,"slot":"main_hand"}]}`,
 			wantErr: "item id cannot be empty",
 		},
 		{
 			name:    "duplicate item id",
-			content: `{"version":1,"category":"weapons","items":[{"id":"dup","name":"A","type":"equipment","category":"weapons","weight":100,"max_stack":1,"slot":"main_hand","weapon":{"base_damage":5,"might_scaling":0.5,"attack_interval":"1s","range":2}},{"id":"dup","name":"B","type":"equipment","category":"weapons","weight":100,"max_stack":1,"slot":"main_hand","weapon":{"base_damage":5,"might_scaling":0.5,"attack_interval":"1s","range":2}}]}`,
+			content: `{"version":1,"category":"weapons","items":[{"id":"dup","name":"A","type":"equipment","category":"weapons","weight":100,"max_stack":10,"slot":"main_hand","weapon":{"base_damage":5,"might_scaling":0.5,"attack_interval":"1s","range":2}},{"id":"dup","name":"B","type":"equipment","category":"weapons","weight":100,"max_stack":10,"slot":"main_hand","weapon":{"base_damage":5,"might_scaling":0.5,"attack_interval":"1s","range":2}}]}`,
 			wantErr: "duplicate item id",
 		},
 		{

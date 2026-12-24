@@ -21,6 +21,7 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 				Type:     item.ItemTypeEquipment,
 				Slot:     item.EquipmentMainHandSlot,
 				MaxStack: 1,
+				Unique:   true,
 				Weapon: &item.WeaponStats{
 					Discipline:     progression.DisciplineHeavyArms,
 					BaseDamage:     20,
@@ -35,6 +36,7 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 				Type:     item.ItemTypeEquipment,
 				Slot:     item.EquipmentBodySlot,
 				MaxStack: 1,
+				Unique:   true,
 				Armor: &item.ArmorStats{
 					Mitigation: 40,
 				},

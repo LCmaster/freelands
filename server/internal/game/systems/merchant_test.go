@@ -61,9 +61,9 @@ func TestMerchantBuySellAndAtomicity(t *testing.T) {
 		t.Fatalf("Merchant.Open = (%q, %q, len=%d, %v)", name, greeting, len(offers), err)
 	}
 
-	// Buy worn_shortsword (price 25, stock 3) -> succeeds, gold 50 -> 25 in slot 0, sword in slot 1, stock 3 -> 2.
+	// Buy worn_shortsword (price 25, stock 3) -> succeeds, gold 50 -> 25 in slot 0, sword in slot 1 (stackable), stock 3 -> 2.
 	bought, _, err := merch.Buy(outfitter, p, merchantID, "/weapons/worn_shortsword", 1)
-	if err != nil || bought.InstanceID.IsNil() || invPtr.TotalQuantity64(item.GoldCoinDefinitionID) != 25 {
+	if err != nil || !bought.InstanceID.IsNil() || bought.Quantity != 1 || invPtr.TotalQuantity64(item.GoldCoinDefinitionID) != 25 {
 		t.Fatalf("Buy(shortsword) = (%+v, %v) gold=%d", bought, err, invPtr.TotalQuantity64(item.GoldCoinDefinitionID))
 	}
 
@@ -72,9 +72,9 @@ func TestMerchantBuySellAndAtomicity(t *testing.T) {
 		t.Fatalf("expected ErrCannotSellCurrency selling coins, got %v", err)
 	}
 
-	// Buying a second unique weapon with qty=2 rejected as invalid quantity.
-	if _, _, err := merch.Buy(outfitter, p, merchantID, "/weapons/rusty_dagger", 2); !errors.Is(err, stage.ErrInvalidQuantity) {
-		t.Fatalf("expected ErrInvalidQuantity buying 2 non-stackable daggers, got %v", err)
+	// Buying more stackable daggers than gold allows fails with ErrInsufficientGold.
+	if _, _, err := merch.Buy(outfitter, p, merchantID, "/weapons/rusty_dagger", 3); !errors.Is(err, ErrInsufficientGold) {
+		t.Fatalf("expected ErrInsufficientGold buying 3 daggers for 30g with 25g, got %v", err)
 	}
 
 	// Woodcutter's axe costs 45 > remaining gold 25 -> ErrInsufficientGold, state untouched.
@@ -92,33 +92,39 @@ func TestMerchantBuySellAndAtomicity(t *testing.T) {
 		t.Fatalf("expected atomic rollback on buy undo, got gold=%d emptySlots=%d", invPtr.TotalQuantity64(item.GoldCoinDefinitionID), invPtr.EmptySlotCount())
 	}
 
-	// Add 75 coins (total 100) and buy 2nd worn_shortsword -> all 3 slots now occupied ([75g, sword1, sword2]).
+	// Add 75 coins (total 100), buy 2nd worn_shortsword (merges into slot 1 -> qty 2), and buy 1 rusty_dagger (slot 2) -> all 3 slots full.
 	if _, _, err := invPtr.AddStack(goldDef, 75); err != nil {
 		t.Fatalf("top up gold coins failed: %v", err)
 	}
 	if _, _, err := merch.Buy(outfitter, p, merchantID, "/weapons/worn_shortsword", 1); err != nil {
 		t.Fatalf("Buy 2nd shortsword failed: %v", err)
 	}
-	// Now 3 slots are full and buying costs 15 < 75 (so coin slot stays occupied) -> fails with ErrInventoryFull before stock or coins change.
+	if invPtr.Slots[1].Quantity != 2 {
+		t.Fatalf("expected 2nd shortsword to stack in slot 1 (qty 2), got %+v", invPtr.Slots[1])
+	}
+	if _, _, err := merch.Buy(outfitter, p, merchantID, "/weapons/rusty_dagger", 1); err != nil {
+		t.Fatalf("Buy dagger to fill slot 2 failed: %v", err)
+	}
+	// Now 3 slots are full ([65g, sword x2, dagger x1]) -> buying leather_cap (15g) fails with ErrInventoryFull before stock or coins change.
 	if _, _, err := merch.Buy(outfitter, p, merchantID, "/armor/leather_cap", 1); !errors.Is(err, stage.ErrInventoryFull) {
 		t.Fatalf("expected ErrInventoryFull, got %v", err)
 	}
-	if invPtr.TotalQuantity64(item.GoldCoinDefinitionID) != 75 {
-		t.Fatalf("expected gold unchanged at 75 on ErrInventoryFull, got %d", invPtr.TotalQuantity64(item.GoldCoinDefinitionID))
+	if invPtr.TotalQuantity64(item.GoldCoinDefinitionID) != 65 {
+		t.Fatalf("expected gold unchanged at 65 on ErrInventoryFull, got %d", invPtr.TotalQuantity64(item.GoldCoinDefinitionID))
 	}
 
-	// Sell one shortsword at slot 1 (value 25 -> sell unit price 12): undo rolls back, commit credits +12 coins & clears slot 1.
+	// Sell 1 of 2 shortswords at slot 1 (value 25 -> sell unit price 12): undo rolls back, commit credits +12 coins & leaves qty 1.
 	if _, undoSell, err := merch.Sell(outfitter, p, merchantID, 1, 1); err != nil {
 		t.Fatalf("Sell for undo test failed: %v", err)
 	} else {
 		undoSell()
 	}
-	if invPtr.TotalQuantity64(item.GoldCoinDefinitionID) != 75 || invPtr.Slots[1].IsEmpty() {
-		t.Fatal("expected sell undo to keep coins and item untouched")
+	if invPtr.TotalQuantity64(item.GoldCoinDefinitionID) != 65 || invPtr.Slots[1].Quantity != 2 {
+		t.Fatal("expected sell undo to keep coins and stack untouched")
 	}
 
 	earned, _, err := merch.Sell(outfitter, p, merchantID, 1, 1)
-	if err != nil || earned != 12 || invPtr.TotalQuantity64(item.GoldCoinDefinitionID) != 87 || !invPtr.Slots[1].IsEmpty() {
+	if err != nil || earned != 12 || invPtr.TotalQuantity64(item.GoldCoinDefinitionID) != 77 || invPtr.Slots[1].Quantity != 1 {
 		t.Fatalf("Sell = (%d, %v), gold=%d slot1=%+v", earned, err, invPtr.TotalQuantity64(item.GoldCoinDefinitionID), invPtr.Slots[1])
 	}
 

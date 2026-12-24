@@ -9,7 +9,7 @@
       "category": "armor",
       "slot": "body",
       "weight": 3000,
-      "max_stack": 1,
+      "max_stack": 10,
       "value": 20,
       "armor": {
         "mitigation": 10
@@ -23,7 +23,7 @@
       "category": "armor",
       "slot": "head",
       "weight": 1200,
-      "max_stack": 1,
+      "max_stack": 10,
       "value": 15,
       "armor": {
         "mitigation": 6
@@ -37,7 +37,7 @@
       "category": "armor",
       "slot": "body",
       "weight": 4500,
-      "max_stack": 1,
+      "max_stack": 10,
       "value": 40,
       "armor": {
         "mitigation": 18

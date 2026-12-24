@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DisciplineSigilSvg from './DisciplineSigilSvg.svelte';
+	import TechniqueIcon from './TechniqueIcon.svelte';
 	import LeatherWell from '#lib/components/ui/LeatherWell.svelte';
 	import MetalButton from '#lib/components/ui/MetalButton.svelte';
 	import ParchmentNote from '#lib/components/ui/ParchmentNote.svelte';
@@ -67,9 +68,21 @@
 			<div class="space-y-3">
 				<LeatherWell class="p-3">
 					<div class="flex items-start justify-between gap-2">
-						<h4 class="font-display text-sm leading-snug font-bold text-[#f2c86b]">
-							{node.name}
-						</h4>
+						<div class="flex min-w-0 items-center gap-2.5">
+							<div
+								class="shrink-0 rounded-xs border border-[#7c6544] bg-[#140f0a] p-1 shadow-[inset_0_1px_4px_rgba(0,0,0,0.85)]"
+							>
+								<TechniqueIcon
+									techniqueId={node.id}
+									lifecycle={tech?.slotKind}
+									effectKind={tech?.effectKind}
+									class="h-10 w-10"
+								/>
+							</div>
+							<h4 class="font-display text-sm leading-snug font-bold text-[#f2c86b]">
+								{node.name}
+							</h4>
+						</div>
 						<span
 							class="inline-flex shrink-0 items-center gap-1 rounded-xs border px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase {selectedNode.state ===
 							'discovered'

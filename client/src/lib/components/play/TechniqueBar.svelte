@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TechniqueIcon from '#lib/components/knowledge/TechniqueIcon.svelte';
 	import type {
 		EquippedTechniqueStatusSnapshot,
 		ResourceSnapshot,
@@ -146,7 +147,7 @@
 							{title}
 							disabled={isPassive}
 							onclick={() => onUseTechnique(techId)}
-							class="relative flex h-14 w-[76px] flex-col items-center justify-between overflow-hidden rounded-xs border px-1 py-1 text-center transition-all focus-visible:ring-2 focus-visible:ring-[#f1c76e] focus-visible:outline-none {isQueued
+							class="relative flex h-16 w-[76px] flex-col items-center justify-between overflow-hidden rounded-xs border px-1 pt-1 pb-0.5 text-center transition-all focus-visible:ring-2 focus-visible:ring-[#f1c76e] focus-visible:outline-none {isQueued
 								? 'animate-pulse border-[#f6cd72] bg-[#3f2d12] shadow-[0_0_12px_rgba(246,205,114,0.5)]'
 								: isSustainedActive
 									? 'border-[#e8be66] bg-[#352714] shadow-[0_0_10px_rgba(232,190,102,0.4)]'
@@ -157,17 +158,23 @@
 											: 'border-[#6d5940] bg-[#1c150e] hover:border-[#d9ad5b] hover:bg-[#271d14]'}"
 						>
 							<span
-								class="self-start rounded-xs bg-[#0d0a07]/90 px-1 font-mono text-[8.5px] leading-tight font-bold text-[#c7b38b]"
+								class="absolute top-0.5 left-0.5 z-10 rounded-xs bg-[#0d0a07]/90 px-1 font-mono text-[8.5px] leading-tight font-bold text-[#c7b38b]"
 							>
 								{slotIndex + 1}
 							</span>
+							<TechniqueIcon
+								techniqueId={techId}
+								lifecycle={tech?.lifecycle}
+								effectKind={tech?.effect_kind}
+								class="mt-0.5 h-8 w-8"
+							/>
 							<span
-								class="line-clamp-2 font-display text-[9.5px] leading-[1.1] font-semibold text-[#f3dfb0]"
+								class="w-full truncate font-display text-[8.5px] leading-none font-semibold text-[#f3dfb0]"
 							>
 								{tech?.name ?? techId}
 							</span>
 							<span
-								class="font-mono text-[8px] leading-none font-semibold {isQueued
+								class="font-mono text-[7.5px] leading-none font-semibold {isQueued
 									? 'text-[#fde68a]'
 									: isSustainedActive
 										? 'text-emerald-300'
@@ -186,7 +193,7 @@
 
 							{#if onCooldown}
 								<div
-									class="absolute inset-0 flex items-center justify-center bg-[#090705]/75 font-mono text-xs font-bold text-[#f4dfb4]"
+									class="absolute inset-0 z-20 flex items-center justify-center bg-[#090705]/75 font-mono text-xs font-bold text-[#f4dfb4]"
 								>
 									{remSec.toFixed(1)}s
 								</div>
@@ -195,7 +202,7 @@
 					{:else}
 						<div
 							title="Empty technique slot {slotIndex + 1}"
-							class="flex h-14 w-[76px] flex-col items-start justify-start rounded-xs border border-dashed border-[#463b2f] bg-[#120e0a]/80 p-1"
+							class="flex h-16 w-[76px] flex-col items-start justify-start rounded-xs border border-dashed border-[#463b2f] bg-[#120e0a]/80 p-1"
 						>
 							<span class="font-mono text-[8.5px] leading-none text-[#6e604c]">
 								{slotIndex + 1}

@@ -694,7 +694,7 @@ func TestOutfitterStageLoadsWorldItems(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected dagger entity %s to have ItemComponent", daggerEntityID)
 	}
-	if daggerItem.Entry.InstanceID.IsNil() || daggerItem.Entry.DefinitionID != "/weapons/rusty_dagger" || daggerItem.Entry.Quantity != 1 {
+	if !daggerItem.Entry.InstanceID.IsNil() || daggerItem.Entry.DefinitionID != "/weapons/rusty_dagger" || daggerItem.Entry.Quantity != 1 {
 		t.Fatalf("unexpected dagger ItemComponent: %+v", daggerItem)
 	}
 	daggerInteract, ok := stage.Get[stage.InteractableComponent](outfitter.ECS, daggerEntityID)
@@ -711,7 +711,7 @@ func TestOutfitterStageLoadsWorldItems(t *testing.T) {
 		t.Fatalf("unexpected cap IdentityComponent: %+v", capIdent)
 	}
 	capItem, ok := stage.Get[stage.ItemComponent](outfitter.ECS, capEntityID)
-	if !ok || capItem.Entry.InstanceID.IsNil() || capItem.Entry.DefinitionID != "/armor/leather_cap" || capItem.Entry.Quantity != 1 {
+	if !ok || !capItem.Entry.InstanceID.IsNil() || capItem.Entry.DefinitionID != "/armor/leather_cap" || capItem.Entry.Quantity != 1 {
 		t.Fatalf("unexpected cap ItemComponent: %+v ok=%v", capItem, ok)
 	}
 	if stage.Has[stage.InteractableComponent](outfitter.ECS, capEntityID) {
@@ -805,10 +805,12 @@ func TestStageLoadItemValidationErrors(t *testing.T) {
 	items := &item.Catalog{
 		ItemDefinitions: map[item.ItemDefinitionID]item.ItemDefinition{
 			"/weapons/dagger": {
-				ID:     "/weapons/dagger",
-				Name:   "Catalog Dagger",
-				Weight: 1000,
-				Slot:   item.EquipmentMainHandSlot,
+				ID:       "/weapons/dagger",
+				Name:     "Catalog Dagger",
+				Weight:   1000,
+				MaxStack: 1,
+				Unique:   true,
+				Slot:     item.EquipmentMainHandSlot,
 			},
 		},
 	}

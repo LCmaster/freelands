@@ -134,7 +134,6 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 	eq := stage.NewEquipment()
 	_ = eq.SetEntry(item.EquipmentMainHandSlot, stage.ItemEntry{
 		DefinitionID: swordDef.ID,
-		InstanceID:   item.NewItemID(),
 		Quantity:     1,
 	}, items)
 	stage.Set(s.ECS, p.EntityID, eq)

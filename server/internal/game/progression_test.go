@@ -259,12 +259,8 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	// Equipping an axe (heavy_arms) leaves /blades/quick_slash equipped but marks it unusable.
 	inv, _ := stage.Get[stage.InventoryComponent](hall.ECS, sess.player.EntityID)
 	axeDef, _ := g.items.Get(item.ItemDefinitionID("/weapons/woodcutters_axe"))
-	axeItem, err := item.NewItemInstance(axeDef)
-	if err != nil {
-		t.Fatalf("NewItemInstance axe: %v", err)
-	}
-	if _, err := inv.AddInstance(axeItem, axeDef); err != nil {
-		t.Fatalf("AddInstance axe: %v", err)
+	if _, _, err := inv.AddStack(axeDef, 1); err != nil {
+		t.Fatalf("AddStack axe: %v", err)
 	}
 	g.router.handleInventoryEquip(gameevents.InventoryEquipRequested{
 		SessionID:     sessID,
