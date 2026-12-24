@@ -166,8 +166,6 @@
 	/>
 	{#if entity.interactable && !meta.isEntityDead}
 		<Interactable
-			action={entity.interactable.action}
-			label={entity.interactable.label}
 			range={entity.interactable.range}
 			collider={meta.clickCollider}
 			{inRange}
@@ -175,8 +173,6 @@
 			{isPendingTarget}
 			{interactive}
 			isAttackable={meta.isAttackable}
-			hidePrompt={isAttackTarget}
-			promptY={meta.promptY}
 			{onInteract}
 			{onHoverChange}
 		>
