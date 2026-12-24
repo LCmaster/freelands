@@ -131,19 +131,19 @@ func TestCharacterProgressionStorePersistenceAndAtomicLoadout(t *testing.T) {
 	if err := store.AddDiscoveredNode(ctx, chID, "blades_quick_slash"); err != nil {
 		t.Fatalf("idempotent AddDiscoveredNode: %v", err)
 	}
-	if err := store.AddDiscoveredTechnique(ctx, chID, "tech_light_orb"); err != nil {
+	if err := store.AddDiscoveredTechnique(ctx, chID, "test_tech_a"); err != nil {
 		t.Fatalf("AddDiscoveredTechnique: %v", err)
 	}
-	if err := store.AddDiscoveredTechnique(ctx, chID, "tech_riposte"); err != nil {
+	if err := store.AddDiscoveredTechnique(ctx, chID, "test_tech_b"); err != nil {
 		t.Fatalf("AddDiscoveredTechnique 2: %v", err)
 	}
 
-	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"tech_light_orb", "tech_riposte"}); err != nil {
+	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"test_tech_a", "test_tech_b"}); err != nil {
 		t.Fatalf("SaveLoadout: %v", err)
 	}
 
 	// Duplicate technique fails atomically and leaves previous loadout unchanged.
-	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"tech_riposte", "tech_riposte"}); !errors.Is(err, progression.ErrDuplicateTechnique) {
+	if err := store.SaveLoadout(ctx, chID, []progression.TechniqueID{"test_tech_b", "test_tech_b"}); !errors.Is(err, progression.ErrDuplicateTechnique) {
 		t.Fatalf("expected ErrDuplicateTechnique, got %v", err)
 	}
 
@@ -167,7 +167,7 @@ func TestCharacterProgressionStorePersistenceAndAtomicLoadout(t *testing.T) {
 	if len(rec.DiscoveredTechniques) != 2 {
 		t.Fatalf("unexpected discovered techniques: %+v", rec.DiscoveredTechniques)
 	}
-	if len(rec.Loadout) != 2 || rec.Loadout[0] != "tech_light_orb" || rec.Loadout[1] != "tech_riposte" {
+	if len(rec.Loadout) != 2 || rec.Loadout[0] != "test_tech_a" || rec.Loadout[1] != "test_tech_b" {
 		t.Fatalf("unexpected loadout after failed duplicate update: %+v", rec.Loadout)
 	}
 

@@ -787,10 +787,10 @@ describe('shared protocol fixtures', () => {
 					type: 'request',
 					action: Action.TechniqueDiscover,
 					request_id: 't1',
-					payload: { technique_id: 'tech_riposte' }
+					payload: { technique_id: 'test_tech_a' }
 				})
 			)
-		).toMatchObject({ action: 'technique.discover', payload: { technique_id: 'tech_riposte' } });
+		).toMatchObject({ action: 'technique.discover', payload: { technique_id: 'test_tech_a' } });
 
 		expect(
 			JSON.parse(
@@ -798,12 +798,12 @@ describe('shared protocol fixtures', () => {
 					type: 'request',
 					action: Action.LoadoutUpdate,
 					request_id: 'l1',
-					payload: { technique_ids: ['tech_riposte', 'tech_light_orb'] }
+					payload: { technique_ids: ['test_tech_a', 'test_tech_b'] }
 				})
 			)
 		).toMatchObject({
 			action: 'loadout.update',
-			payload: { technique_ids: ['tech_riposte', 'tech_light_orb'] }
+			payload: { technique_ids: ['test_tech_a', 'test_tech_b'] }
 		});
 
 		expect(
@@ -812,12 +812,12 @@ describe('shared protocol fixtures', () => {
 					type: 'request',
 					action: Action.TechniqueToggle,
 					request_id: 'g1',
-					payload: { technique_id: 'tech_light_orb', active: true }
+					payload: { technique_id: 'test_tech_b', active: true }
 				})
 			)
 		).toMatchObject({
 			action: 'technique.toggle',
-			payload: { technique_id: 'tech_light_orb', active: true }
+			payload: { technique_id: 'test_tech_b', active: true }
 		});
 
 		const progEvt = parseServerMessage(
@@ -848,11 +848,11 @@ describe('shared protocol fixtures', () => {
 						}
 					],
 					discovered_nodes: ['blades_quick_slash'],
-					discovered_techniques: ['tech_riposte'],
-					loadout: ['tech_riposte'],
+					discovered_techniques: ['test_tech_a'],
+					loadout: ['test_tech_a'],
 					equipped_status: [
 						{
-							technique_id: 'tech_riposte',
+							technique_id: 'test_tech_a',
 							usable: false,
 							unavailable_reason: 'Requires compatible weapon (blades)',
 							sustained_active: false

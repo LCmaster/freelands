@@ -81,12 +81,18 @@
 				class="rounded-xs border border-[#6e5a3e] bg-[#17120d]/90 px-2 py-0.5 text-[#dfd2b8]"
 				title="Global specialization capacity derived from highest Stratum reached (max 100 at 80.0 proficiency)."
 			>
-				Capacity: <strong class="text-[#f3d48c]">{globalUsed} / {globalCapacity}</strong>
-				<span class="ml-1 text-[#9e9079]">({Math.max(0, globalCapacity - globalUsed)} left)</span>
+				{#if globalUsed > 0 || totalNodeCount > 0}
+					Capacity: <strong class="text-[#f3d48c]">{globalUsed} / {globalCapacity}</strong>
+					<span class="ml-1 text-[#9e9079]">({Math.max(0, globalCapacity - globalUsed)} left)</span>
+				{:else}
+					Capacity: <strong class="text-[#f3d48c]">{globalCapacity}</strong>
+				{/if}
 			</span>
-			<span class="rounded-xs border border-[#4c4236] bg-[#13100d]/90 px-2 py-0.5 text-[#bfb198]">
-				Nodes: <strong class="text-[#ece4d3]">{discoveredNodeCount}/{totalNodeCount}</strong> Discovered
-			</span>
+			{#if totalNodeCount > 0}
+				<span class="rounded-xs border border-[#4c4236] bg-[#13100d]/90 px-2 py-0.5 text-[#bfb198]">
+					Nodes: <strong class="text-[#ece4d3]">{discoveredNodeCount}/{totalNodeCount}</strong> Discovered
+				</span>
+			{/if}
 		</div>
 
 		{#if activeFilterId}

@@ -15,6 +15,131 @@ import {
 } from './radial-layout';
 import type { KnowledgeGraphDataset } from './types';
 
+function makeSyntheticGraphDataset(): KnowledgeGraphDataset {
+	const nodes = [
+		{
+			id: 'blades_quick_slash',
+			name: 'Quick Slash',
+			shortSummary: 'Test node',
+			description: 'Synthetic starter node',
+			disciplineIds: ['blades'],
+			disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 0 }],
+			prerequisiteNodeIds: [],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'blades_feint',
+			name: 'Feint',
+			shortSummary: 'Test node',
+			description: 'Synthetic blades node',
+			disciplineIds: ['blades'],
+			disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 92 }],
+			prerequisiteNodeIds: ['blades_quick_slash'],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'blades_edge_alignment',
+			name: 'Edge Alignment',
+			shortSummary: 'Test node',
+			description: 'Synthetic blades node',
+			disciplineIds: ['blades'],
+			disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 154 }],
+			prerequisiteNodeIds: ['blades_quick_slash'],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'blades_riposte',
+			name: 'Riposte',
+			shortSummary: 'Test node',
+			description: 'Synthetic blades node',
+			disciplineIds: ['blades'],
+			disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 263 }],
+			prerequisiteNodeIds: ['blades_feint', 'blades_edge_alignment'],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'stealth_distract',
+			name: 'Distract',
+			shortSummary: 'Test node',
+			description: 'Synthetic stealth node',
+			disciplineIds: ['stealth'],
+			disciplineRequirements: [{ disciplineId: 'stealth', minProficiency: 61 }],
+			prerequisiteNodeIds: [],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'seam_blades__stealth_hamstring',
+			name: 'Hamstring',
+			shortSummary: 'Test seam node',
+			description: 'Synthetic seam node',
+			disciplineIds: ['blades', 'stealth'],
+			disciplineRequirements: [
+				{ disciplineId: 'blades', minProficiency: 256 },
+				{ disciplineId: 'stealth', minProficiency: 256 }
+			],
+			prerequisiteNodeIds: ['blades_feint', 'stealth_distract'],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'seam_blades__stealth_throat_cut',
+			name: 'Throat Cut',
+			shortSummary: 'Test seam node',
+			description: 'Synthetic seam node',
+			disciplineIds: ['blades', 'stealth'],
+			disciplineRequirements: [
+				{ disciplineId: 'blades', minProficiency: 349 },
+				{ disciplineId: 'stealth', minProficiency: 349 }
+			],
+			prerequisiteNodeIds: ['seam_blades__stealth_hamstring'],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'unarmed_pending_1',
+			name: 'Unarmed Pending 1',
+			shortSummary: 'Pending node',
+			description: 'Synthetic pending node',
+			pendingDesign: true,
+			disciplineIds: ['unarmed'],
+			disciplineRequirements: [],
+			prerequisiteNodeIds: [],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'unarmed_pending_2',
+			name: 'Unarmed Pending 2',
+			shortSummary: 'Pending node',
+			description: 'Synthetic pending node',
+			pendingDesign: true,
+			disciplineIds: ['unarmed'],
+			disciplineRequirements: [],
+			prerequisiteNodeIds: [],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		}
+	];
+
+	return {
+		...MOCK_KNOWLEDGE_DATASET,
+		nodes,
+		connections: nodes.flatMap((node) =>
+			node.prerequisiteNodeIds.map((fromNodeId) => ({
+				id: `${fromNodeId}__${node.id}`,
+				fromNodeId,
+				toNodeId: node.id,
+				isPrerequisite: true
+			}))
+		)
+	};
+}
+
 describe('canonical 9-discipline Unarmed closed-ring topology', () => {
 	it('defines the exact 9 canonical disciplines with exact display names and IDs', () => {
 		expect(CANONICAL_DISCIPLINES.map((d) => [d.name, d.id])).toEqual([
@@ -91,12 +216,12 @@ describe('canonical 9-discipline Unarmed closed-ring topology', () => {
 	});
 });
 
-describe('requirement-driven radial layout (117 nodes)', () => {
-	it('places all 117 nodes deterministically with 5 stratum boundary rings', () => {
+describe('radial discipline wheel and empty-node layout', () => {
+	it('renders the 9 sectors, 9 seams, and 5 stratum rings with zero nodes on default dataset', () => {
 		const layout = computeRadialLayout(MOCK_KNOWLEDGE_DATASET);
 		expect(layout.sectors).toHaveLength(9);
 		expect(layout.seams).toHaveLength(9);
-		expect(layout.nodes).toHaveLength(117);
+		expect(layout.nodes).toHaveLength(0);
 		expect(layout.stratumRings.map((r) => r.proficiency)).toEqual([0, 200, 400, 600, 800]);
 
 		const expectedStep = (Math.PI * 2) / 9;
@@ -104,10 +229,21 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 			const diff = layout.sectors[i].centerAngle - layout.sectors[i - 1].centerAngle;
 			expect(diff).toBeCloseTo(expectedStep, 6);
 		}
-	});
 
+		const sector = layout.sectorsByDisciplineId['blades'];
+		const wedge = buildSectorWedgePath(sector.startAngle, sector.endAngle, 116, layout.outerRadius);
+		expect(wedge).toContain('A ');
+		expect(wedge).not.toContain('NaN');
+
+		const bounds = computeSectorFocusBounds('blades', layout);
+		expect(bounds.width).toBeGreaterThan(layout.outerRadius * 0.5);
+		expect(bounds.height).toBeGreaterThan(layout.outerRadius * 0.5);
+	});
+});
+
+describe('requirement-driven radial node layout algorithm', () => {
 	it('spaces nodes strictly by individual proficiency requirement inside each stratum', () => {
-		const layout = computeRadialLayout(MOCK_KNOWLEDGE_DATASET);
+		const layout = computeRadialLayout(makeSyntheticGraphDataset());
 
 		expect(layout.nodesById['blades_quick_slash'].radius).toBeLessThan(
 			layout.nodesById['blades_feint'].radius
@@ -128,15 +264,16 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 	});
 
 	it('is completely independent of input node ordering (including pending-design nodes)', () => {
+		const dataset = makeSyntheticGraphDataset();
 		const reversedDataset: KnowledgeGraphDataset = {
-			...MOCK_KNOWLEDGE_DATASET,
-			nodes: [...MOCK_KNOWLEDGE_DATASET.nodes].reverse()
+			...dataset,
+			nodes: [...dataset.nodes].reverse()
 		};
 
-		const normal = computeRadialLayout(MOCK_KNOWLEDGE_DATASET);
+		const normal = computeRadialLayout(dataset);
 		const reversed = computeRadialLayout(reversedDataset);
 
-		for (const node of MOCK_KNOWLEDGE_DATASET.nodes) {
+		for (const node of dataset.nodes) {
 			const a = normal.nodesById[node.id];
 			const b = reversed.nodesById[node.id];
 			expect(b.x).toBeCloseTo(a.x, 6);
@@ -146,8 +283,8 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 		}
 	});
 
-	it('places all 117 nodes without pairwise plaque overlap', () => {
-		const layout = computeRadialLayout(MOCK_KNOWLEDGE_DATASET);
+	it('places synthetic nodes without pairwise plaque overlap', () => {
+		const layout = computeRadialLayout(makeSyntheticGraphDataset());
 		const minClearanceX = RADIAL_NODE_WIDTH - 4;
 		const minClearanceY = RADIAL_NODE_HEIGHT - 4;
 
@@ -163,11 +300,12 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 	});
 
 	it('detects cross-discipline edges and emits valid SVG paths without NaN', () => {
-		const layout = computeRadialLayout(MOCK_KNOWLEDGE_DATASET);
+		const dataset = makeSyntheticGraphDataset();
+		const layout = computeRadialLayout(dataset);
 		let foundCross = false;
 		let foundIntra = false;
 
-		for (const conn of MOCK_KNOWLEDGE_DATASET.connections) {
+		for (const conn of dataset.connections) {
 			const from = layout.nodesById[conn.fromNodeId];
 			const to = layout.nodesById[conn.toNodeId];
 			const isCross = isCrossDisciplineConnection(from, to);
@@ -182,21 +320,17 @@ describe('requirement-driven radial layout (117 nodes)', () => {
 		expect(foundCross).toBe(true);
 		expect(foundIntra).toBe(true);
 
-		const sector = layout.sectorsByDisciplineId['blades'];
-		const wedge = buildSectorWedgePath(sector.startAngle, sector.endAngle, 116, layout.outerRadius);
-		expect(wedge).toContain('A ');
-		expect(wedge).not.toContain('NaN');
-
 		const bounds = computeSectorFocusBounds('blades', layout);
 		expect(bounds.width).toBeGreaterThan(0);
 		expect(bounds.height).toBeGreaterThan(0);
 	});
 
 	it('places multiple pure and seam nodes with identical requirements side by side on the exact same radius', () => {
+		const base = makeSyntheticGraphDataset();
 		const dataset: KnowledgeGraphDataset = {
-			...MOCK_KNOWLEDGE_DATASET,
+			...base,
 			nodes: [
-				...MOCK_KNOWLEDGE_DATASET.nodes,
+				...base.nodes,
 				{
 					id: 'test_blade_263_a',
 					name: 'Blade 263 A',

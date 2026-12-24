@@ -27,8 +27,7 @@ export const STRATUM_RING_THRESHOLDS = [0, 200, 400, 600, 800] as const;
 // Minimum guaranteed center-to-center chord spacing between side-by-side nodes at any angle.
 const MIN_LATERAL_CHORD = RADIAL_NODE_WIDTH + LATERAL_NODE_GAP;
 
-// Start Heavy Arms at -130° so Frontline (Heavy Arms -130°, Defense -90°, Blades -50°)
-// sits symmetrically across the top of the closed ring.
+// Start Heavy Arms at -130° so Heavy Arms, Blades, and Stealth span the upper arc of the closed ring.
 const START_ANGLE = -Math.PI / 2 - (Math.PI * 2) / 9;
 const CROSS_EDGE_MIN_RADIUS = SECTOR_LABEL_RADIUS + 70;
 
@@ -606,15 +605,28 @@ export function computeSectorFocusBounds(
 	let minY = Math.min(sector.labelY, 0);
 	let maxY = Math.max(sector.labelY, 0);
 
+	let matchedNodes = 0;
 	for (const node of layout.nodes) {
 		const seam = node.seamId ? layout.seamsById[node.seamId]?.seam : null;
 		const touchesSeam =
 			seam && (seam.leftDisciplineId === disciplineId || seam.rightDisciplineId === disciplineId);
 		if (node.primaryDisciplineId !== disciplineId && !touchesSeam) continue;
+		matchedNodes++;
 		if (node.x < minX) minX = node.x;
 		if (node.x > maxX) maxX = node.x;
 		if (node.y < minY) minY = node.y;
 		if (node.y > maxY) maxY = node.y;
+	}
+
+	if (matchedNodes === 0) {
+		for (const angle of [sector.startAngle, sector.centerAngle, sector.endAngle]) {
+			const ox = layout.outerRadius * Math.cos(angle);
+			const oy = layout.outerRadius * Math.sin(angle);
+			if (ox < minX) minX = ox;
+			if (ox > maxX) maxX = ox;
+			if (oy < minY) minY = oy;
+			if (oy > maxY) maxY = oy;
+		}
 	}
 
 	minX -= padding;

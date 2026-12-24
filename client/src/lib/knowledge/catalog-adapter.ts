@@ -1,14 +1,5 @@
 import type { ProgressionCatalogSnapshot } from '#lib/protocol/index.ts';
-import type {
-	DisciplinePresentation,
-	DisciplineSigil,
-	KnowledgeConnection,
-	KnowledgeGraphDataset,
-	KnowledgeNode,
-	Stratum,
-	TechniqueReference,
-	TechniqueSlotKind
-} from './types';
+import type { DisciplinePresentation, DisciplineSigil, KnowledgeGraphDataset } from './types';
 
 const DISCIPLINE_STYLE: Record<string, { color: string; sigil: DisciplineSigil }> = {
 	heavy_arms: { color: '#b56045', sigil: 'axe' },
@@ -46,75 +37,13 @@ export function catalogSnapshotToDataset(
 		theme: s.theme
 	}));
 
-	const nodes: KnowledgeNode[] = snapshot.nodes.map((n) => ({
-		id: n.id,
-		name: n.name,
-		shortSummary: n.short_summary,
-		description: n.description,
-		stratum: n.stratum as Stratum,
-		isPassive: n.is_passive,
-		pendingDesign: n.pending_design,
-		disciplineIds: n.discipline_ids,
-		disciplineRequirements: n.discipline_requirements.map((r) => ({
-			disciplineId: r.discipline_id,
-			minProficiency: r.min_proficiency
-		})),
-		prerequisiteNodeIds: n.prerequisite_node_ids,
-		relatedNodeIds: n.related_node_ids,
-		techniqueIds: n.technique_ids,
-		position: { x: 0, y: 0 }
-	}));
-
-	const connections: KnowledgeConnection[] = [];
-	for (const node of nodes) {
-		for (const fromId of node.prerequisiteNodeIds) {
-			connections.push({
-				id: `${fromId}__${node.id}`,
-				fromNodeId: fromId,
-				toNodeId: node.id,
-				isPrerequisite: true
-			});
-		}
-		for (const relId of node.relatedNodeIds ?? []) {
-			connections.push({
-				id: `rel__${relId}__${node.id}`,
-				fromNodeId: relId,
-				toNodeId: node.id,
-				isPrerequisite: false
-			});
-		}
-	}
-
-	const techniques: Record<string, TechniqueReference> = {};
-	for (const t of snapshot.techniques) {
-		techniques[t.id] = {
-			id: t.id,
-			name: t.name,
-			description: t.description,
-			disciplineIds: t.discipline_ids,
-			proficiencyRequirements: t.discipline_requirements.map((r) => ({
-				disciplineId: r.discipline_id,
-				minProficiency: r.min_proficiency
-			})),
-			slotKind: t.lifecycle as TechniqueSlotKind,
-			resource: t.resource,
-			globalCost: t.global_cost,
-			disciplineAllocations: t.discipline_allocations.map((a) => ({
-				disciplineId: a.discipline_id,
-				amount: a.amount
-			})),
-			requiredWeaponDisciplines: t.required_weapon_disciplines,
-			effectDefined: t.effect_defined
-		};
-	}
-
 	return {
 		isMockData: false,
 		disciplines,
 		triads: [],
 		seams,
-		nodes,
-		connections,
-		techniques
+		nodes: [],
+		connections: [],
+		techniques: {}
 	};
 }

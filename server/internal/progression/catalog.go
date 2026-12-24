@@ -6,17 +6,15 @@ import (
 )
 
 type pureNodeSpec struct {
-	name         string
-	req          uint16
-	isPassive    bool
-	techniqueIDs []TechniqueID
+	name      string
+	req       uint16
+	isPassive bool
 }
 
 type seamNodeSpec struct {
-	name         string
-	req          uint16
-	isPassive    bool
-	techniqueIDs []TechniqueID
+	name      string
+	req       uint16
+	isPassive bool
 }
 
 func slugify(name string) string {
@@ -53,9 +51,9 @@ var defaultPureSpecs = map[DisciplineID][]pureNodeSpec{
 		{name: "Quick Slash", req: 0},
 		{name: "Feint", req: 92},
 		{name: "Edge Alignment", req: 154, isPassive: true},
-		{name: "Riposte", req: 263, techniqueIDs: []TechniqueID{"tech_riposte"}},
+		{name: "Riposte", req: 263},
 		{name: "Lunge", req: 348},
-		{name: "Flowing Cut", req: 456, techniqueIDs: []TechniqueID{"tech_riposte"}},
+		{name: "Flowing Cut", req: 456},
 		{name: "Disrupting Strike", req: 558},
 		{name: "Thousand Cuts", req: 672},
 		{name: "Master Stroke", req: 861},
@@ -66,7 +64,7 @@ var defaultPureSpecs = map[DisciplineID][]pureNodeSpec{
 		{name: "Soft Step", req: 118, isPassive: true},
 		{name: "Smoke Veil", req: 209},
 		{name: "Backstab", req: 307},
-		{name: "Shadow Step", req: 414, techniqueIDs: []TechniqueID{"tech_shadow_step"}},
+		{name: "Shadow Step", req: 414},
 		{name: "Blindspot", req: 546, isPassive: true},
 		{name: "Vanish", req: 694},
 		{name: "Phantom Presence", req: 893},
@@ -106,7 +104,7 @@ var defaultPureSpecs = map[DisciplineID][]pureNodeSpec{
 	},
 	DisciplineArcana: {
 		{name: "Spark", req: 0},
-		{name: "Light Orb", req: 57, techniqueIDs: []TechniqueID{"tech_light_orb"}},
+		{name: "Light Orb", req: 57},
 		{name: "Mana Sense", req: 114, isPassive: true},
 		{name: "Arcane Bolt", req: 211},
 		{name: "Force Push", req: 344},
@@ -124,7 +122,7 @@ var defaultPureSpecs = map[DisciplineID][]pureNodeSpec{
 		{name: "Sanctuary", req: 451},
 		{name: "Lifebond", req: 563},
 		{name: "Mass Renewal", req: 714},
-		{name: "Miracle of Breath", req: 911, techniqueIDs: []TechniqueID{"tech_miracle_of_breath"}},
+		{name: "Miracle of Breath", req: 911},
 	},
 }
 
@@ -132,7 +130,7 @@ var defaultSeamSpecs = map[SeamID][]seamNodeSpec{
 	"blades__stealth": {
 		{name: "Hamstring", req: 256},
 		{name: "Throat Cut", req: 349},
-		{name: "Vital Strike", req: 458, techniqueIDs: []TechniqueID{"tech_vital_strike"}},
+		{name: "Vital Strike", req: 458},
 		{name: "Dance of Shadows", req: 848},
 	},
 	"stealth__marksmanship": {
@@ -165,73 +163,6 @@ var defaultSeamSpecs = map[SeamID][]seamNodeSpec{
 		{name: "Leyline Sanctuary", req: 496},
 		{name: "Conduit of Grace", req: 903},
 	},
-}
-
-func defaultTechniques() map[TechniqueID]TechniqueDef {
-	return map[TechniqueID]TechniqueDef{
-		"tech_riposte": {
-			ID:                        "tech_riposte",
-			Name:                      "Riposte",
-			Description:               "Blade counter-technique requiring a blade weapon equipped to remain usable.",
-			DisciplineIDs:             []DisciplineID{DisciplineBlades},
-			Requirements:              []DisciplineRequirement{{DisciplineID: DisciplineBlades, MinProficiency: 263}},
-			Lifecycle:                 LifecycleReactive,
-			Resource:                  ResourceStamina,
-			GlobalCost:                30,
-			Allocations:               []DisciplineAllocation{{DisciplineID: DisciplineBlades, Amount: 20}},
-			RequiredWeaponDisciplines: []DisciplineID{DisciplineBlades},
-			EffectDefined:             false,
-		},
-		"tech_light_orb": {
-			ID:            "tech_light_orb",
-			Name:          "Light Orb",
-			Description:   "Sustained arcane illumination technique that can be toggled on and off.",
-			DisciplineIDs: []DisciplineID{DisciplineArcana},
-			Requirements:  []DisciplineRequirement{{DisciplineID: DisciplineArcana, MinProficiency: 57}},
-			Lifecycle:     LifecycleSustained,
-			Resource:      ResourceFocus,
-			GlobalCost:    20,
-			Allocations:   []DisciplineAllocation{{DisciplineID: DisciplineArcana, Amount: 15}},
-			EffectDefined: false,
-		},
-		"tech_shadow_step": {
-			ID:            "tech_shadow_step",
-			Name:          "Shadow Step",
-			Description:   "Reactive stealth technique; runtime combat effect pending finalization.",
-			DisciplineIDs: []DisciplineID{DisciplineStealth},
-			Requirements:  []DisciplineRequirement{{DisciplineID: DisciplineStealth, MinProficiency: 414}},
-			Lifecycle:     LifecycleReactive,
-			Resource:      ResourceStamina,
-			GlobalCost:    35,
-			Allocations:   []DisciplineAllocation{{DisciplineID: DisciplineStealth, Amount: 25}},
-			EffectDefined: false,
-		},
-		"tech_vital_strike": {
-			ID:                        "tech_vital_strike",
-			Name:                      "Vital Strike",
-			Description:               "Convergent Blades — Stealth strike. Global specialization cost is counted once while allocating across both disciplines.",
-			DisciplineIDs:             []DisciplineID{DisciplineBlades, DisciplineStealth},
-			Requirements:              []DisciplineRequirement{{DisciplineID: DisciplineBlades, MinProficiency: 458}, {DisciplineID: DisciplineStealth, MinProficiency: 458}},
-			Lifecycle:                 LifecycleOneTime,
-			Resource:                  ResourceStamina,
-			GlobalCost:                50,
-			Allocations:               []DisciplineAllocation{{DisciplineID: DisciplineBlades, Amount: 25}, {DisciplineID: DisciplineStealth, Amount: 25}},
-			RequiredWeaponDisciplines: []DisciplineID{DisciplineBlades},
-			EffectDefined:             false,
-		},
-		"tech_miracle_of_breath": {
-			ID:            "tech_miracle_of_breath",
-			Name:          "Miracle of Breath",
-			Description:   "Elite Restoration passive technique; runtime effect pending finalization.",
-			DisciplineIDs: []DisciplineID{DisciplineRestoration},
-			Requirements:  []DisciplineRequirement{{DisciplineID: DisciplineRestoration, MinProficiency: 911}},
-			Lifecycle:     LifecyclePassive,
-			Resource:      ResourceFocus,
-			GlobalCost:    50,
-			Allocations:   []DisciplineAllocation{{DisciplineID: DisciplineRestoration, Amount: 35}},
-			EffectDefined: false,
-		},
-	}
 }
 
 func formatTenths(v uint16) string {
@@ -328,7 +259,7 @@ func DefaultCatalog() *Catalog {
 				Requirements:        []DisciplineRequirement{{DisciplineID: dID, MinProficiency: spec.req}},
 				PrerequisiteNodeIDs: prereqs,
 				RelatedNodeIDs:      related,
-				TechniqueIDs:        spec.techniqueIDs,
+				TechniqueIDs:        nil,
 			})
 		}
 	}
@@ -392,7 +323,7 @@ func DefaultCatalog() *Catalog {
 				},
 				PrerequisiteNodeIDs: prereqs,
 				RelatedNodeIDs:      related,
-				TechniqueIDs:        spec.techniqueIDs,
+				TechniqueIDs:        nil,
 			})
 		}
 	}
@@ -401,7 +332,7 @@ func DefaultCatalog() *Catalog {
 		Disciplines: AllDisciplineMeta(),
 		Seams:       AllSeams(),
 		Nodes:       nodes,
-		Techniques:  defaultTechniques(),
+		Techniques:  make(map[TechniqueID]TechniqueDef),
 	}
 	if err := cat.Validate(); err != nil {
 		panic(fmt.Sprintf("invalid default progression catalog: %v", err))

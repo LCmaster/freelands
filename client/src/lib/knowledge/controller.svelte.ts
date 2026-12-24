@@ -25,7 +25,7 @@ const EMPTY_NODE_IDS: Set<string> = new Set();
 export class KnowledgeGraphController {
 	dataset = $state<KnowledgeGraphDataset>(MOCK_KNOWLEDGE_DATASET);
 	characterState = $state<CharacterKnowledgeState>(createMockCharacterKnowledgeState());
-	selectedNodeId = $state<string>('blades_quick_slash');
+	selectedNodeId = $state<string>('');
 	hoveredNodeId = $state<string | null>(null);
 	disciplineFilterId = $state<string | null>(null);
 
@@ -128,6 +128,10 @@ export class KnowledgeGraphController {
 
 	initViewport = (viewportWidth: number, viewportHeight: number): void => {
 		if (viewportWidth <= 0 || viewportHeight <= 0) return;
+		if (this.layout.nodes.length === 0) {
+			this.fitToViewport(viewportWidth, viewportHeight);
+			return;
+		}
 		const fitZoom = Math.min(
 			viewportWidth / this.layout.bounds.width,
 			viewportHeight / this.layout.bounds.height

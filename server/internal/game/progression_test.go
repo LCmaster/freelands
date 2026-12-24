@@ -82,6 +82,9 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	if len(g.progressionCatalog.Nodes) != 117 {
 		t.Fatalf("expected 117 catalog nodes, got %d", len(g.progressionCatalog.Nodes))
 	}
+	if len(g.progressionCatalog.Techniques) != 0 {
+		t.Fatalf("expected empty default technique registry, got %d", len(g.progressionCatalog.Techniques))
+	}
 	if lastProg.Catalog != nil {
 		t.Fatal("expected dynamic WS player.progression event not to embed the static catalog")
 	}
@@ -89,7 +92,54 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 		t.Fatal("expected default spawn (20,0,20) to be outside Town Fountain contemplation radius")
 	}
 
-	// Discover blades chain up to Riposte and tech_riposte.
+	// Unregistered technique discovery is rejected against the empty default registry.
+	hasReject = false
+	g.router.handleTechniqueDiscover(gameevents.TechniqueDiscoverRequested{
+		SessionID:     sessID,
+		CorrelationID: "disc-missing-tech",
+		TechniqueID:   "nonexistent_technique",
+	})
+	if !hasReject {
+		t.Fatal("expected discovering an unregistered technique to be rejected")
+	}
+
+	// Attach synthetic test-only techniques to exercise discovery, loadout, and equipment compatibility flows.
+	g.progressionCatalog.Techniques["test_blade_tech"] = progression.TechniqueDef{
+		ID:                        "test_blade_tech",
+		Name:                      "Test Blade Tech",
+		Description:               "Synthetic blade technique for integration tests.",
+		DisciplineIDs:             []progression.DisciplineID{progression.DisciplineBlades},
+		Requirements:              []progression.DisciplineRequirement{{DisciplineID: progression.DisciplineBlades, MinProficiency: 263}},
+		Lifecycle:                 progression.LifecycleReactive,
+		Resource:                  progression.ResourceStamina,
+		GlobalCost:                30,
+		Allocations:               []progression.DisciplineAllocation{{DisciplineID: progression.DisciplineBlades, Amount: 20}},
+		RequiredWeaponDisciplines: []progression.DisciplineID{progression.DisciplineBlades},
+	}
+	g.progressionCatalog.Techniques["test_sustained_tech"] = progression.TechniqueDef{
+		ID:            "test_sustained_tech",
+		Name:          "Test Sustained Tech",
+		Description:   "Synthetic sustained technique for integration tests.",
+		DisciplineIDs: []progression.DisciplineID{progression.DisciplineArcana},
+		Requirements:  []progression.DisciplineRequirement{{DisciplineID: progression.DisciplineArcana, MinProficiency: 57}},
+		Lifecycle:     progression.LifecycleSustained,
+		Resource:      progression.ResourceFocus,
+		GlobalCost:    20,
+		Allocations:   []progression.DisciplineAllocation{{DisciplineID: progression.DisciplineArcana, Amount: 15}},
+	}
+	for i := range g.progressionCatalog.Nodes {
+		switch g.progressionCatalog.Nodes[i].ID {
+		case "blades_riposte":
+			g.progressionCatalog.Nodes[i].TechniqueIDs = []progression.TechniqueID{"test_blade_tech"}
+		case "arcana_light_orb":
+			g.progressionCatalog.Nodes[i].TechniqueIDs = []progression.TechniqueID{"test_sustained_tech"}
+		}
+	}
+	if err := g.progressionCatalog.Validate(); err != nil {
+		t.Fatalf("synthetic catalog Validate: %v", err)
+	}
+
+	// Discover blades chain up to Riposte and test_blade_tech.
 	for _, nID := range []string{"blades_quick_slash", "blades_feint", "blades_edge_alignment", "blades_riposte"} {
 		hasReject = false
 		g.router.handleKnowledgeDiscover(gameevents.KnowledgeDiscoverRequested{
@@ -104,14 +154,14 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	hasReject = false
 	g.router.handleTechniqueDiscover(gameevents.TechniqueDiscoverRequested{
 		SessionID:     sessID,
-		CorrelationID: "disc-tech-riposte",
-		TechniqueID:   "tech_riposte",
+		CorrelationID: "disc-test-blade",
+		TechniqueID:   "test_blade_tech",
 	})
 	if hasReject {
-		t.Fatalf("discover tech_riposte unexpectedly rejected: %s", lastReject.Message)
+		t.Fatalf("discover test_blade_tech unexpectedly rejected: %s", lastReject.Message)
 	}
 
-	// Discover Arcana Light Orb (sustained).
+	// Discover Arcana chain and test_sustained_tech.
 	for _, nID := range []string{"arcana_spark", "arcana_light_orb"} {
 		g.router.handleKnowledgeDiscover(gameevents.KnowledgeDiscoverRequested{
 			SessionID:     sessID,
@@ -121,8 +171,8 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	}
 	g.router.handleTechniqueDiscover(gameevents.TechniqueDiscoverRequested{
 		SessionID:     sessID,
-		CorrelationID: "disc-tech-light",
-		TechniqueID:   "tech_light_orb",
+		CorrelationID: "disc-test-sustained",
+		TechniqueID:   "test_sustained_tech",
 	})
 
 	// Loadout update fails outside a Place of Contemplation.
@@ -130,7 +180,7 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	g.router.handleLoadoutUpdate(gameevents.LoadoutUpdateRequested{
 		SessionID:     sessID,
 		CorrelationID: "lo-fail",
-		TechniqueIDs:  []string{"tech_riposte", "tech_light_orb"},
+		TechniqueIDs:  []string{"test_blade_tech", "test_sustained_tech"},
 	})
 	if !hasReject {
 		t.Fatal("expected loadout update outside Place of Contemplation to be rejected")
@@ -149,13 +199,13 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	g.router.handleLoadoutUpdate(gameevents.LoadoutUpdateRequested{
 		SessionID:     sessID,
 		CorrelationID: "lo-ok",
-		TechniqueIDs:  []string{"tech_riposte", "tech_light_orb"},
+		TechniqueIDs:  []string{"test_blade_tech", "test_sustained_tech"},
 	})
 	if hasReject {
 		t.Fatalf("expected valid loadout update at fountain, got rejection: %s", lastReject.Message)
 	}
 
-	// Equipping an axe (heavy_arms) leaves tech_riposte equipped but marks it unusable.
+	// Equipping an axe (heavy_arms) leaves test_blade_tech equipped but marks it unusable.
 	inv, _ := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
 	eq, _ := stage.Get[stage.EquipmentComponent](s.ECS, sess.player.EntityID)
 	axeDef, _ := g.items.Get(item.ItemDefinitionID("/weapons/woodcutters_axe"))
@@ -171,8 +221,8 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 		CorrelationID: "eq-axe",
 		Slot:          0,
 	})
-	if len(lastProg.EquippedStatus) != 2 || lastProg.EquippedStatus[0].TechniqueID != "tech_riposte" || lastProg.EquippedStatus[0].Usable {
-		t.Fatalf("expected tech_riposte equipped and unusable with axe, got %+v", lastProg.EquippedStatus)
+	if len(lastProg.EquippedStatus) != 2 || lastProg.EquippedStatus[0].TechniqueID != "test_blade_tech" || lastProg.EquippedStatus[0].Usable {
+		t.Fatalf("expected test_blade_tech equipped and unusable with axe, got %+v", lastProg.EquippedStatus)
 	}
 	_ = eq
 

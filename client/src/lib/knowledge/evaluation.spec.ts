@@ -13,7 +13,7 @@ import {
 	getTechniqueSourceNodeIds
 } from './evaluation';
 import { CANONICAL_DISCIPLINES, CANONICAL_SEAMS, MOCK_KNOWLEDGE_DATASET } from './mock-data';
-import type { CharacterKnowledgeState } from './types';
+import type { CharacterKnowledgeState, KnowledgeGraphDataset } from './types';
 
 function makeState(overrides: Partial<CharacterKnowledgeState> = {}): CharacterKnowledgeState {
 	return {
@@ -22,6 +22,128 @@ function makeState(overrides: Partial<CharacterKnowledgeState> = {}): CharacterK
 		discoveredNodeIds: [],
 		discoveredTechniqueIds: [],
 		...overrides
+	};
+}
+
+function makeSyntheticDataset(): KnowledgeGraphDataset {
+	const nodes = [
+		{
+			id: 'blades_feint',
+			name: 'Feint',
+			shortSummary: 'Test node',
+			description: 'Synthetic prerequisite node',
+			stratum: 'novice' as const,
+			disciplineIds: ['blades'],
+			disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 92 }],
+			prerequisiteNodeIds: [],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'stealth_distract',
+			name: 'Distract',
+			shortSummary: 'Test node',
+			description: 'Synthetic prerequisite node',
+			stratum: 'novice' as const,
+			disciplineIds: ['stealth'],
+			disciplineRequirements: [{ disciplineId: 'stealth', minProficiency: 61 }],
+			prerequisiteNodeIds: [],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'blades_riposte',
+			name: 'Riposte',
+			shortSummary: 'Test node',
+			description: 'Synthetic blade node',
+			stratum: 'apprentice' as const,
+			disciplineIds: ['blades'],
+			disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 263 }],
+			prerequisiteNodeIds: ['blades_feint'],
+			techniqueIds: ['test_tech_alpha'],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'blades_flowing_cut',
+			name: 'Flowing Cut',
+			shortSummary: 'Test node',
+			description: 'Synthetic secondary unlock node',
+			stratum: 'adept' as const,
+			disciplineIds: ['blades'],
+			disciplineRequirements: [{ disciplineId: 'blades', minProficiency: 456 }],
+			prerequisiteNodeIds: ['blades_riposte'],
+			techniqueIds: ['test_tech_alpha'],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'seam_blades__stealth_hamstring',
+			name: 'Hamstring',
+			shortSummary: 'Test seam node',
+			description: 'Synthetic seam node',
+			stratum: 'apprentice' as const,
+			disciplineIds: ['blades', 'stealth'],
+			disciplineRequirements: [
+				{ disciplineId: 'blades', minProficiency: 256 },
+				{ disciplineId: 'stealth', minProficiency: 256 }
+			],
+			prerequisiteNodeIds: ['blades_feint', 'stealth_distract'],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'seam_blades__stealth_throat_cut',
+			name: 'Throat Cut',
+			shortSummary: 'Test seam node',
+			description: 'Synthetic follow-up seam node',
+			stratum: 'apprentice' as const,
+			disciplineIds: ['blades', 'stealth'],
+			disciplineRequirements: [
+				{ disciplineId: 'blades', minProficiency: 349 },
+				{ disciplineId: 'stealth', minProficiency: 349 }
+			],
+			prerequisiteNodeIds: ['seam_blades__stealth_hamstring'],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		},
+		{
+			id: 'unarmed_pending_1',
+			name: 'Unarmed Node 1 (Pending)',
+			shortSummary: 'Pending node',
+			description: 'Synthetic pending node',
+			stratum: 'novice' as const,
+			pendingDesign: true,
+			disciplineIds: ['unarmed'],
+			disciplineRequirements: [],
+			prerequisiteNodeIds: [],
+			techniqueIds: [],
+			position: { x: 0, y: 0 }
+		}
+	];
+
+	return {
+		...MOCK_KNOWLEDGE_DATASET,
+		nodes,
+		connections: nodes.flatMap((node) =>
+			node.prerequisiteNodeIds.map((fromNodeId) => ({
+				id: `${fromNodeId}__${node.id}`,
+				fromNodeId,
+				toNodeId: node.id,
+				isPrerequisite: true
+			}))
+		),
+		techniques: {
+			test_tech_alpha: {
+				id: 'test_tech_alpha',
+				name: 'Test Tech Alpha',
+				description: 'Synthetic technique for evaluation unit tests.',
+				disciplineIds: ['blades'],
+				proficiencyRequirements: [{ disciplineId: 'blades', minProficiency: 263 }],
+				slotKind: 'reactive',
+				resource: 'stamina',
+				globalCost: 30,
+				disciplineAllocations: [{ disciplineId: 'blades', amount: 20 }]
+			}
+		}
 	};
 }
 
@@ -63,65 +185,24 @@ describe('proficiency formatting and strata', () => {
 	});
 });
 
-describe('117-node canonical Unarmed graph structure', () => {
-	it('contains 81 pure and 36 seam nodes with zero Defense references and 21 pending-design slots', () => {
-		const pureNodes = MOCK_KNOWLEDGE_DATASET.nodes.filter((n) => n.disciplineIds.length === 1);
-		const seamNodes = MOCK_KNOWLEDGE_DATASET.nodes.filter((n) => n.disciplineIds.length === 2);
-		const pendingNodes = MOCK_KNOWLEDGE_DATASET.nodes.filter((n) => n.pendingDesign);
-
-		expect(pureNodes).toHaveLength(81);
-		expect(seamNodes).toHaveLength(36);
-		expect(MOCK_KNOWLEDGE_DATASET.nodes).toHaveLength(117);
-		expect(pendingNodes).toHaveLength(21);
-
+describe('client knowledge map dataset reset', () => {
+	it('keeps the 9 canonical disciplines and 9 seams with zero nodes, connections, or techniques', () => {
+		expect(CANONICAL_DISCIPLINES).toHaveLength(9);
+		expect(CANONICAL_SEAMS).toHaveLength(9);
 		expect(CANONICAL_DISCIPLINES.some((d) => d.id === 'defense')).toBe(false);
 		expect(CANONICAL_DISCIPLINES.some((d) => d.id === 'unarmed')).toBe(true);
 
-		for (const discipline of CANONICAL_DISCIPLINES) {
-			const nodes = pureNodes.filter((n) => n.disciplineIds[0] === discipline.id);
-			expect(nodes).toHaveLength(9);
-			if (!nodes[0].pendingDesign) {
-				expect(nodes[0].disciplineRequirements[0].minProficiency).toBe(0);
-				for (let i = 1; i < nodes.length; i++) {
-					expect(nodes[i].disciplineRequirements[0].minProficiency).toBeGreaterThan(
-						nodes[i - 1].disciplineRequirements[0].minProficiency
-					);
-				}
-			}
-		}
-
-		for (const seam of CANONICAL_SEAMS) {
-			const nodes = seamNodes.filter(
-				(n) =>
-					n.disciplineIds[0] === seam.leftDisciplineId &&
-					n.disciplineIds[1] === seam.rightDisciplineId
-			);
-			expect(nodes).toHaveLength(4);
-			if (!nodes[0].pendingDesign) {
-				for (let i = 0; i < nodes.length; i++) {
-					const [leftReq, rightReq] = nodes[i].disciplineRequirements;
-					expect(leftReq.minProficiency).toBeGreaterThanOrEqual(200);
-					expect(rightReq.minProficiency).toBe(leftReq.minProficiency);
-					if (i > 0) {
-						expect(leftReq.minProficiency).toBeGreaterThan(
-							nodes[i - 1].disciplineRequirements[0].minProficiency
-						);
-					}
-				}
-			}
-		}
-
-		const hasNonMultipleOf50 = MOCK_KNOWLEDGE_DATASET.nodes.some((n) =>
-			n.disciplineRequirements.some((r) => r.minProficiency % 50 !== 0)
-		);
-		expect(hasNonMultipleOf50).toBe(true);
+		expect(MOCK_KNOWLEDGE_DATASET.nodes).toHaveLength(0);
+		expect(MOCK_KNOWLEDGE_DATASET.connections).toHaveLength(0);
+		expect(Object.keys(MOCK_KNOWLEDGE_DATASET.techniques)).toHaveLength(0);
 	});
 
 	it('marks pending-design nodes as pending and non-discoverable', () => {
-		const unarmedPending = MOCK_KNOWLEDGE_DATASET.nodes.find((n) => n.id === 'unarmed_pending_1')!;
+		const dataset = makeSyntheticDataset();
+		const unarmedPending = dataset.nodes.find((n) => n.id === 'unarmed_pending_1')!;
 		const evaluated = evaluateKnowledgeNode(
 			unarmedPending,
-			MOCK_KNOWLEDGE_DATASET,
+			dataset,
 			makeState({ proficiencies: { unarmed: 999 } })
 		);
 		expect(evaluated.state).toBe('pending');
@@ -129,13 +210,12 @@ describe('117-node canonical Unarmed graph structure', () => {
 	});
 
 	it('enforces independent both-discipline seam checks on Blades + Stealth Hamstring', () => {
-		const hamstring = MOCK_KNOWLEDGE_DATASET.nodes.find(
-			(n) => n.id === 'seam_blades__stealth_hamstring'
-		)!;
+		const dataset = makeSyntheticDataset();
+		const hamstring = dataset.nodes.find((n) => n.id === 'seam_blades__stealth_hamstring')!;
 
 		const onlySum = evaluateKnowledgeNode(
 			hamstring,
-			MOCK_KNOWLEDGE_DATASET,
+			dataset,
 			makeState({
 				proficiencies: { blades: 600, stealth: 100 },
 				discoveredNodeIds: hamstring.prerequisiteNodeIds
@@ -146,7 +226,7 @@ describe('117-node canonical Unarmed graph structure', () => {
 
 		const metBoth = evaluateKnowledgeNode(
 			hamstring,
-			MOCK_KNOWLEDGE_DATASET,
+			dataset,
 			makeState({
 				proficiencies: { blades: 256, stealth: 256 },
 				discoveredNodeIds: hamstring.prerequisiteNodeIds
@@ -186,13 +266,15 @@ describe('requirement evaluation and technique independence', () => {
 	});
 
 	it('tracks multiple unlock sources and evaluates techniques independently', () => {
-		expect(getTechniqueSourceNodeIds('tech_riposte', MOCK_KNOWLEDGE_DATASET).sort()).toEqual([
+		const syntheticDataset = makeSyntheticDataset();
+
+		expect(getTechniqueSourceNodeIds('test_tech_alpha', syntheticDataset).sort()).toEqual([
 			'blades_flowing_cut',
 			'blades_riposte'
 		]);
 
 		const evaluated = evaluateKnowledgeGraph(
-			MOCK_KNOWLEDGE_DATASET,
+			syntheticDataset,
 			makeState({
 				proficiencies: { blades: 200 },
 				discoveredNodeIds: ['blades_riposte'],
@@ -201,10 +283,10 @@ describe('requirement evaluation and technique independence', () => {
 		);
 		expect(evaluated['blades_riposte'].state).toBe('discovered');
 
-		const riposteTech = MOCK_KNOWLEDGE_DATASET.techniques['tech_riposte'];
+		const testTech = syntheticDataset.techniques['test_tech_alpha'];
 		const evalTech = evaluateTechnique(
-			riposteTech,
-			MOCK_KNOWLEDGE_DATASET,
+			testTech,
+			syntheticDataset,
 			makeState({
 				proficiencies: { blades: 200 },
 				discoveredNodeIds: ['blades_riposte'],
@@ -215,12 +297,12 @@ describe('requirement evaluation and technique independence', () => {
 		expect(evalTech.allProficiencyRequirementsMet).toBe(false);
 		expect(evalTech.disciplineRequirements[0].missingTenths).toBe(63);
 
-		const neighbors = getConnectedNodeIds('seam_blades__stealth_hamstring', MOCK_KNOWLEDGE_DATASET);
+		const neighbors = getConnectedNodeIds('seam_blades__stealth_hamstring', syntheticDataset);
 		expect(neighbors.has('blades_feint')).toBe(true);
 		expect(neighbors.has('stealth_distract')).toBe(true);
 		expect(neighbors.has('seam_blades__stealth_throat_cut')).toBe(true);
 
-		const bounds = computeGraphBounds(MOCK_KNOWLEDGE_DATASET.nodes, 100);
+		const bounds = computeGraphBounds(syntheticDataset.nodes, 100);
 		expect(bounds.width).toBeGreaterThan(0);
 	});
 });

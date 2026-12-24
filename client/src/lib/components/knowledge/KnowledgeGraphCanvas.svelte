@@ -972,31 +972,35 @@
 	<div
 		class="fl-iron pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xs px-2.5 py-1.5 text-[10px] text-[#d6cbb4]"
 	>
-		<span class="inline-flex items-center gap-1">
-			<span class="text-[#9c9288]">
-				<DisciplineSigilSvg stateBadge="locked" class="h-3.5 w-3.5" />
+		{#if nodes.length > 0}
+			<span class="inline-flex items-center gap-1">
+				<span class="text-[#9c9288]">
+					<DisciplineSigilSvg stateBadge="locked" class="h-3.5 w-3.5" />
+				</span>
+				Locked (dashed)
 			</span>
-			Locked (dashed)
-		</span>
-		<span class="inline-flex items-center gap-1">
-			<span class="text-[#f3cc73]">
-				<DisciplineSigilSvg stateBadge="available" class="h-3.5 w-3.5" />
+			<span class="inline-flex items-center gap-1">
+				<span class="text-[#f3cc73]">
+					<DisciplineSigilSvg stateBadge="available" class="h-3.5 w-3.5" />
+				</span>
+				Available (double rim)
 			</span>
-			Available (double rim)
-		</span>
-		<span class="inline-flex items-center gap-1">
-			<span class="text-[#f7dfa0]">
-				<DisciplineSigilSvg stateBadge="discovered" class="h-3.5 w-3.5" />
+			<span class="inline-flex items-center gap-1">
+				<span class="text-[#f7dfa0]">
+					<DisciplineSigilSvg stateBadge="discovered" class="h-3.5 w-3.5" />
+				</span>
+				Discovered (riveted)
 			</span>
-			Discovered (riveted)
-		</span>
+		{/if}
 		<span class="inline-flex items-center gap-1">
 			<span class="inline-block h-2.5 w-2.5 rotate-45 border border-[#c99b44] bg-[#271e13]"></span>
 			Adjacent Seam
 		</span>
-		<span class="inline-flex items-center gap-1">
-			<span class="inline-block w-4 border-t-2 border-dotted border-[#c49257]"></span>
-			Cross-sector arc
-		</span>
+		{#if nodes.length > 0}
+			<span class="inline-flex items-center gap-1">
+				<span class="inline-block w-4 border-t-2 border-dotted border-[#c49257]"></span>
+				Cross-sector arc
+			</span>
+		{/if}
 	</div>
 </div>
