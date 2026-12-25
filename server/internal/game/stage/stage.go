@@ -11,6 +11,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
+	"github.com/LCmaster/freelands/server/internal/quest"
 	"github.com/google/uuid"
 )
 
@@ -87,6 +88,7 @@ type Player struct {
 	Inventory         InventoryComponent
 	Equipment         EquipmentComponent
 	Progression       progression.CharacterState
+	Quests            quest.CharacterState
 	ConsumableReadyAt time.Time
 }
 
@@ -417,6 +419,13 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	p.Progression = p.Progression.Clone()
 	Set(s.ECS, entityID, ProgressionComponent{State: p.Progression.Clone()})
 
+	if p.Quests.Quests == nil {
+		p.Quests = quest.NewCharacterState()
+	} else {
+		p.Quests = p.Quests.Clone()
+	}
+	Set(s.ECS, entityID, QuestComponent{State: p.Quests.Clone()})
+
 	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
 	Set(s.ECS, entityID, AttackableComponent{})
 
@@ -557,6 +566,9 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 		}
 		if prog, ok := Get[ProgressionComponent](s.ECS, p.EntityID); ok {
 			p.Progression = prog.State.Clone()
+		}
+		if qc, ok := Get[QuestComponent](s.ECS, p.EntityID); ok {
+			p.Quests = qc.State.Clone()
 		}
 		if cd, ok := Get[ConsumableCooldownComponent](s.ECS, p.EntityID); ok {
 			p.ConsumableReadyAt = cd.ReadyAt

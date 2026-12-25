@@ -19,6 +19,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/progression"
+	"github.com/LCmaster/freelands/server/internal/quest"
 	"github.com/google/uuid"
 )
 
@@ -43,6 +44,8 @@ type Options struct {
 	CharacterRepo       character.CharacterRepository
 	ProgressionStore    character.ProgressionStore
 	ProgressionCatalog  *progression.Catalog
+	QuestStore          character.QuestStore
+	QuestCatalog        *quest.Catalog
 	AwardTable          progression.AwardTable
 	UnarmedNoviceBase   float64
 	UnarmedEliteBase    float64
@@ -88,6 +91,8 @@ type Game struct {
 	characterRepo      character.CharacterRepository
 	progressionStore   character.ProgressionStore
 	progressionCatalog *progression.Catalog
+	questStore         character.QuestStore
+	questCatalog       *quest.Catalog
 	awardTable         progression.AwardTable
 	unarmedNoviceBase  float64
 	unarmedEliteBase   float64
@@ -100,6 +105,7 @@ type Game struct {
 	aiSys          *systems.AI
 	damageSys      *systems.Damage
 	dialogueSys    *systems.Dialogue
+	questSys       *systems.Quest
 	lootSys        *systems.Loot
 	merchantSys    *systems.Merchant
 	consumableSys  *systems.Consumable
@@ -182,6 +188,8 @@ func New(opts Options, bus *events.Bus) *Game {
 		characterRepo:      opts.CharacterRepo,
 		progressionStore:   opts.ProgressionStore,
 		progressionCatalog: progCatalog,
+		questStore:         opts.QuestStore,
+		questCatalog:       opts.QuestCatalog,
 		awardTable:         opts.AwardTable,
 		unarmedNoviceBase:  opts.UnarmedNoviceBase,
 		unarmedEliteBase:   opts.UnarmedEliteBase,
@@ -235,6 +243,8 @@ func New(opts Options, bus *events.Bus) *Game {
 		technique:          techniqueSys,
 		progressionCatalog: progCatalog,
 		progressionStore:   opts.ProgressionStore,
+		questStore:         opts.QuestStore,
+		questCatalog:       opts.QuestCatalog,
 		unarmedNoviceBase:  opts.UnarmedNoviceBase,
 		unarmedEliteBase:   opts.UnarmedEliteBase,
 		onHealAward:        g.awardPlayerHealProficiency,
@@ -362,12 +372,27 @@ func (g *Game) Start(_ context.Context) error {
 	if err := stage.ValidateDialogueReferences(catalog, dialogueCatalog); err != nil {
 		return fmt.Errorf("validate dialogue references: %w", err)
 	}
+	questCatalog := g.questCatalog
+	if questCatalog == nil {
+		archExists := func(archID string) bool {
+			_, ok := catalog.Archetypes[archID]
+			return ok
+		}
+		questCatalog, err = quest.LoadCatalog(g.dataDir, itemCatalog, archExists)
+		if err != nil {
+			return fmt.Errorf("load quest data: %w", err)
+		}
+	}
 	defStage, err := catalog.ResolveStage(g.defaultStage)
 	if err != nil {
 		return fmt.Errorf("resolve default stage %q: %w", g.defaultStage, err)
 	}
 
 	g.items = itemCatalog
+	g.questCatalog = questCatalog
+	g.questSys = systems.NewQuest(questCatalog)
+	g.router.quest = g.questSys
+	g.router.questCatalog = questCatalog
 	g.dialogueSys = systems.NewDialogue(dialogueCatalog)
 	g.router.dialogue = g.dialogueSys
 	g.merchantSys = systems.NewMerchant(merchantCatalog)
@@ -443,6 +468,9 @@ func (g *Game) subscribeLocked() {
 		onGameplay(g, "loadout.update", func(e gameevents.LoadoutUpdateRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleLoadoutUpdate),
 		onGameplay(g, "technique.toggle", func(e gameevents.TechniqueToggleRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueToggle),
 		onGameplay(g, "technique.use", func(e gameevents.TechniqueUseRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTechniqueUse),
+		onGameplay(g, "quest.accept", func(e gameevents.QuestAcceptRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleQuestAccept),
+		onGameplay(g, "quest.abandon", func(e gameevents.QuestAbandonRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleQuestAbandon),
+		onGameplay(g, "quest.complete", func(e gameevents.QuestCompleteRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleQuestComplete),
 	)
 }
 

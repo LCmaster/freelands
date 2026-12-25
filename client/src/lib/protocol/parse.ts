@@ -12,6 +12,7 @@ import {
 	isNonNegativeInt,
 	isPositiveInt,
 	isQuat,
+	isQuestEntrySnapshot,
 	isRecord,
 	isResourceSnapshot,
 	isStringArray,
@@ -648,6 +649,54 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 						...(isNonNegativeInt(p.cooldown_ms) ? { cooldown_ms: p.cooldown_ms } : {}),
 						...(isNonNegativeInt(p.restored_health) ? { restored_health: p.restored_health } : {})
 					}
+				},
+				reqId
+			);
+
+		case Action.QuestState:
+			if (
+				parsed.type !== 'event' ||
+				!Array.isArray(p.quests) ||
+				!p.quests.every(isQuestEntrySnapshot)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.QuestState,
+					payload: { quests: p.quests }
+				},
+				reqId
+			);
+
+		case Action.QuestUpdated:
+		case Action.QuestCompleted:
+			if (parsed.type !== 'event' || !isQuestEntrySnapshot(p.quest)) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: parsed.action,
+					payload: { quest: p.quest }
+				},
+				reqId
+			);
+
+		case Action.QuestAbandoned:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.quest_id) ||
+				!isQuestEntrySnapshot(p.quest)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.QuestAbandoned,
+					payload: { quest_id: p.quest_id, quest: p.quest }
 				},
 				reqId
 			);

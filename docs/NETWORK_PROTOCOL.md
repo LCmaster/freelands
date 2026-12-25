@@ -152,6 +152,10 @@ Client                             Server
 | `response` | `contemplation.open` | Reliable | `{ target_id, success, message? }` |
 | `event` | `dialogue.state` | Reliable | `{ session_id, npc_id, npc_name, node_id, text, responses: [{ id, text }], is_terminal }` |
 | `event` | `dialogue.ended` | Reliable | `{ session_id, reason }` (`completed`, `closed`, `out_of_range`, `interrupted`, `invalid_target`) |
+| `event` | `quest.state` | Reliable | `{ quests[] }` (private to owning session on stage entry) |
+| `event` | `quest.updated` | Reliable | `{ quest }` |
+| `event` | `quest.completed` | Reliable | `{ quest }` |
+| `event` | `quest.abandoned` | Reliable | `{ quest_id, quest }` |
 | `response` | `container.open` / `container.take` | Reliable | `{ target_id, name, items[] }` |
 | `response` | `merchant.open` / `merchant.buy` | Reliable | `{ target_id, name, greeting?, offers[] }` |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |

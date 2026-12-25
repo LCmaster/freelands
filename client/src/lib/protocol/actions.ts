@@ -58,6 +58,15 @@ export const Action = {
 	TechniqueToggle: 'technique.toggle',
 	TechniqueUse: 'technique.use',
 
+	// Quests (C->S / S->C)
+	QuestAccept: 'quest.accept',
+	QuestAbandon: 'quest.abandon',
+	QuestComplete: 'quest.complete',
+	QuestState: 'quest.state',
+	QuestUpdated: 'quest.updated',
+	QuestCompleted: 'quest.completed',
+	QuestAbandoned: 'quest.abandoned',
+
 	// Combat Events (S->C broadcasts)
 	AttackStarted: 'attack.started',
 	AttackExecuted: 'attack.executed',

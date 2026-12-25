@@ -119,6 +119,9 @@ func syncPlayerStateFromECS(s *stage.Stage, p *stage.Player) {
 	if prog, ok := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID); ok {
 		p.Progression = prog.State.Clone()
 	}
+	if qc, ok := stage.Get[stage.QuestComponent](s.ECS, p.EntityID); ok {
+		p.Quests = qc.State.Clone()
+	}
 }
 
 func (g *Game) syncAndPersistPlayerState(s *stage.Stage, p *stage.Player) error {

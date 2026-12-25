@@ -16,6 +16,9 @@
 		onToggleInventory?: () => void;
 		knowledgeOpen?: boolean;
 		onToggleKnowledge?: () => void;
+		questCount?: number;
+		questLogOpen?: boolean;
+		onToggleQuestLog?: () => void;
 		onReturnToLobby: () => void;
 		onLogout: () => void;
 	}
@@ -32,6 +35,9 @@
 		onToggleInventory,
 		knowledgeOpen = false,
 		onToggleKnowledge,
+		questCount = 0,
+		questLogOpen = false,
+		onToggleQuestLog,
 		onReturnToLobby,
 		onLogout
 	}: Props = $props();
@@ -81,6 +87,17 @@
 					onclick={onToggleKnowledge}
 				>
 					Knowledge
+				</MetalButton>
+			{/if}
+			{#if onToggleQuestLog}
+				<MetalButton
+					variant={questLogOpen ? 'brass' : 'iron'}
+					size="sm"
+					disabled={loggingOut}
+					title="Open Quest Log (J)"
+					onclick={onToggleQuestLog}
+				>
+					{questCount > 0 ? `Quests (${questCount})` : 'Quests'}
 				</MetalButton>
 			{/if}
 			<MetalButton variant="iron" size="sm" disabled={loggingOut} onclick={onReturnToLobby}>

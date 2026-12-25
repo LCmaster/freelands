@@ -1,0 +1,32 @@
+{
+  "id": "forest_wolf_cull",
+  "title": "Timberline Wolf Cull",
+  "description": "Wolves have been prowling too close to the road beyond the town gate. Slay two wolves and carry two wolf pelts.",
+  "repeatable": false,
+  "objectives": [
+    {
+      "id": "kill_wolves",
+      "type": "kill",
+      "description": "Slay wolves in the forest",
+      "target_archetype_id": "/creatures/wildlife/wolf",
+      "required_count": 2
+    },
+    {
+      "id": "collect_pelts",
+      "type": "collect",
+      "description": "Carry Wolf Pelts",
+      "item_def_id": "/materials/wolf_pelt",
+      "required_count": 2
+    }
+  ],
+  "rewards": [
+    {
+      "item_def_id": "/consumables/minor_healing_potion",
+      "quantity": 2
+    },
+    {
+      "item_def_id": "/currency/gold_coin",
+      "quantity": 25
+    }
+  ]
+}

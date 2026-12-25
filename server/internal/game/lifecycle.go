@@ -8,6 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/progression"
+	"github.com/LCmaster/freelands/server/internal/quest"
 	"github.com/google/uuid"
 )
 
@@ -59,10 +60,12 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	var carriedInv stage.InventoryComponent
 	var carriedEq stage.EquipmentComponent
 	var carriedProg progression.CharacterState
+	var carriedQuests quest.CharacterState
 	carriedDisc := evt.Character.Disciplines
 	var carriedConsumableReadyAt time.Time
 	hasCarriedItems := false
 	hasCarriedProg := false
+	hasCarriedQuests := false
 
 	prev, hasPrev := g.sessions.getByPlayer(evt.Character.ID)
 	canCarry := hasPrev && !prev.disconnectedAt.IsZero() && prev.player != nil &&
@@ -97,11 +100,27 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			})
 			return
 		}
+		loadedQuests, err := loadPlayerQuestState(g.questStore, g.questCatalog, g.logger, evt.Character)
+		if err != nil {
+			g.logger.Error("Failed to load character quests on session connect",
+				logger.String("session_id", evt.SessionID.String()),
+				logger.String("character_id", evt.Character.ID.String()),
+				logger.Err(err),
+			)
+			g.bus.Publish(gameevents.SessionRejected{
+				SessionID: evt.SessionID,
+				Code:      gameevents.RejectionInternal,
+				Message:   "Failed to load character quests.",
+			})
+			return
+		}
 		carriedInv = loadedInv
 		carriedEq = loadedEq
 		carriedProg = loadedProg
+		carriedQuests = loadedQuests
 		hasCarriedItems = true
 		hasCarriedProg = true
+		hasCarriedQuests = true
 	}
 
 	if hasPrev {
@@ -118,10 +137,12 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
 					carriedProg = prev.player.Progression.Clone()
+					carriedQuests = prev.player.Quests.Clone()
 					carriedDisc = prev.player.Character.Disciplines
 					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
 					hasCarriedProg = true
+					hasCarriedQuests = true
 				}
 				if !wasDead && prev.player != nil && !prev.player.Health.IsDead() {
 					if s, exists := g.stages[prevStageID]; exists {
@@ -150,10 +171,12 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 					carriedInv = prev.player.Inventory.Clone()
 					carriedEq = prev.player.Equipment.Clone()
 					carriedProg = prev.player.Progression.Clone()
+					carriedQuests = prev.player.Quests.Clone()
 					carriedDisc = prev.player.Character.Disciplines
 					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
 					hasCarriedProg = true
+					hasCarriedQuests = true
 				}
 			}
 		} else {
@@ -168,6 +191,9 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	if !hasCarriedProg {
 		carriedProg = progression.NewCharacterState()
 	}
+	if !hasCarriedQuests {
+		carriedQuests = quest.NewCharacterState()
+	}
 
 	ch := evt.Character
 	ch.Disciplines = carriedDisc
@@ -180,6 +206,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			Inventory:         carriedInv,
 			Equipment:         carriedEq,
 			Progression:       carriedProg,
+			Quests:            carriedQuests,
 			ConsumableReadyAt: carriedConsumableReadyAt,
 		},
 		pendingStageID: targetStage.ID,

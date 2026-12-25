@@ -266,4 +266,28 @@ export class GameConnection {
 			payload: { technique_id: techniqueId }
 		});
 	}
+
+	sendQuestAccept(questId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.QuestAccept,
+			payload: { quest_id: questId }
+		});
+	}
+
+	sendQuestAbandon(questId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.QuestAbandon,
+			payload: { quest_id: questId }
+		});
+	}
+
+	sendQuestComplete(questId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.QuestComplete,
+			payload: { quest_id: questId }
+		});
+	}
 }

@@ -1,0 +1,25 @@
+{
+  "id": "pelt_shipment",
+  "title": "Tanner's Pelt Shipment",
+  "description": "The town tanner is short on thick hide for winter cloaks. Deliver three Wolf Pelts from your pack.",
+  "repeatable": false,
+  "objectives": [
+    {
+      "id": "deliver_pelts",
+      "type": "deliver",
+      "description": "Deliver Wolf Pelts",
+      "item_def_id": "/materials/wolf_pelt",
+      "required_count": 3
+    }
+  ],
+  "rewards": [
+    {
+      "item_def_id": "/consumables/travelers_tonic",
+      "quantity": 1
+    },
+    {
+      "item_def_id": "/currency/gold_coin",
+      "quantity": 30
+    }
+  ]
+}

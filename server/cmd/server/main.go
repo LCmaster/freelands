@@ -61,6 +61,7 @@ func run() error {
 	var charSvc *character.Service
 	var itemStore character.ItemStore
 	var progStore character.ProgressionStore
+	var questStore character.QuestStore
 	switch cfg.DBDriver {
 	case storage.DriverSQLite:
 		startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
@@ -84,13 +85,16 @@ func run() error {
 		charSvc = character.New(charRepo)
 		itemStore = db.CharacterItems()
 		progStore = db.CharacterProgression()
+		questStore = db.CharacterQuests()
 	case storage.DriverMemory:
 		log.Warn("Using ephemeral in-memory storage; accounts and sessions will not survive restart")
 		authSvc = auth.NewInMemory(authOpts)
 		charRepo = character.NewMemoryCharacterStore()
 		charSvc = character.New(charRepo)
-		itemStore = character.NewMemoryItemStore()
+		memItems := character.NewMemoryItemStore()
+		itemStore = memItems
 		progStore = character.NewMemoryProgressionStore()
+		questStore = character.NewMemoryQuestStore(memItems)
 	default:
 		err := fmt.Errorf("%w: %q", storage.ErrUnsupportedDriver, cfg.DBDriver)
 		log.Error("Unsupported storage driver", logger.Err(err))
@@ -132,6 +136,7 @@ func run() error {
 		ItemStore:          itemStore,
 		CharacterRepo:      charRepo,
 		ProgressionStore:   progStore,
+		QuestStore:         questStore,
 		ProgressionCatalog: progCatalog,
 		AwardTable:         progression.AwardTable{HealRestored: 1},
 		UnarmedNoviceBase:  cfg.UnarmedNoviceBase,

@@ -45,6 +45,8 @@ type EntityDiedEvent struct {
 	EntityID         EntityID
 	KillerEntityID   EntityID
 	WeaponDiscipline progression.DisciplineID
+	ArchetypeID      string
+	Kind             EntityKind
 }
 
 type EntityDamagedEvent struct {

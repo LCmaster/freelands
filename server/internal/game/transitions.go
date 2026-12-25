@@ -52,6 +52,7 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 		}
 	}
 	g.awardPlayerKillProficiency(stg, evt.KillerEntityID, evt.EntityID, evt.WeaponDiscipline, evt.ActionID)
+	g.onEntityKilledForQuests(stg, evt)
 
 	recipients := g.router.stageRecipients(stg, character.CharacterID{})
 	if len(recipients) == 0 {

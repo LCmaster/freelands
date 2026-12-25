@@ -114,6 +114,54 @@ export interface DialogueEndedPayload {
 	reason: string;
 }
 
+export interface QuestActionRequestPayload {
+	quest_id: string;
+}
+
+export interface QuestObjectiveSnapshot {
+	id: string;
+	type: string;
+	description: string;
+	current: number;
+	required: number;
+	completed: boolean;
+}
+
+export interface QuestRewardSnapshot {
+	item_def_id: string;
+	name: string;
+	quantity: number;
+}
+
+export interface QuestEntrySnapshot {
+	quest_id: string;
+	title: string;
+	description: string;
+	status: 'active' | 'completed' | 'abandoned';
+	repeatable: boolean;
+	reward_granted: boolean;
+	can_complete: boolean;
+	objectives: QuestObjectiveSnapshot[];
+	rewards: QuestRewardSnapshot[];
+}
+
+export interface QuestStatePayload {
+	quests: QuestEntrySnapshot[];
+}
+
+export interface QuestUpdatedPayload {
+	quest: QuestEntrySnapshot;
+}
+
+export interface QuestCompletedPayload {
+	quest: QuestEntrySnapshot;
+}
+
+export interface QuestAbandonedPayload {
+	quest_id: string;
+	quest: QuestEntrySnapshot;
+}
+
 // --- Server -> Client response & event payloads ---
 
 export interface HandshakeResponsePayload {
@@ -546,6 +594,12 @@ export type ClientRequest =
 			action: typeof Action.TechniqueUse;
 			request_id?: string;
 			payload: TechniqueUseRequestPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.QuestAccept | typeof Action.QuestAbandon | typeof Action.QuestComplete;
+			request_id?: string;
+			payload: QuestActionRequestPayload;
 	  };
 
 export type ServerMessage =
@@ -704,6 +758,30 @@ export type ServerMessage =
 			action: Exclude<InteractAction, typeof Action.ContainerOpen | typeof Action.MerchantOpen>;
 			request_id?: string;
 			payload: InteractResponsePayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.QuestState;
+			request_id?: string;
+			payload: QuestStatePayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.QuestUpdated;
+			request_id?: string;
+			payload: QuestUpdatedPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.QuestCompleted;
+			request_id?: string;
+			payload: QuestCompletedPayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.QuestAbandoned;
+			request_id?: string;
+			payload: QuestAbandonedPayload;
 	  }
 	| {
 			type: 'response' | 'event';

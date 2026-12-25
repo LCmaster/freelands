@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/dialogue"
@@ -13,6 +14,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/progression"
+	"github.com/LCmaster/freelands/server/internal/quest"
 	"github.com/google/uuid"
 )
 
@@ -32,6 +34,9 @@ type router struct {
 	technique          *systems.Technique
 	progressionCatalog *progression.Catalog
 	progressionStore   character.ProgressionStore
+	quest              *systems.Quest
+	questCatalog       *quest.Catalog
+	questStore         character.QuestStore
 	unarmedNoviceBase  float64
 	unarmedEliteBase   float64
 	persistPlayer      func(s *stage.Stage, p *stage.Player) error
@@ -96,6 +101,8 @@ func (r *router) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 	publishPlayerResources(r.bus, s, sess, true, true)
 	publishPlayerInventory(r.bus, s, sess)
 	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
+	r.syncAndPersistInventoryQuests(s, sess, false)
+	publishPlayerQuests(r.bus, s, sess, r.questCatalog, s.ItemCatalog)
 
 	if others := r.stageRecipients(s, sess.player.ID); len(others) > 0 {
 		r.bus.Publish(gameevents.PlayerJoinedStage{
@@ -187,6 +194,7 @@ func (r *router) handleDoorOpen(evt gameevents.DoorOpenRequested) {
 		TargetID:      evt.TargetID,
 		Success:       true,
 	})
+	r.notifyInteractionResolved(s, sess, evt.TargetID)
 }
 
 func (r *router) handleDoorClose(evt gameevents.DoorCloseRequested) {
@@ -208,6 +216,7 @@ func (r *router) handleDoorClose(evt gameevents.DoorCloseRequested) {
 		TargetID:      evt.TargetID,
 		Success:       true,
 	})
+	r.notifyInteractionResolved(s, sess, evt.TargetID)
 }
 
 func (r *router) closeActiveDialogue(sess *playerSession, reason string) {
@@ -277,6 +286,7 @@ func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
 			Reason:            systems.DialogueEndCompleted,
 		})
 	}
+	r.notifyInteractionResolved(s, sess, evt.TargetID)
 }
 
 func (r *router) handleDialogueChoose(evt gameevents.DialogueChooseRequested) {
@@ -413,6 +423,8 @@ func (r *router) handleItemPickup(evt gameevents.ItemPickupRequested) {
 		Message:       msg,
 	})
 	publishPlayerInventory(r.bus, s, sess)
+	r.notifyInventoryChanged(s, sess)
+	r.notifyInteractionResolved(s, sess, evt.TargetID)
 }
 
 func (r *router) handleInventoryEquip(evt gameevents.InventoryEquipRequested) {
@@ -475,6 +487,7 @@ func (r *router) handleEquipmentChange(
 	}
 	publishPlayerInventory(r.bus, s, sess)
 	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
+	r.notifyInventoryChanged(s, sess)
 }
 
 func (r *router) handleContemplationOpen(evt gameevents.ContemplationOpenRequested) {
@@ -503,6 +516,7 @@ func (r *router) handleContemplationOpen(evt gameevents.ContemplationOpenRequest
 		Success:       true,
 	})
 	publishPlayerProgression(r.bus, s, sess, r.progressionCatalog, false, r.unarmedNoviceBase, r.unarmedEliteBase)
+	r.notifyInteractionResolved(s, sess, evt.TargetID)
 }
 
 func (r *router) handleTechniqueDiscover(evt gameevents.TechniqueDiscoverRequested) {
@@ -672,6 +686,7 @@ func (r *router) handleInventoryUse(evt gameevents.InventoryUseRequested) {
 		CooldownMs:      res.Cooldown.Milliseconds(),
 	})
 	publishPlayerInventory(r.bus, s, sess)
+	r.notifyInventoryChanged(s, sess)
 	if res.StaminaRestored > 0 {
 		publishPlayerResources(r.bus, s, sess, true, true)
 	}
@@ -705,6 +720,7 @@ func (r *router) handleInventoryDrop(evt gameevents.InventoryDropRequested) {
 		BagID:         uuid.UUID(res.BagID),
 	})
 	publishPlayerInventory(r.bus, s, sess)
+	r.notifyInventoryChanged(s, sess)
 }
 
 func (r *router) handleContainerOpen(evt gameevents.ContainerOpenRequested) {
@@ -724,6 +740,7 @@ func (r *router) handleContainerOpen(evt gameevents.ContainerOpenRequested) {
 	}
 
 	r.publishContainerResolved(sess.sessionID, evt.CorrelationID, gameevents.ContainerActionOpen, s, evt.TargetID, name, items)
+	r.notifyInteractionResolved(s, sess, evt.TargetID)
 }
 
 func (r *router) handleContainerTake(evt gameevents.ContainerTakeRequested) {
@@ -752,6 +769,7 @@ func (r *router) handleContainerTake(evt gameevents.ContainerTakeRequested) {
 	}
 
 	publishPlayerInventory(r.bus, s, sess)
+	r.notifyInventoryChanged(s, sess)
 	r.publishContainerResolved(sess.sessionID, evt.CorrelationID, gameevents.ContainerActionTake, s, evt.TargetID, containerName, remaining)
 }
 
@@ -787,6 +805,7 @@ func (r *router) openMerchantForSession(sess *playerSession, s *stage.Stage, cor
 		return
 	}
 	r.publishMerchantResolved(sess.sessionID, correlationID, gameevents.MerchantActionOpen, targetID, name, greeting, offers)
+	r.notifyInteractionResolved(s, sess, targetID)
 }
 
 func (r *router) handleMerchantOpen(evt gameevents.MerchantOpenRequested) {
@@ -819,6 +838,7 @@ func (r *router) handleMerchantBuy(evt gameevents.MerchantBuyRequested) {
 	}
 
 	publishPlayerInventory(r.bus, s, sess)
+	r.notifyInventoryChanged(s, sess)
 	if name, greeting, offers, openErr := r.merchant.Open(s, sess.player.EntityID, evt.TargetID); openErr == nil {
 		r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionBuy, evt.TargetID, name, greeting, offers)
 	}
@@ -845,6 +865,161 @@ func (r *router) handleMerchantSell(evt gameevents.MerchantSellRequested) {
 	}
 
 	publishPlayerInventory(r.bus, s, sess)
+	r.notifyInventoryChanged(s, sess)
+}
+
+func (r *router) syncAndPersistInventoryQuests(s *stage.Stage, sess *playerSession, publish bool) {
+	if r.quest == nil || sess == nil || sess.player == nil {
+		return
+	}
+	updated := r.quest.SyncInventoryObjectives(s, sess.player, time.Now().UTC())
+	if len(updated) == 0 {
+		return
+	}
+	state := currentPlayerQuestState(s, sess.player)
+	for _, qid := range updated {
+		prog := state.Quests[qid]
+		if prog == nil {
+			continue
+		}
+		if r.questStore != nil {
+			if err := r.questStore.SaveCharacterQuest(context.Background(), sess.player.ID, toQuestRecord(prog)); err != nil {
+				r.logger.Error("Failed to persist quest inventory progress",
+					logger.String("character_id", sess.player.ID.String()),
+					logger.String("quest_id", string(qid)),
+					logger.Err(err),
+				)
+			}
+		}
+		if publish {
+			publishQuestUpdated(r.bus, s, sess, r.questCatalog, s.ItemCatalog, qid)
+		}
+	}
+}
+
+// notifyInventoryChanged is the typed internal notification invoked after every
+// successful carried-inventory mutation so collect/deliver objectives stay in sync.
+func (r *router) notifyInventoryChanged(s *stage.Stage, sess *playerSession) {
+	r.syncAndPersistInventoryQuests(s, sess, true)
+}
+
+// notifyInteractionResolved is the typed internal notification invoked after every
+// successful authoritative world interaction so interact objectives advance cleanly.
+func (r *router) notifyInteractionResolved(s *stage.Stage, sess *playerSession, targetID stage.EntityID) {
+	if r.quest == nil || sess == nil || sess.player == nil {
+		return
+	}
+	updated := r.quest.OnEntityInteracted(s, sess.player, targetID, time.Now().UTC())
+	if len(updated) == 0 {
+		return
+	}
+	state := currentPlayerQuestState(s, sess.player)
+	for _, qid := range updated {
+		prog := state.Quests[qid]
+		if prog == nil {
+			continue
+		}
+		if r.questStore != nil {
+			if err := r.questStore.SaveCharacterQuest(context.Background(), sess.player.ID, toQuestRecord(prog)); err != nil {
+				r.logger.Error("Failed to persist quest interaction progress",
+					logger.String("character_id", sess.player.ID.String()),
+					logger.String("quest_id", string(qid)),
+					logger.Err(err),
+				)
+			}
+		}
+		publishQuestUpdated(r.bus, s, sess, r.questCatalog, s.ItemCatalog, qid)
+	}
+}
+
+func (r *router) handleQuestAccept(evt gameevents.QuestAcceptRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.quest == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Quest system unavailable.")
+		return
+	}
+	qid := quest.QuestID(evt.QuestID)
+	prog, err := r.quest.Accept(s, sess.player, qid, time.Now().UTC())
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.accept", err)
+		return
+	}
+	if r.questStore != nil {
+		if err := r.questStore.SaveCharacterQuest(context.Background(), sess.player.ID, toQuestRecord(prog)); err != nil {
+			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.accept", err)
+			return
+		}
+	}
+	r.quest.CommitProgress(s, sess.player, prog)
+	publishQuestUpdated(r.bus, s, sess, r.questCatalog, s.ItemCatalog, qid)
+}
+
+func (r *router) handleQuestAbandon(evt gameevents.QuestAbandonRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.quest == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Quest system unavailable.")
+		return
+	}
+	qid := quest.QuestID(evt.QuestID)
+	prog, err := r.quest.Abandon(s, sess.player, qid, time.Now().UTC())
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.abandon", err)
+		return
+	}
+	if r.questStore != nil {
+		if err := r.questStore.SaveCharacterQuest(context.Background(), sess.player.ID, toQuestRecord(prog)); err != nil {
+			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.abandon", err)
+			return
+		}
+	}
+	r.quest.CommitProgress(s, sess.player, prog)
+	if def, ok := r.questCatalog.Get(qid); ok {
+		inv := currentPlayerInventory(s, sess.player)
+		r.bus.Publish(gameevents.QuestAbandoned{
+			SessionID: sess.sessionID,
+			QuestID:   string(qid),
+			Quest:     buildQuestEntryView(def, prog, s.ItemCatalog, inv),
+		})
+	}
+}
+
+func (r *router) handleQuestComplete(evt gameevents.QuestCompleteRequested) {
+	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
+	if !ok {
+		return
+	}
+	if r.quest == nil {
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Quest system unavailable.")
+		return
+	}
+	qid := quest.QuestID(evt.QuestID)
+	plan, err := r.quest.PrepareTurnIn(s, sess.player, qid, time.Now().UTC())
+	if err != nil {
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.complete", err)
+		return
+	}
+	if r.questStore != nil {
+		itemRecords := encodePlayerItemRecords(plan.NextInventory, plan.Equipment)
+		if err := r.questStore.CompleteQuestTurnIn(context.Background(), sess.player.ID, toQuestRecord(plan.NextProgress), itemRecords); err != nil {
+			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.complete", err)
+			return
+		}
+	}
+	r.quest.ApplyTurnIn(s, sess.player, plan)
+	publishPlayerInventory(r.bus, s, sess)
+	if def, ok := r.questCatalog.Get(qid); ok {
+		r.bus.Publish(gameevents.QuestCompleted{
+			SessionID: sess.sessionID,
+			Quest:     buildQuestEntryView(def, plan.NextProgress, s.ItemCatalog, plan.NextInventory),
+		})
+	}
+	r.notifyInventoryChanged(s, sess)
 }
 
 func (r *router) persistOrRollback(s *stage.Stage, p *stage.Player, undo func()) error {
@@ -963,6 +1138,16 @@ func (r *router) rejectDomainErr(sessionID uuid.UUID, correlationID, action stri
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, err.Error())
 	case errors.Is(err, systems.ErrDialogueResponseUnavailable):
 		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
+	case errors.Is(err, quest.ErrQuestNotFound):
+		r.reject(sessionID, correlationID, gameevents.RejectionEntityNotFound, err.Error())
+	case errors.Is(err, quest.ErrQuestAlreadyActive),
+		errors.Is(err, quest.ErrQuestAlreadyCompleted),
+		errors.Is(err, quest.ErrQuestNotActive),
+		errors.Is(err, quest.ErrObjectivesIncomplete),
+		errors.Is(err, quest.ErrRewardAlreadyGranted),
+		errors.Is(err, quest.ErrInsufficientDeliveryItems),
+		errors.Is(err, quest.ErrInsufficientInventorySpace):
+		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, err.Error())
 	default:
 		r.logger.Error("Unexpected error handling gameplay request", logger.String("action", action), logger.Err(err))
 		r.reject(sessionID, correlationID, gameevents.RejectionInternal, "Request could not be processed.")

@@ -11,6 +11,9 @@ import type {
 	MasteryEffectSnapshot,
 	MerchantOfferSnapshot,
 	QuatPayload,
+	QuestEntrySnapshot,
+	QuestObjectiveSnapshot,
+	QuestRewardSnapshot,
 	ResourceSnapshot,
 	Vec3Payload
 } from './types';
@@ -186,5 +189,43 @@ export function isEquippedTechniqueStatusSnapshot(
 		typeof value.usable === 'boolean' &&
 		(value.unavailable_reason === undefined || typeof value.unavailable_reason === 'string') &&
 		(value.sustained_active === undefined || typeof value.sustained_active === 'boolean')
+	);
+}
+
+export function isQuestObjectiveSnapshot(value: unknown): value is QuestObjectiveSnapshot {
+	return (
+		isRecord(value) &&
+		isNonEmptyString(value.id) &&
+		isNonEmptyString(value.type) &&
+		typeof value.description === 'string' &&
+		isNonNegativeInt(value.current) &&
+		isPositiveInt(value.required) &&
+		typeof value.completed === 'boolean'
+	);
+}
+
+export function isQuestRewardSnapshot(value: unknown): value is QuestRewardSnapshot {
+	return (
+		isRecord(value) &&
+		isNonEmptyString(value.item_def_id) &&
+		typeof value.name === 'string' &&
+		isPositiveInt(value.quantity)
+	);
+}
+
+export function isQuestEntrySnapshot(value: unknown): value is QuestEntrySnapshot {
+	return (
+		isRecord(value) &&
+		isNonEmptyString(value.quest_id) &&
+		isNonEmptyString(value.title) &&
+		typeof value.description === 'string' &&
+		(value.status === 'active' || value.status === 'completed' || value.status === 'abandoned') &&
+		typeof value.repeatable === 'boolean' &&
+		typeof value.reward_granted === 'boolean' &&
+		typeof value.can_complete === 'boolean' &&
+		Array.isArray(value.objectives) &&
+		value.objectives.every(isQuestObjectiveSnapshot) &&
+		Array.isArray(value.rewards) &&
+		value.rewards.every(isQuestRewardSnapshot)
 	);
 }

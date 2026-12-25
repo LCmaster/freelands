@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/progression"
+	"github.com/LCmaster/freelands/server/internal/quest"
 )
 
 type EntityKind string
@@ -103,6 +104,12 @@ type ProgressionComponent struct {
 }
 
 func (ProgressionComponent) ComponentName() string { return "progression" }
+
+type QuestComponent struct {
+	State quest.CharacterState
+}
+
+func (QuestComponent) ComponentName() string { return "quests" }
 
 type ContemplationComponent struct {
 	Radius float64 `json:"radius"`

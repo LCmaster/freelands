@@ -72,6 +72,37 @@ func (s *CharacterItemStore) LoadCharacterItems(ctx context.Context, characterID
 	return records, nil
 }
 
+func saveCharacterItemsTx(ctx context.Context, tx *sql.Tx, d dialect, characterID character.CharacterID, records []character.ItemRecord) error {
+	if _, err := tx.ExecContext(ctx, d.rebind(`DELETE FROM character_items WHERE character_id = ?`), characterID.String()); err != nil {
+		return fmt.Errorf("clear character items: %w", err)
+	}
+
+	insertQuery := d.rebind(`
+		INSERT INTO character_items (character_id, container, slot, definition_id, instance_id, quantity)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`)
+	for _, rec := range records {
+		var instVal any
+		if rec.InstanceID != "" {
+			instVal = rec.InstanceID
+		}
+		if _, err := tx.ExecContext(ctx, insertQuery,
+			characterID.String(),
+			string(rec.Container),
+			rec.Slot,
+			rec.DefinitionID,
+			instVal,
+			rec.Quantity,
+		); err != nil {
+			if d.isUniqueViolation(err) {
+				return character.ErrDuplicateItemInstance
+			}
+			return fmt.Errorf("insert character item: %w", err)
+		}
+	}
+	return nil
+}
+
 func (s *CharacterItemStore) SaveCharacterState(ctx context.Context, characterID character.CharacterID, records []character.ItemRecord) error {
 	if characterID.IsNil() {
 		return character.ErrInvalidCharacterId
@@ -94,32 +125,8 @@ func (s *CharacterItemStore) SaveCharacterState(ctx context.Context, characterID
 		return fmt.Errorf("check character existence: %w", err)
 	}
 
-	if _, err := tx.ExecContext(ctx, s.d.rebind(`DELETE FROM character_items WHERE character_id = ?`), characterID.String()); err != nil {
-		return fmt.Errorf("clear character items: %w", err)
-	}
-
-	insertQuery := s.d.rebind(`
-		INSERT INTO character_items (character_id, container, slot, definition_id, instance_id, quantity)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`)
-	for _, rec := range records {
-		var instVal any
-		if rec.InstanceID != "" {
-			instVal = rec.InstanceID
-		}
-		if _, err := tx.ExecContext(ctx, insertQuery,
-			characterID.String(),
-			string(rec.Container),
-			rec.Slot,
-			rec.DefinitionID,
-			instVal,
-			rec.Quantity,
-		); err != nil {
-			if s.d.isUniqueViolation(err) {
-				return character.ErrDuplicateItemInstance
-			}
-			return fmt.Errorf("insert character item: %w", err)
-		}
+	if err := saveCharacterItemsTx(ctx, tx, s.d, characterID, records); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {

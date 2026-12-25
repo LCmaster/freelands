@@ -451,6 +451,189 @@
 		}
 	},
 	{
+		"name": "quest_accept_request",
+		"direction": "c2s",
+		"message": {
+			"type": "request",
+			"action": "quest.accept",
+			"request_id": "req-q1",
+			"payload": {
+				"quest_id": "forest_wolf_cull"
+			}
+		}
+	},
+	{
+		"name": "quest_abandon_request",
+		"direction": "c2s",
+		"message": {
+			"type": "request",
+			"action": "quest.abandon",
+			"request_id": "req-q2",
+			"payload": {
+				"quest_id": "forest_wolf_cull"
+			}
+		}
+	},
+	{
+		"name": "quest_complete_request",
+		"direction": "c2s",
+		"message": {
+			"type": "request",
+			"action": "quest.complete",
+			"request_id": "req-q3",
+			"payload": {
+				"quest_id": "pelt_shipment"
+			}
+		}
+	},
+	{
+		"name": "quest_state_event",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "quest.state",
+			"payload": {
+				"quests": [
+					{
+						"quest_id": "forest_wolf_cull",
+						"title": "Timberline Wolf Cull",
+						"description": "Slay two wolves and carry two wolf pelts.",
+						"status": "active",
+						"repeatable": false,
+						"reward_granted": false,
+						"can_complete": false,
+						"objectives": [
+							{
+								"id": "kill_wolves",
+								"type": "kill",
+								"description": "Slay wolves in the forest",
+								"current": 1,
+								"required": 2,
+								"completed": false
+							}
+						],
+						"rewards": [
+							{
+								"item_def_id": "/currency/gold_coin",
+								"name": "Gold Coin",
+								"quantity": 25
+							}
+						]
+					}
+				]
+			}
+		}
+	},
+	{
+		"name": "quest_updated_event",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "quest.updated",
+			"payload": {
+				"quest": {
+					"quest_id": "forest_wolf_cull",
+					"title": "Timberline Wolf Cull",
+					"description": "Slay two wolves and carry two wolf pelts.",
+					"status": "active",
+					"repeatable": false,
+					"reward_granted": false,
+					"can_complete": true,
+					"objectives": [
+						{
+							"id": "kill_wolves",
+							"type": "kill",
+							"description": "Slay wolves in the forest",
+							"current": 2,
+							"required": 2,
+							"completed": true
+						}
+					],
+					"rewards": [
+						{
+							"item_def_id": "/currency/gold_coin",
+							"name": "Gold Coin",
+							"quantity": 25
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"name": "quest_completed_event",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "quest.completed",
+			"payload": {
+				"quest": {
+					"quest_id": "forest_wolf_cull",
+					"title": "Timberline Wolf Cull",
+					"description": "Slay two wolves and carry two wolf pelts.",
+					"status": "completed",
+					"repeatable": false,
+					"reward_granted": true,
+					"can_complete": false,
+					"objectives": [
+						{
+							"id": "kill_wolves",
+							"type": "kill",
+							"description": "Slay wolves in the forest",
+							"current": 2,
+							"required": 2,
+							"completed": true
+						}
+					],
+					"rewards": [
+						{
+							"item_def_id": "/currency/gold_coin",
+							"name": "Gold Coin",
+							"quantity": 25
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"name": "quest_abandoned_event",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "quest.abandoned",
+			"payload": {
+				"quest_id": "forest_wolf_cull",
+				"quest": {
+					"quest_id": "forest_wolf_cull",
+					"title": "Timberline Wolf Cull",
+					"description": "Slay two wolves and carry two wolf pelts.",
+					"status": "abandoned",
+					"repeatable": false,
+					"reward_granted": false,
+					"can_complete": false,
+					"objectives": [
+						{
+							"id": "kill_wolves",
+							"type": "kill",
+							"description": "Slay wolves in the forest",
+							"current": 0,
+							"required": 2,
+							"completed": false
+						}
+					],
+					"rewards": [
+						{
+							"item_def_id": "/currency/gold_coin",
+							"name": "Gold Coin",
+							"quantity": 25
+						}
+					]
+				}
+			}
+		}
+	},
+	{
 		"name": "error_response",
 		"direction": "s2c",
 		"message": {

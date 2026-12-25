@@ -405,6 +405,19 @@ func TestEndToEndAuthHandshakeAndStageLoadOverBus(t *testing.T) {
 		t.Fatalf("unexpected initial player.progression payload: %+v err=%v", progPayload, err)
 	}
 
+	_, questBytes, err := conn.Read(reqCtx)
+	if err != nil {
+		t.Fatalf("read quest.state event: %v", err)
+	}
+	questMsg, err := protocol.Decode(questBytes)
+	if err != nil || questMsg.Action != protocol.ActionQuestState {
+		t.Fatalf("expected quest.state after player.progression, got %+v err=%v", questMsg, err)
+	}
+	questPayload, err := protocol.DecodePayload[protocol.QuestStatePayload](questMsg)
+	if err != nil || questPayload.Quests == nil {
+		t.Fatalf("unexpected initial quest.state payload: %+v err=%v", questPayload, err)
+	}
+
 	readNonSnapshot := func(action protocol.Action) protocol.Message {
 		t.Helper()
 		for {

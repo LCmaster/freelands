@@ -8,6 +8,7 @@
 	import KnowledgeAtlasModal from '#lib/components/knowledge/KnowledgeAtlasModal.svelte';
 	import LootPanel from '#lib/components/play/LootPanel.svelte';
 	import PlayHud from '#lib/components/play/PlayHud.svelte';
+	import QuestLogPanel from '#lib/components/play/QuestLogPanel.svelte';
 	import ShopPanel from '#lib/components/play/ShopPanel.svelte';
 	import StageChat from '#lib/components/play/StageChat.svelte';
 	import TechniqueBar from '#lib/components/play/TechniqueBar.svelte';
@@ -68,6 +69,9 @@
 				onToggleInventory={world.toggleInventory}
 				knowledgeOpen={world.knowledgeOpen}
 				onToggleKnowledge={world.toggleKnowledge}
+				questCount={world.activeQuestCount}
+				questLogOpen={world.questLogOpen}
+				onToggleQuestLog={world.toggleQuestLog}
 				onReturnToLobby={world.returnToLobby}
 				onLogout={() => void world.logout()}
 			/>
@@ -92,6 +96,15 @@
 				disabled={world.isDead}
 				onChoose={world.chooseDialogueResponse}
 				onClose={world.closeDialogue}
+			/>
+
+			<QuestLogPanel
+				open={world.questLogOpen}
+				quests={world.quests}
+				disabled={world.isDead}
+				onComplete={world.completeQuest}
+				onAbandon={world.abandonQuest}
+				onClose={world.closeQuestLog}
 			/>
 
 			<LootPanel

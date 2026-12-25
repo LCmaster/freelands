@@ -121,12 +121,20 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 		stage.Set(s.ECS, evt.Target, death)
 
 		if s.Events != nil {
+			var archID string
+			var kind stage.EntityKind
+			if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, evt.Target); ok {
+				archID = ident.ArchetypeID
+				kind = ident.Kind
+			}
 			s.Events.Emit(stage.EntityDiedEvent{
 				ActionID:         evt.ActionID,
 				StageID:          s.ID,
 				EntityID:         evt.Target,
 				KillerEntityID:   evt.Source,
 				WeaponDiscipline: evt.WeaponDiscipline,
+				ArchetypeID:      archID,
+				Kind:             kind,
 			})
 		}
 	} else if s.Events != nil {

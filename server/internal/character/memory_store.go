@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/LCmaster/freelands/server/internal/progression"
+	"github.com/LCmaster/freelands/server/internal/quest"
 )
 
 type MemoryCharacterStore struct {
@@ -136,8 +137,7 @@ func (s *MemoryItemStore) LoadCharacterItems(_ context.Context, characterID Char
 	return out, nil
 }
 
-func (s *MemoryItemStore) SaveCharacterState(_ context.Context, characterID CharacterID, records []ItemRecord) error {
-
+func validateItemRecordsLocked(items map[CharacterID][]ItemRecord, characterID CharacterID, records []ItemRecord) error {
 	seenInstances := make(map[string]struct{})
 	type slotKey struct {
 		container ItemContainer
@@ -166,11 +166,7 @@ func (s *MemoryItemStore) SaveCharacterState(_ context.Context, characterID Char
 		}
 		seenSlots[k] = struct{}{}
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for otherCharID, otherRecs := range s.items {
+	for otherCharID, otherRecs := range items {
 		if otherCharID == characterID {
 			continue
 		}
@@ -182,7 +178,16 @@ func (s *MemoryItemStore) SaveCharacterState(_ context.Context, characterID Char
 			}
 		}
 	}
+	return nil
+}
 
+func (s *MemoryItemStore) SaveCharacterState(_ context.Context, characterID CharacterID, records []ItemRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := validateItemRecordsLocked(s.items, characterID, records); err != nil {
+		return err
+	}
 	cp := make([]ItemRecord, len(records))
 	copy(cp, records)
 	s.items[characterID] = cp
@@ -263,5 +268,106 @@ func (s *MemoryProgressionStore) SaveLoadout(_ context.Context, characterID Char
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadouts[characterID] = append([]progression.TechniqueID(nil), loadout...)
+	return nil
+}
+
+type MemoryQuestStore struct {
+	mu        sync.RWMutex
+	quests    map[CharacterID]map[quest.QuestID]QuestRecord
+	itemStore *MemoryItemStore
+}
+
+var _ QuestStore = (*MemoryQuestStore)(nil)
+
+func NewMemoryQuestStore(itemStore *MemoryItemStore) *MemoryQuestStore {
+	return &MemoryQuestStore{
+		quests:    make(map[CharacterID]map[quest.QuestID]QuestRecord),
+		itemStore: itemStore,
+	}
+}
+
+func (s *MemoryQuestStore) LoadCharacterQuests(_ context.Context, characterID CharacterID) ([]QuestRecord, error) {
+	if characterID.IsNil() {
+		return nil, ErrInvalidCharacterId
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	byQuest := s.quests[characterID]
+	if len(byQuest) == 0 {
+		return nil, nil
+	}
+	out := make([]QuestRecord, 0, len(byQuest))
+	for _, rec := range byQuest {
+		out = append(out, rec.Clone())
+	}
+	return out, nil
+}
+
+func (s *MemoryQuestStore) SaveCharacterQuest(_ context.Context, characterID CharacterID, record QuestRecord) error {
+	if characterID.IsNil() {
+		return ErrInvalidCharacterId
+	}
+	if strings.TrimSpace(string(record.QuestID)) == "" || !quest.IsValidStatus(record.Status) {
+		return quest.ErrInvalidQuest
+	}
+	if record.Status == quest.StatusCompleted && record.CompletedAt == nil {
+		return quest.ErrInvalidQuest
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.quests[characterID] == nil {
+		s.quests[characterID] = make(map[quest.QuestID]QuestRecord)
+	}
+	s.quests[characterID][record.QuestID] = record.Clone()
+	return nil
+}
+
+func (s *MemoryQuestStore) CompleteQuestTurnIn(_ context.Context, characterID CharacterID, record QuestRecord, itemRecords []ItemRecord) error {
+	if characterID.IsNil() {
+		return ErrInvalidCharacterId
+	}
+	if strings.TrimSpace(string(record.QuestID)) == "" {
+		return quest.ErrInvalidQuest
+	}
+	if record.Status != quest.StatusCompleted || !record.RewardGranted || record.CompletedAt == nil {
+		return quest.ErrInvalidQuest
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.itemStore != nil {
+		s.itemStore.mu.Lock()
+		defer s.itemStore.mu.Unlock()
+	}
+
+	existing, ok := s.quests[characterID][record.QuestID]
+	if !ok {
+		return quest.ErrQuestNotActive
+	}
+	if existing.Status == quest.StatusCompleted {
+		return quest.ErrQuestAlreadyCompleted
+	}
+	if existing.RewardGranted {
+		return quest.ErrRewardAlreadyGranted
+	}
+	if existing.Status != quest.StatusActive {
+		return quest.ErrQuestNotActive
+	}
+
+	if s.itemStore != nil {
+		if err := validateItemRecordsLocked(s.itemStore.items, characterID, itemRecords); err != nil {
+			return err
+		}
+		cp := make([]ItemRecord, len(itemRecords))
+		copy(cp, itemRecords)
+		s.itemStore.items[characterID] = cp
+	}
+
+	if s.quests[characterID] == nil {
+		s.quests[characterID] = make(map[quest.QuestID]QuestRecord)
+	}
+	s.quests[characterID][record.QuestID] = record.Clone()
 	return nil
 }

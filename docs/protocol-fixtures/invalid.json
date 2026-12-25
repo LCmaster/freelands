@@ -53,5 +53,15 @@
 		"name": "dialogue_close_empty_session_id",
 		"raw": "{\"type\":\"request\",\"action\":\"dialogue.close\",\"payload\":{\"session_id\":\"   \"}}",
 		"expected_code": 1002
+	},
+	{
+		"name": "quest_accept_empty_quest_id",
+		"raw": "{\"type\":\"request\",\"action\":\"quest.accept\",\"payload\":{\"quest_id\":\"   \"}}",
+		"expected_code": 1002
+	},
+	{
+		"name": "quest_complete_missing_quest_id",
+		"raw": "{\"type\":\"request\",\"action\":\"quest.complete\",\"payload\":{}}",
+		"expected_code": 1002
 	}
 ]

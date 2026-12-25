@@ -1071,4 +1071,48 @@ describe('shared protocol fixtures', () => {
 			)
 		).toBeNull();
 	});
+
+	it('rejects malformed quest events', () => {
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'quest.state',
+					payload: { quests: [{ quest_id: '' }] }
+				})
+			)
+		).toBeNull();
+
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'quest.updated',
+					payload: {
+						quest: {
+							quest_id: 'q1',
+							title: 'Q',
+							description: 'D',
+							status: 'unknown',
+							repeatable: false,
+							reward_granted: false,
+							can_complete: false,
+							objectives: [],
+							rewards: []
+						}
+					}
+				})
+			)
+		).toBeNull();
+
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'quest.abandoned',
+					payload: { quest_id: '', quest: {} }
+				})
+			)
+		).toBeNull();
+	});
 });

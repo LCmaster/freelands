@@ -58,6 +58,15 @@ const (
 	ActionTechniqueToggle   Action = "technique.toggle"
 	ActionTechniqueUse      Action = "technique.use"
 
+	// Quests (C->S / S->C)
+	ActionQuestAccept    Action = "quest.accept"
+	ActionQuestAbandon   Action = "quest.abandon"
+	ActionQuestComplete  Action = "quest.complete"
+	ActionQuestState     Action = "quest.state"
+	ActionQuestUpdated   Action = "quest.updated"
+	ActionQuestCompleted Action = "quest.completed"
+	ActionQuestAbandoned Action = "quest.abandoned"
+
 	// Combat Events (S->C broadcasts)
 	ActionAttackStarted  Action = "attack.started"
 	ActionAttackExecuted Action = "attack.executed"

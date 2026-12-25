@@ -21,6 +21,7 @@ import {
 	type MerchantOfferSnapshot,
 	type PlayerProgressionPayload,
 	type ProgressionCatalogSnapshot,
+	type QuestEntrySnapshot,
 	type ResourceSnapshot,
 	type ServerMessage
 } from '#lib/protocol/index.ts';
@@ -67,6 +68,9 @@ export class WorldController {
 	dialogueResponses = $state<DialogueResponseOptionSnapshot[]>([]);
 	dialogueIsTerminal = $state(false);
 	inventoryOpen = $state(false);
+	questLogOpen = $state(false);
+	quests = $state<QuestEntrySnapshot[]>([]);
+	activeQuestCount = $derived(this.quests.filter((q) => q.status === 'active').length);
 	knowledgeOpen = $state(false);
 	knowledgeTab = $state<'graph' | 'loadout'>('graph');
 	inventoryCapacity = $state(20);
@@ -169,6 +173,7 @@ export class WorldController {
 		this.isDead = false;
 		this.shopOpen = false;
 		this.clearDialogueState();
+		this.questLogOpen = false;
 		this.knowledgeOpen = false;
 		this.progression = null;
 		this.techniqueCooldownDeadlines = {};
@@ -216,6 +221,29 @@ export class WorldController {
 
 	closeKnowledge = (): void => {
 		this.knowledgeOpen = false;
+	};
+
+	toggleQuestLog = (): void => {
+		this.questLogOpen = !this.questLogOpen;
+	};
+
+	closeQuestLog = (): void => {
+		this.questLogOpen = false;
+	};
+
+	acceptQuest = (questId: string): void => {
+		if (this.status !== 'in_stage' || this.isDead || !questId) return;
+		this.connection.sendQuestAccept(questId);
+	};
+
+	abandonQuest = (questId: string): void => {
+		if (this.status !== 'in_stage' || this.isDead || !questId) return;
+		this.connection.sendQuestAbandon(questId);
+	};
+
+	completeQuest = (questId: string): void => {
+		if (this.status !== 'in_stage' || this.isDead || !questId) return;
+		this.connection.sendQuestComplete(questId);
 	};
 
 	discoverTechnique = (techniqueId: string): void => {
@@ -345,6 +373,8 @@ export class WorldController {
 				this.knowledgeOpen = false;
 			} else if (this.dialogueOpen) {
 				this.closeDialogue();
+			} else if (this.questLogOpen) {
+				this.questLogOpen = false;
 			} else if (this.lootOpen) {
 				this.lootOpen = false;
 			} else if (this.shopOpen) {
@@ -366,6 +396,8 @@ export class WorldController {
 			this.inventoryOpen = !this.inventoryOpen;
 		} else if (event.key === 'k' || event.key === 'K') {
 			this.knowledgeOpen = !this.knowledgeOpen;
+		} else if (event.key === 'j' || event.key === 'J') {
+			this.questLogOpen = !this.questLogOpen;
 		} else if (
 			event.key >= '1' &&
 			event.key <= '5' &&
@@ -493,6 +525,7 @@ export class WorldController {
 		this.isDead = false;
 		this.shopOpen = false;
 		this.clearDialogueState();
+		this.questLogOpen = false;
 		this.knowledgeOpen = false;
 		this.progressionFeedback = '';
 		this.attackTargetId = '';
@@ -746,6 +779,24 @@ export class WorldController {
 				}
 				break;
 
+			case Action.QuestState:
+				this.quests = msg.payload.quests;
+				break;
+
+			case Action.QuestUpdated:
+				this.upsertQuest(msg.payload.quest);
+				break;
+
+			case Action.QuestCompleted:
+				this.upsertQuest(msg.payload.quest);
+				this.addLog('system', 'Quest', `Completed ${msg.payload.quest.title}.`);
+				break;
+
+			case Action.QuestAbandoned:
+				this.upsertQuest(msg.payload.quest);
+				this.addLog('system', 'Quest', `Abandoned ${msg.payload.quest.title}.`);
+				break;
+
 			case Action.InventoryUse:
 				this.handleInventoryUse(
 					msg.payload.health_restored,
@@ -936,5 +987,14 @@ export class WorldController {
 		this.shopOpen = true;
 		this.lootOpen = false;
 		this.clearDialogueState();
+	}
+
+	private upsertQuest(entry: QuestEntrySnapshot): void {
+		const idx = this.quests.findIndex((q) => q.quest_id === entry.quest_id);
+		if (idx === -1) {
+			this.quests = [...this.quests, entry];
+			return;
+		}
+		this.quests = this.quests.map((q, i) => (i === idx ? entry : q));
 	}
 }
