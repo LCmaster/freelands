@@ -1,0 +1,104 @@
+{
+  "id": "shopkeeper",
+  "entry_rules": [
+    {
+      "condition": { "type": "always" },
+      "node_id": "greeting"
+    }
+  ],
+  "nodes": {
+    "greeting": {
+      "text": "Welcome to The Outfitter. Blades, sturdy axes, and stitched leather for the road—let me know if you want advice before you trade.",
+      "responses": [
+        {
+          "id": "browse_wares",
+          "text": "Let me see your wares.",
+          "action": "open_merchant",
+          "ends_conversation": true
+        },
+        {
+          "id": "ask_weapons",
+          "text": "What weapons do you recommend?",
+          "next_node_id": "weapon_advice"
+        },
+        {
+          "id": "ask_armor",
+          "text": "Tell me about your armor.",
+          "next_node_id": "armor_advice"
+        },
+        {
+          "id": "heavy_arms_chat",
+          "text": "That woodcutter's axe looks balanced for a heavy swing.",
+          "condition": {
+            "type": "discipline_at_least",
+            "discipline_id": "heavy_arms",
+            "min_proficiency": 5
+          },
+          "next_node_id": "heavy_arms_tip"
+        },
+        {
+          "id": "leave",
+          "text": "Thanks, I'll take a look.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "weapon_advice": {
+      "text": "Daggers and shortswords reward quick footwork and sharp blade work. If you prefer putting your shoulder behind a single crushing strike, pick up the woodcutter's axe.",
+      "responses": [
+        {
+          "id": "browse_wares",
+          "text": "Show me what you have for sale.",
+          "action": "open_merchant",
+          "ends_conversation": true
+        },
+        {
+          "id": "back_from_weapons",
+          "text": "Tell me something else.",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "leave_weapons",
+          "text": "Appreciate the guidance.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "armor_advice": {
+      "text": "A padded tunic and leather cap won't weigh you down and take the edge off stray bites. When you're ready to push farther north, boiled leather jerkin holds up much better.",
+      "responses": [
+        {
+          "id": "browse_wares",
+          "text": "Show me what you have for sale.",
+          "action": "open_merchant",
+          "ends_conversation": true
+        },
+        {
+          "id": "back_from_armor",
+          "text": "What else should I know?",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "leave_armor",
+          "text": "Good advice. Farewell.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "heavy_arms_tip": {
+      "text": "Good eye. You can tell someone has swung real weight before—keep the haft dry, let the head carry momentum, and save your breath for the follow-through.",
+      "responses": [
+        {
+          "id": "back_from_heavy",
+          "text": "Let's talk about something else.",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "leave_heavy",
+          "text": "Thanks for the tip.",
+          "ends_conversation": true
+        }
+      ]
+    }
+  }
+}

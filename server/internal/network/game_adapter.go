@@ -170,6 +170,30 @@ func (a *gameAdapter) subscribe() []func() {
 				Message:  evt.Message,
 			})
 		}),
+		events.On(a.bus, func(evt gameevents.DialogueStateUpdated) {
+			responses := make([]protocol.DialogueResponseOptionSnapshot, len(evt.Responses))
+			for i, r := range evt.Responses {
+				responses[i] = protocol.DialogueResponseOptionSnapshot{
+					ID:   r.ID,
+					Text: r.Text,
+				}
+			}
+			a.sendEvent(evt.SessionID, protocol.ActionDialogueState, protocol.DialogueStatePayload{
+				SessionID:  evt.DialogueSessionID,
+				NPCID:      evt.NPCID.String(),
+				NPCName:    evt.NPCName,
+				NodeID:     evt.NodeID,
+				Text:       evt.Text,
+				Responses:  responses,
+				IsTerminal: evt.IsTerminal,
+			}, true)
+		}),
+		events.On(a.bus, func(evt gameevents.DialogueEnded) {
+			a.sendEvent(evt.SessionID, protocol.ActionDialogueEnded, protocol.DialogueEndedPayload{
+				SessionID: evt.DialogueSessionID,
+				Reason:    evt.Reason,
+			}, true)
+		}),
 		events.On(a.bus, func(evt gameevents.ActionRejected) {
 			a.hub.Send(evt.SessionID, protocol.NewError(evt.CorrelationID, mapRejectionCode(evt.Code), evt.Message))
 		}),
@@ -479,6 +503,37 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 		case protocol.ActionContemplationOpen:
 			a.bus.Publish(gameevents.ContemplationOpenRequested{SessionID: sessionID, CorrelationID: msg.RequestID, TargetID: targetID})
 		}
+
+	case protocol.ActionDialogueChoose:
+		req, err := protocol.DecodePayload[protocol.DialogueChooseRequestPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		npcID, ok := a.parseUUIDField(sessionID, msg.RequestID, req.NPCID, "npc_id")
+		if !ok {
+			return
+		}
+		a.bus.Publish(gameevents.DialogueChooseRequested{
+			SessionID:         sessionID,
+			CorrelationID:     msg.RequestID,
+			DialogueSessionID: req.SessionID,
+			NPCID:             npcID,
+			NodeID:            req.NodeID,
+			ResponseID:        req.ResponseID,
+		})
+
+	case protocol.ActionDialogueClose:
+		req, err := protocol.DecodePayload[protocol.DialogueCloseRequestPayload](msg)
+		if err != nil {
+			a.sendDecodeError(sessionID, msg.RequestID, err)
+			return
+		}
+		a.bus.Publish(gameevents.DialogueCloseRequested{
+			SessionID:         sessionID,
+			CorrelationID:     msg.RequestID,
+			DialogueSessionID: req.SessionID,
+		})
 
 	case protocol.ActionInventoryEquip:
 		req, err := protocol.DecodePayload[protocol.InventoryEquipPayload](msg)

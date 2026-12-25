@@ -1,0 +1,75 @@
+{
+  "id": "archive_keeper",
+  "entry_rules": [
+    {
+      "condition": { "type": "always" },
+      "node_id": "greeting"
+    }
+  ],
+  "nodes": {
+    "greeting": {
+      "text": "Welcome to the Hall of Contemplation. Step beside the Knowledge Astrolabe to attune up to five discovered techniques within your global capacity.",
+      "responses": [
+        {
+          "id": "ask_astrolabe",
+          "text": "How do I change my equipped techniques?",
+          "next_node_id": "astrolabe_help"
+        },
+        {
+          "id": "ask_disciplines",
+          "text": "How do disciplines grow?",
+          "next_node_id": "disciplines_help"
+        },
+        {
+          "id": "restoration_note",
+          "text": "I have practiced Restoration. Any insight?",
+          "condition": {
+            "type": "discipline_at_least",
+            "discipline_id": "restoration",
+            "min_proficiency": 1
+          },
+          "next_node_id": "restoration_insight"
+        },
+        {
+          "id": "leave",
+          "text": "Thank you, Keeper.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "astrolabe_help": {
+      "text": "Stand beside the Knowledge Astrolabe in the center of the hall and open the Loadout tab. Changes apply all at once so you never lose your previous setup on an invalid choice.",
+      "responses": [
+        {
+          "id": "back",
+          "text": "I have another question.",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "done",
+          "text": "Understood.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "disciplines_help": {
+      "text": "Your nine disciplines grow through meaningful practice. Techniques are discoveries unlocked by that practice, not the foundation of it.",
+      "responses": [
+        {
+          "id": "back",
+          "text": "I have another question.",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "done",
+          "text": "I'll remember that.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "restoration_insight": {
+      "text": "Healing only sharpens your Restoration when it truly mends a wound. Spend your Focus wisely and let Acuity amplify the result.",
+      "responses": []
+    }
+  }
+}

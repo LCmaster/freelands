@@ -166,7 +166,7 @@ type PortalComponent struct {
 func (PortalComponent) ComponentName() string { return "portal" }
 
 type DialogueComponent struct {
-	Greeting string `json:"greeting"`
+	DialogueID string `json:"dialogue_id"`
 }
 
 func (DialogueComponent) ComponentName() string { return "dialogue" }

@@ -28,6 +28,10 @@ export const Action = {
 	DoorOpen: 'door.open',
 	DoorClose: 'door.close',
 	NPCTalk: 'npc.talk',
+	DialogueChoose: 'dialogue.choose',
+	DialogueClose: 'dialogue.close',
+	DialogueState: 'dialogue.state',
+	DialogueEnded: 'dialogue.ended',
 	TargetAttack: 'target.attack',
 	ItemPickup: 'item.pickup',
 

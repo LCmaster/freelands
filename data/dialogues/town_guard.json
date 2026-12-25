@@ -1,0 +1,15 @@
+{
+  "id": "town_guard",
+  "entry_rules": [
+    {
+      "condition": { "type": "always" },
+      "node_id": "greeting"
+    }
+  ],
+  "nodes": {
+    "greeting": {
+      "text": "The inn, the outfitter, and the Hall of Contemplation across the square are all open. Visit the Hall to attune your techniques.",
+      "responses": []
+    }
+  }
+}

@@ -129,7 +129,24 @@
       },
       "components": {
         "dialogue": {
-          "greeting": "Town Guard: The inn, the outfitter, and the Hall of Contemplation across the square are all open! Visit the Hall to attune your techniques."
+          "dialogue_id": "town_guard"
+        }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000010",
+      "name": "Town Informant",
+      "archetype_id": "/characters/humanoids/informant/town_informant",
+      "transform": {
+        "position": {
+          "x": 16,
+          "y": 0,
+          "z": 21
+        },
+        "rotation": {
+          "x": 0,
+          "y": 90,
+          "z": 0
         }
       }
     },

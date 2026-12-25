@@ -1,6 +1,7 @@
 {
   "version": 1,
   "merchant_archetype_id": "/characters/humanoids/inn/innkeeper",
+  "greeting": "Innkeeper: Welcome to the inn, adventurer! If you have a moment, rats have gotten into our provisions down in the cellar.",
   "items": [
     {
       "item_id": "/consumables/hearty_bread",

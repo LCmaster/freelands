@@ -70,16 +70,6 @@
           "y": 0,
           "z": 0
         }
-      },
-      "components": {
-        "interactable": {
-          "action": "merchant.open",
-          "label": "Trade with Shopkeeper",
-          "range": 3.5
-        },
-        "dialogue": {
-          "greeting": "Shop Keeper: Welcome to the Outfitter! Browse my weapons and armor—everything is free while we get settled."
-        }
       }
     },
     {

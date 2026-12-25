@@ -6,6 +6,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 )
 
@@ -30,6 +31,7 @@ type playerSession struct {
 	lastSentFocus              gameevents.ResourceView
 	hasSentContemplation       bool
 	lastAtPlaceOfContemplation bool
+	activeDialogue             *systems.ActiveDialogueSession
 }
 
 type sessionRegistry struct {

@@ -43,5 +43,15 @@
 		"name": "door_open_missing_target_id",
 		"raw": "{\"type\":\"request\",\"action\":\"door.open\",\"payload\":{}}",
 		"expected_code": 1002
+	},
+	{
+		"name": "dialogue_choose_missing_response_id",
+		"raw": "{\"type\":\"request\",\"action\":\"dialogue.choose\",\"payload\":{\"session_id\":\"s1\",\"npc_id\":\"11111111-0000-4000-8000-000000000010\",\"node_id\":\"greeting\"}}",
+		"expected_code": 1002
+	},
+	{
+		"name": "dialogue_close_empty_session_id",
+		"raw": "{\"type\":\"request\",\"action\":\"dialogue.close\",\"payload\":{\"session_id\":\"   \"}}",
+		"expected_code": 1002
 	}
 ]

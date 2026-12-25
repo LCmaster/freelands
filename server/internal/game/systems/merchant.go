@@ -24,19 +24,27 @@ type MerchantOfferState struct {
 }
 
 type Merchant struct {
-	offersByArch map[string][]item.MerchantOfferDef
+	offersByArch    map[string][]item.MerchantOfferDef
+	greetingsByArch map[string]string
 }
 
 func NewMerchant(cat *item.MerchantCatalog) *Merchant {
 	offersByArch := make(map[string][]item.MerchantOfferDef)
+	greetingsByArch := make(map[string]string)
 	if cat != nil {
 		for archID, def := range cat.Definitions {
 			cp := make([]item.MerchantOfferDef, len(def.Offers))
 			copy(cp, def.Offers)
 			offersByArch[archID] = cp
+			if def.Greeting != "" {
+				greetingsByArch[archID] = def.Greeting
+			}
 		}
 	}
-	return &Merchant{offersByArch: offersByArch}
+	return &Merchant{
+		offersByArch:    offersByArch,
+		greetingsByArch: greetingsByArch,
+	}
 }
 
 func (m *Merchant) Name() string { return "merchant" }
@@ -65,7 +73,15 @@ func (m *Merchant) resolveMerchant(s *stage.Stage, actorID, merchantEntityID sta
 		return "", "", nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
 	}
 	if err := s.ResolveInteractable(actorID, merchantEntityID, stage.ActionMerchantOpen); err != nil {
-		return "", "", nil, err
+		if !errors.Is(err, stage.ErrNotInteractable) {
+			return "", "", nil, err
+		}
+		if talkErr := s.ResolveInteractable(actorID, merchantEntityID, stage.ActionNPCTalk); talkErr != nil {
+			return "", "", nil, talkErr
+		}
+	}
+	if stage.Has[stage.DeathComponent](s.ECS, merchantEntityID) {
+		return "", "", nil, fmt.Errorf("%w: target is dead", stage.ErrNotInteractable)
 	}
 	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, merchantEntityID)
 	if !ok || ident.ArchetypeID == "" {
@@ -79,10 +95,7 @@ func (m *Merchant) resolveMerchant(s *stage.Stage, actorID, merchantEntityID sta
 	if name == "" {
 		name = "Merchant"
 	}
-	var greeting string
-	if dlg, hasDlg := stage.Get[stage.DialogueComponent](s.ECS, merchantEntityID); hasDlg {
-		greeting = dlg.Greeting
-	}
+	greeting := m.greetingsByArch[ident.ArchetypeID]
 	return name, greeting, offers, nil
 }
 

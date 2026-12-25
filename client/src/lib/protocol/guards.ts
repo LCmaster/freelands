@@ -1,4 +1,5 @@
 import type {
+	DialogueResponseOptionSnapshot,
 	DisciplineMasterySnapshot,
 	DoorSnapshot,
 	EntitySnapshot,
@@ -168,6 +169,12 @@ export function isDisciplineMasterySnapshot(value: unknown): value is Discipline
 		isMasteryEffectSnapshot(value.primary) &&
 		isMasteryEffectSnapshot(value.secondary)
 	);
+}
+
+export function isDialogueResponseOptionSnapshot(
+	value: unknown
+): value is DialogueResponseOptionSnapshot {
+	return isRecord(value) && isNonEmptyString(value.id) && typeof value.text === 'string';
 }
 
 export function isEquippedTechniqueStatusSnapshot(

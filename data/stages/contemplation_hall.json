@@ -100,7 +100,7 @@
           "range": 3.5
         },
         "dialogue": {
-          "greeting": "Archive Keeper: Welcome to the Hall of Contemplation. Step beside the Knowledge Astrolabe to attune up to five discovered techniques within your global capacity—your skills grow through practice, and here you shape how they serve you."
+          "dialogue_id": "archive_keeper"
         }
       }
     },

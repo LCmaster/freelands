@@ -83,6 +83,37 @@ export interface InteractResponsePayload {
 	message?: string;
 }
 
+export interface DialogueChooseRequestPayload {
+	session_id: string;
+	npc_id: string;
+	node_id: string;
+	response_id: string;
+}
+
+export interface DialogueCloseRequestPayload {
+	session_id: string;
+}
+
+export interface DialogueResponseOptionSnapshot {
+	id: string;
+	text: string;
+}
+
+export interface DialogueStatePayload {
+	session_id: string;
+	npc_id: string;
+	npc_name: string;
+	node_id: string;
+	text: string;
+	responses: DialogueResponseOptionSnapshot[];
+	is_terminal: boolean;
+}
+
+export interface DialogueEndedPayload {
+	session_id: string;
+	reason: string;
+}
+
 // --- Server -> Client response & event payloads ---
 
 export interface HandshakeResponsePayload {
@@ -440,6 +471,18 @@ export type ClientRequest =
 	  }
 	| {
 			type: 'request';
+			action: typeof Action.DialogueChoose;
+			request_id?: string;
+			payload: DialogueChooseRequestPayload;
+	  }
+	| {
+			type: 'request';
+			action: typeof Action.DialogueClose;
+			request_id?: string;
+			payload: DialogueCloseRequestPayload;
+	  }
+	| {
+			type: 'request';
 			action: typeof Action.InventoryEquip;
 			request_id?: string;
 			payload: InventoryEquipPayload;
@@ -595,6 +638,18 @@ export type ServerMessage =
 			action: typeof Action.TechniqueUse;
 			request_id?: string;
 			payload: TechniqueUseResponsePayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.DialogueState;
+			request_id?: string;
+			payload: DialogueStatePayload;
+	  }
+	| {
+			type: 'event';
+			action: typeof Action.DialogueEnded;
+			request_id?: string;
+			payload: DialogueEndedPayload;
 	  }
 	| {
 			type: 'response';

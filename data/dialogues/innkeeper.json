@@ -1,0 +1,98 @@
+{
+  "id": "innkeeper",
+  "entry_rules": [
+    {
+      "condition": { "type": "always" },
+      "node_id": "greeting"
+    }
+  ],
+  "nodes": {
+    "greeting": {
+      "text": "Welcome to The Inn, traveler. Warm hearth, hearty bread, and a dry roof—though I wish I could say the cellar was as peaceful.",
+      "responses": [
+        {
+          "id": "browse_wares",
+          "text": "Let me see your provisions.",
+          "action": "open_merchant",
+          "ends_conversation": true
+        },
+        {
+          "id": "ask_cellar",
+          "text": "What's going on in the cellar?",
+          "next_node_id": "cellar_rats"
+        },
+        {
+          "id": "ask_town",
+          "text": "Heard any news around town?",
+          "next_node_id": "town_news"
+        },
+        {
+          "id": "unarmed_brawl_tip",
+          "text": "You look like you've broken up a tavern brawl or two.",
+          "condition": {
+            "type": "discipline_at_least",
+            "discipline_id": "unarmed",
+            "min_proficiency": 5
+          },
+          "next_node_id": "tavern_tip"
+        },
+        {
+          "id": "leave",
+          "text": "Thanks, I'll look around.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "cellar_rats": {
+      "text": "Rats chewed right through a sack of barley down below. Take the east cellar door whenever you feel like thinning them out—I'll keep provisions ready when you're back.",
+      "responses": [
+        {
+          "id": "browse_wares",
+          "text": "Let me stock up on provisions first.",
+          "action": "open_merchant",
+          "ends_conversation": true
+        },
+        {
+          "id": "back_from_cellar",
+          "text": "Let's talk about something else.",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "leave_cellar",
+          "text": "I'll keep an eye on it.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "town_news": {
+      "text": "The Outfitter across the square just restocked leather gear, and the Contemplation Hall keeps its doors open for anyone studying new techniques. Wolves have been spotted beyond the north gate, though, so travel carefully.",
+      "responses": [
+        {
+          "id": "back_from_news",
+          "text": "What else can you tell me?",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "leave_news",
+          "text": "Good to know. Farewell.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "tavern_tip": {
+      "text": "Keep your weight low and your elbows tucked. A clean shove off balance ends most trouble before anyone draws steel—and saves the furniture.",
+      "responses": [
+        {
+          "id": "back_from_tip",
+          "text": "Solid advice. What else is going on?",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "leave_tip",
+          "text": "I'll remember that.",
+          "ends_conversation": true
+        }
+      ]
+    }
+  }
+}

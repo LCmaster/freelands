@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "town_informant",
+      "name": "Town Informant",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "interactable": {
+          "action": "npc.talk",
+          "label": "Talk to Informant",
+          "range": 3.5
+        },
+        "dialogue": {
+          "dialogue_id": "town_informant"
+        }
+      }
+    }
+  ]
+}

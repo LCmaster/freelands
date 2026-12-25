@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/dialogue"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
@@ -230,6 +231,46 @@ func LoadCatalog(configuredDir string, items *item.Catalog) (*Catalog, error) {
 	}
 
 	return catalog, nil
+}
+
+// ValidateDialogueReferences verifies that every archetype and entity carrying a
+// DialogueComponent references a loaded dialogue definition.
+func ValidateDialogueReferences(cat *Catalog, dialogues *dialogue.Catalog) error {
+	if cat == nil {
+		return nil
+	}
+	dialogueQuery := NewQuery(Comp[DialogueComponent]())
+	for archID, arch := range cat.Archetypes {
+		raw, ok := arch.Components["dialogue"]
+		if !ok {
+			continue
+		}
+		var dlg DialogueComponent
+		if err := decodeStrictJSON(raw, &dlg); err != nil {
+			return fmt.Errorf("archetype %q component \"dialogue\": %w", archID, err)
+		}
+		if strings.TrimSpace(dlg.DialogueID) == "" {
+			return fmt.Errorf("archetype %q dialogue_id cannot be empty", archID)
+		}
+		if _, exists := dialogues.Get(dlg.DialogueID); !exists {
+			return fmt.Errorf("archetype %q references unknown dialogue %q", archID, dlg.DialogueID)
+		}
+	}
+	for _, s := range cat.Stages {
+		if s == nil || s.ECS == nil {
+			continue
+		}
+		for entityID := range dialogueQuery.Iter(s.ECS) {
+			dlg, _ := Get[DialogueComponent](s.ECS, entityID)
+			if strings.TrimSpace(dlg.DialogueID) == "" {
+				return fmt.Errorf("stage %q entity %s dialogue_id cannot be empty", s.Slug, entityID)
+			}
+			if _, exists := dialogues.Get(dlg.DialogueID); !exists {
+				return fmt.Errorf("stage %q entity %s references unknown dialogue %q", s.Slug, entityID, dlg.DialogueID)
+			}
+		}
+	}
+	return nil
 }
 
 func loadArchetypes(root string, items *item.Catalog, reg map[string]componentApplier) (map[string]ArchetypeDef, error) {
@@ -517,6 +558,11 @@ func applyComponents(store *Store, id EntityID, comps map[string]json.RawMessage
 		}
 		if err := apply(store, id, raw); err != nil {
 			return err
+		}
+		if name == "dialogue" {
+			if dlg, ok := Get[DialogueComponent](store, id); ok && strings.TrimSpace(dlg.DialogueID) == "" {
+				return fmt.Errorf("component %q: dialogue_id cannot be empty", name)
+			}
 		}
 	}
 	return nil

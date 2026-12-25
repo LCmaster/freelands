@@ -4,6 +4,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/google/uuid"
 )
@@ -29,6 +30,9 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 	}
 	for _, p := range stg.Players {
 		if p != nil && p.EntityID == evt.EntityID {
+			if sess, ok := g.sessions.getByPlayer(p.ID); ok {
+				g.router.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+			}
 			if progCmp, ok := stage.Get[stage.ProgressionComponent](stg.ECS, evt.EntityID); ok {
 				changed := len(progCmp.State.ActiveSustained) > 0 || progCmp.State.QueuedTechnique != nil
 				clear(progCmp.State.ActiveSustained)
@@ -39,6 +43,12 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 				}
 			}
 			break
+		}
+	}
+	diedIDStr := evt.EntityID.String()
+	for _, sess := range g.sessions.bySession {
+		if sess != nil && sess.activeDialogue != nil && sess.stageID == stg.ID && sess.activeDialogue.NPCEntityID == diedIDStr {
+			g.router.closeActiveDialogue(sess, systems.DialogueEndInvalidTarget)
 		}
 	}
 	g.awardPlayerKillProficiency(stg, evt.KillerEntityID, evt.EntityID, evt.WeaponDiscipline, evt.ActionID)
@@ -114,6 +124,7 @@ func (g *Game) relocateInStage(s *stage.Stage, sess *playerSession, spawn stage.
 	if s == nil || sess == nil || sess.player == nil {
 		return
 	}
+	g.router.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
 	entityID := sess.player.EntityID
 	if err := s.RespawnPlayer(sess.player, spawn); err != nil {
 		g.logger.Error("Failed to respawn player in same stage",
@@ -195,6 +206,7 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 		return
 	}
 
+	g.router.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
 	entityID := sess.player.EntityID
 	recipients := g.router.stageRecipients(evt.FromStage, sess.player.ID)
 	evt.FromStage.RemovePlayer(sess.player.ID)

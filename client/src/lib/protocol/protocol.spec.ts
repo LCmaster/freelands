@@ -970,4 +970,105 @@ describe('shared protocol fixtures', () => {
 			expect(resp.payload.target_id).toBe('66666666-0000-4000-8000-000000000002');
 		}
 	});
+
+	it('encodes and parses dialogue.choose, dialogue.close, dialogue.state, and dialogue.ended', () => {
+		expect(
+			JSON.parse(
+				encodeClientRequest({
+					type: 'request',
+					action: Action.DialogueChoose,
+					request_id: 'd1',
+					payload: {
+						session_id: 'sess-1',
+						npc_id: '11111111-0000-4000-8000-000000000010',
+						node_id: 'greeting',
+						response_id: 'ask_wolves'
+					}
+				})
+			)
+		).toMatchObject({
+			action: 'dialogue.choose',
+			payload: {
+				session_id: 'sess-1',
+				npc_id: '11111111-0000-4000-8000-000000000010',
+				node_id: 'greeting',
+				response_id: 'ask_wolves'
+			}
+		});
+
+		expect(
+			JSON.parse(
+				encodeClientRequest({
+					type: 'request',
+					action: Action.DialogueClose,
+					request_id: 'd2',
+					payload: { session_id: 'sess-1' }
+				})
+			)
+		).toMatchObject({
+			action: 'dialogue.close',
+			payload: { session_id: 'sess-1' }
+		});
+
+		const stateEvt = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'dialogue.state',
+				payload: {
+					session_id: 'sess-1',
+					npc_id: '11111111-0000-4000-8000-000000000010',
+					npc_name: 'Town Informant',
+					node_id: 'greeting',
+					text: 'Keep your blade sharp.',
+					responses: [{ id: 'ask_wolves', text: 'Where are the wolves?' }],
+					is_terminal: false
+				}
+			})
+		);
+		expect(stateEvt?.action).toBe('dialogue.state');
+		if (stateEvt?.action === 'dialogue.state') {
+			expect(stateEvt.payload.responses).toHaveLength(1);
+			expect(stateEvt.payload.is_terminal).toBe(false);
+		}
+
+		const endedEvt = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'dialogue.ended',
+				payload: { session_id: 'sess-1', reason: 'out_of_range' }
+			})
+		);
+		expect(endedEvt?.action).toBe('dialogue.ended');
+		if (endedEvt?.action === 'dialogue.ended') {
+			expect(endedEvt.payload.reason).toBe('out_of_range');
+		}
+
+		// Malformed dialogue events are rejected.
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'dialogue.state',
+					payload: {
+						session_id: '',
+						npc_id: '11111111-0000-4000-8000-000000000010',
+						npc_name: 'Town Informant',
+						node_id: 'greeting',
+						text: 'Bad',
+						responses: [],
+						is_terminal: true
+					}
+				})
+			)
+		).toBeNull();
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'dialogue.ended',
+					payload: { session_id: 'sess-1', reason: '' }
+				})
+			)
+		).toBeNull();
+	});
 });

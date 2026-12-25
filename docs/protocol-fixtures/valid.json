@@ -369,6 +369,88 @@
 		}
 	},
 	{
+		"name": "dialogue_choose_request",
+		"direction": "c2s",
+		"message": {
+			"type": "request",
+			"action": "dialogue.choose",
+			"request_id": "req-dlg-1",
+			"payload": {
+				"session_id": "d4444444-4444-4444-8444-444444444444",
+				"npc_id": "11111111-0000-4000-8000-000000000010",
+				"node_id": "greeting",
+				"response_id": "ask_wolves"
+			}
+		}
+	},
+	{
+		"name": "dialogue_close_request",
+		"direction": "c2s",
+		"message": {
+			"type": "request",
+			"action": "dialogue.close",
+			"request_id": "req-dlg-2",
+			"payload": {
+				"session_id": "d4444444-4444-4444-8444-444444444444"
+			}
+		}
+	},
+	{
+		"name": "dialogue_state_branching",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "dialogue.state",
+			"payload": {
+				"session_id": "d4444444-4444-4444-8444-444444444444",
+				"npc_id": "11111111-0000-4000-8000-000000000010",
+				"npc_name": "Town Informant",
+				"node_id": "greeting",
+				"text": "Keep your blade sharp if you head past the town gate.",
+				"responses": [
+					{
+						"id": "ask_wolves",
+						"text": "Where are the wolves coming from?"
+					},
+					{
+						"id": "leave",
+						"text": "Thanks for the warning."
+					}
+				],
+				"is_terminal": false
+			}
+		}
+	},
+	{
+		"name": "dialogue_state_terminal",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "dialogue.state",
+			"payload": {
+				"session_id": "d5555555-5555-4555-8555-555555555555",
+				"npc_id": "11111111-0000-4000-8000-000000000004",
+				"npc_name": "Town Guard",
+				"node_id": "greeting",
+				"text": "The inn, the outfitter, and the Hall of Contemplation are open.",
+				"responses": [],
+				"is_terminal": true
+			}
+		}
+	},
+	{
+		"name": "dialogue_ended",
+		"direction": "s2c",
+		"message": {
+			"type": "event",
+			"action": "dialogue.ended",
+			"payload": {
+				"session_id": "d4444444-4444-4444-8444-444444444444",
+				"reason": "completed"
+			}
+		}
+	},
+	{
 		"name": "error_response",
 		"direction": "s2c",
 		"message": {

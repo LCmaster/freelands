@@ -5,7 +5,17 @@
       "id": "archive_keeper",
       "name": "Archive Keeper",
       "kind": "npc",
-      "category": "npcs"
+      "category": "npcs",
+      "components": {
+        "interactable": {
+          "action": "npc.talk",
+          "label": "Talk to Archive Keeper",
+          "range": 3.5
+        },
+        "dialogue": {
+          "dialogue_id": "archive_keeper"
+        }
+      }
     }
   ]
 }

@@ -1,0 +1,75 @@
+{
+  "id": "town_informant",
+  "entry_rules": [
+    {
+      "condition": { "type": "always" },
+      "node_id": "greeting"
+    }
+  ],
+  "nodes": {
+    "greeting": {
+      "text": "Keep your blade sharp if you head past the town gate. Wolves have been bold lately, and the innkeeper has his own trouble below decks.",
+      "responses": [
+        {
+          "id": "ask_wolves",
+          "text": "Where are the wolves coming from?",
+          "next_node_id": "wolf_rumor"
+        },
+        {
+          "id": "ask_cellar",
+          "text": "What's happening at the inn?",
+          "next_node_id": "cellar_rumor"
+        },
+        {
+          "id": "veteran_blades",
+          "text": "I know my way around a blade. Anything sharper to share?",
+          "condition": {
+            "type": "discipline_at_least",
+            "discipline_id": "blades",
+            "min_proficiency": 5
+          },
+          "next_node_id": "blades_tip"
+        },
+        {
+          "id": "leave",
+          "text": "Thanks for the warning.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "wolf_rumor": {
+      "text": "Mostly the outskirts north of the gate. Watch for packs near the forest edge before dusk.",
+      "responses": []
+    },
+    "cellar_rumor": {
+      "text": "Rats got into the inn's stores again. If you step through The Inn's east door, you can clear them out.",
+      "responses": [
+        {
+          "id": "back_to_greeting",
+          "text": "Tell me something else.",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "leave_cellar",
+          "text": "I'll keep that in mind.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "blades_tip": {
+      "text": "For someone with steady steel, watch the timing on wolf lunges. Strike clean, recover your footing, and don't waste stamina when a basic swing finishes the job.",
+      "responses": [
+        {
+          "id": "back_from_tip",
+          "text": "Good advice. What else is going on?",
+          "next_node_id": "greeting"
+        },
+        {
+          "id": "leave_tip",
+          "text": "Much appreciated.",
+          "ends_conversation": true
+        }
+      ]
+    }
+  }
+}

@@ -204,6 +204,9 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 func (g *Game) handleDisconnect(sessionID netevents.SessionID) {
 	if g.isStopRequested() || g.faulted.Load() {
 		sess := g.sessions.removeBySession(sessionID)
+		if sess != nil {
+			sess.activeDialogue = nil
+		}
 		g.removePlayerFromStage(sess)
 		return
 	}
@@ -212,6 +215,8 @@ func (g *Game) handleDisconnect(sessionID netevents.SessionID) {
 	if sess == nil {
 		return
 	}
+	// Clear ephemeral dialogue immediately on disconnect; never rely on grace-period entity removal.
+	sess.activeDialogue = nil
 	if sess.player != nil {
 		g.bestEffortSavePlayer(g.stages[sess.stageID], sess.player)
 	}
@@ -225,6 +230,7 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 	if sess == nil || sess.player == nil || sess.state != sessionStateStageLoaded {
 		return
 	}
+	sess.activeDialogue = nil
 
 	s, ok := g.stages[sess.stageID]
 	if !ok {

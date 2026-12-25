@@ -7,13 +7,13 @@
             "kind": "npc",
             "category": "npcs",
             "components": {
-                "interactable": {
-                    "action": "merchant.open",
-                    "label": "Trade with Innkeeper",
-                    "range": 3.5
-                },
                 "dialogue": {
-                    "greeting": "Innkeeper: Welcome! Take a seat by the fire."
+                    "dialogue_id": "innkeeper"
+                },
+                "interactable": {
+                    "action": "npc.talk",
+                    "label": "Talk to Innkeeper",
+                    "range": 3.5
                 }
             }
         }

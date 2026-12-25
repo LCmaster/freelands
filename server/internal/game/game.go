@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/dialogue"
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
@@ -98,6 +99,7 @@ type Game struct {
 	attackSys      *systems.Attack
 	aiSys          *systems.AI
 	damageSys      *systems.Damage
+	dialogueSys    *systems.Dialogue
 	lootSys        *systems.Loot
 	merchantSys    *systems.Merchant
 	consumableSys  *systems.Consumable
@@ -155,7 +157,7 @@ func New(opts Options, bus *events.Bus) *Game {
 	}
 	movementSys := systems.NewMovement()
 	doorSys := systems.NewDoor()
-	dialogueSys := systems.NewDialogue()
+	dialogueSys := systems.NewDialogue(nil)
 	pickupSys := systems.NewPickup()
 	lootSys := systems.NewLoot()
 	consumableSys := systems.NewConsumable()
@@ -192,6 +194,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		attackSys:     attackSys,
 		aiSys:         aiSys,
 		damageSys:     damageSys,
+		dialogueSys:   dialogueSys,
 		lootSys:       lootSys,
 		consumableSys: consumableSys,
 		techniqueSys:  techniqueSys,
@@ -348,9 +351,16 @@ func (g *Game) Start(_ context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load merchant data: %w", err)
 	}
+	dialogueCatalog, err := dialogue.LoadCatalog(g.dataDir)
+	if err != nil {
+		return fmt.Errorf("load dialogue data: %w", err)
+	}
 	catalog, err := stage.LoadCatalog(g.dataDir, itemCatalog)
 	if err != nil {
 		return fmt.Errorf("load world data: %w", err)
+	}
+	if err := stage.ValidateDialogueReferences(catalog, dialogueCatalog); err != nil {
+		return fmt.Errorf("validate dialogue references: %w", err)
 	}
 	defStage, err := catalog.ResolveStage(g.defaultStage)
 	if err != nil {
@@ -358,6 +368,8 @@ func (g *Game) Start(_ context.Context) error {
 	}
 
 	g.items = itemCatalog
+	g.dialogueSys = systems.NewDialogue(dialogueCatalog)
+	g.router.dialogue = g.dialogueSys
 	g.merchantSys = systems.NewMerchant(merchantCatalog)
 	g.router.merchant = g.merchantSys
 	for _, s := range catalog.Stages {
@@ -413,6 +425,8 @@ func (g *Game) subscribeLocked() {
 		onGameplay(g, "door.open", func(e gameevents.DoorOpenRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleDoorOpen),
 		onGameplay(g, "door.close", func(e gameevents.DoorCloseRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleDoorClose),
 		onGameplay(g, "npc.talk", func(e gameevents.NPCTalkRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleNPCTalk),
+		onGameplay(g, "dialogue.choose", func(e gameevents.DialogueChooseRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleDialogueChoose),
+		onGameplay(g, "dialogue.close", func(e gameevents.DialogueCloseRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleDialogueClose),
 		onGameplay(g, "target.attack", func(e gameevents.TargetAttackRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleTargetAttack),
 		onGameplay(g, "item.pickup", func(e gameevents.ItemPickupRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleItemPickup),
 		onGameplay(g, "inventory.equip", func(e gameevents.InventoryEquipRequested) (uuid.UUID, string) { return e.SessionID, e.CorrelationID }, g.router.handleInventoryEquip),
@@ -937,6 +951,7 @@ func (g *Game) step(dt float64) {
 
 	g.events.Flush()
 	clear(g.awardedActions)
+	g.validateActiveDialogues()
 	g.syncContemplationZones()
 	g.broadcastSnapshots()
 }
@@ -1093,6 +1108,29 @@ func (g *Game) awardPlayerKillProficiency(s *stage.Stage, killerID, victimID sta
 		return
 	}
 	g.applyPlayerDisciplineAward(s, player, discCmp)
+}
+
+func (g *Game) validateActiveDialogues() {
+	if g.dialogueSys == nil {
+		return
+	}
+	for _, sess := range g.sessions.bySession {
+		if sess == nil || sess.player == nil || sess.activeDialogue == nil {
+			continue
+		}
+		if !sess.disconnectedAt.IsZero() || sess.state != sessionStateStageLoaded {
+			sess.activeDialogue = nil
+			continue
+		}
+		s, ok := g.stages[sess.stageID]
+		if !ok {
+			g.router.closeActiveDialogue(sess, systems.DialogueEndInvalidTarget)
+			continue
+		}
+		if reason, valid := g.dialogueSys.ValidateActive(s, sess.player.EntityID, sess.activeDialogue); !valid {
+			g.router.closeActiveDialogue(sess, reason)
+		}
+	}
 }
 
 func (g *Game) syncContemplationZones() {

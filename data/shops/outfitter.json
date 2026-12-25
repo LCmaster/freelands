@@ -1,6 +1,7 @@
 {
   "version": 1,
   "merchant_archetype_id": "/characters/humanoids/merchants/shopkeeper",
+  "greeting": "Shop Keeper: Welcome to the Outfitter! Browse my weapons and armor—everything is free while we get settled.",
   "items": [
     {
       "item_id": "/weapons/rusty_dagger",

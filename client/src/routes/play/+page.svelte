@@ -3,6 +3,7 @@
 	import { authSession } from '#lib/auth/session.svelte.ts';
 	import ConnectionOverlay from '#lib/components/play/ConnectionOverlay.svelte';
 	import DeathOverlay from '#lib/components/play/DeathOverlay.svelte';
+	import DialoguePanel from '#lib/components/play/DialoguePanel.svelte';
 	import InventoryPanel from '#lib/components/play/InventoryPanel.svelte';
 	import KnowledgeAtlasModal from '#lib/components/knowledge/KnowledgeAtlasModal.svelte';
 	import LootPanel from '#lib/components/play/LootPanel.svelte';
@@ -80,6 +81,17 @@
 				disabled={world.isDead}
 				onBuy={world.buyOffer}
 				onClose={world.closeShop}
+			/>
+
+			<DialoguePanel
+				open={world.dialogueOpen}
+				npcName={world.dialogueNpcName}
+				text={world.dialogueText}
+				responses={world.dialogueResponses}
+				isTerminal={world.dialogueIsTerminal}
+				disabled={world.isDead}
+				onChoose={world.chooseDialogueResponse}
+				onClose={world.closeDialogue}
 			/>
 
 			<LootPanel

@@ -108,7 +108,9 @@ Client                             Server
 | `chat.message` | `{ text }` | Sends a chat message (`1..256` chars) to the player's **current stage only** |
 | `door.open` | `{ target_id }` | Requests opening (or entering, for portal doors) an interactable door entity within range |
 | `door.close` | `{ target_id }` | Requests closing an open in-stage door entity within range |
-| `npc.talk` | `{ target_id }` | Requests talking to an interactable NPC entity within range |
+| `npc.talk` | `{ target_id }` | Requests initiating a server-authoritative dialogue session with an interactable NPC within range |
+| `dialogue.choose` | `{ session_id, npc_id, node_id, response_id }` | Submits a player response choice for the active dialogue session |
+| `dialogue.close` | `{ session_id }` | Explicitly closes the player's active dialogue session |
 | `target.attack` | `{ target_id }` | Requests initiating continuous melee attacks on an attackable entity within range |
 | `item.pickup` | `{ target_id }` | Requests collecting a pickup-interactable world item entity within range into inventory |
 | `inventory.equip` | `{ slot }` | Requests equipping an equippable item instance from inventory `slot` |
@@ -148,6 +150,8 @@ Client                             Server
 | `response` | `technique.toggle` | Reliable | `{ technique_id, active }` |
 | `response` | `technique.use` | Reliable | `{ technique_id, queued?, active?, cooldown_ms?, restored_health? }` |
 | `response` | `contemplation.open` | Reliable | `{ target_id, success, message? }` |
+| `event` | `dialogue.state` | Reliable | `{ session_id, npc_id, npc_name, node_id, text, responses: [{ id, text }], is_terminal }` |
+| `event` | `dialogue.ended` | Reliable | `{ session_id, reason }` (`completed`, `closed`, `out_of_range`, `interrupted`, `invalid_target`) |
 | `response` | `container.open` / `container.take` | Reliable | `{ target_id, name, items[] }` |
 | `response` | `merchant.open` / `merchant.buy` | Reliable | `{ target_id, name, greeting?, offers[] }` |
 | `event` | `entity.died` | Reliable | `{ stage_id, entity_id, killer_id? }` |

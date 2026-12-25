@@ -1,5 +1,6 @@
 import { Action } from './actions';
 import {
+	isDialogueResponseOptionSnapshot,
 	isDisciplineMasterySnapshot,
 	isEntitySnapshot,
 	isEquippedTechniqueStatusSnapshot,
@@ -468,6 +469,57 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 						target_id: p.target_id,
 						success: p.success,
 						...(p.message !== undefined ? { message: p.message } : {})
+					}
+				},
+				reqId
+			);
+
+		case Action.DialogueState:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.session_id) ||
+				!isNonEmptyString(p.npc_id) ||
+				typeof p.npc_name !== 'string' ||
+				!isNonEmptyString(p.node_id) ||
+				typeof p.text !== 'string' ||
+				!Array.isArray(p.responses) ||
+				!p.responses.every(isDialogueResponseOptionSnapshot) ||
+				typeof p.is_terminal !== 'boolean'
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.DialogueState,
+					payload: {
+						session_id: p.session_id,
+						npc_id: p.npc_id,
+						npc_name: p.npc_name,
+						node_id: p.node_id,
+						text: p.text,
+						responses: p.responses,
+						is_terminal: p.is_terminal
+					}
+				},
+				reqId
+			);
+
+		case Action.DialogueEnded:
+			if (
+				parsed.type !== 'event' ||
+				!isNonEmptyString(p.session_id) ||
+				!isNonEmptyString(p.reason)
+			) {
+				return null;
+			}
+			return withReqId(
+				{
+					type: 'event',
+					action: Action.DialogueEnded,
+					payload: {
+						session_id: p.session_id,
+						reason: p.reason
 					}
 				},
 				reqId

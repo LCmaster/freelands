@@ -13,7 +13,7 @@
           "range": 3.5
         },
         "dialogue": {
-          "greeting": "Town Guard: Stay safe, traveler."
+          "dialogue_id": "town_guard"
         }
       }
     }

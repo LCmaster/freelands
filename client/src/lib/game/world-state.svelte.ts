@@ -13,6 +13,7 @@ import { GameConnection } from '#lib/net/connection.ts';
 import {
 	Action,
 	ErrorCode,
+	type DialogueResponseOptionSnapshot,
 	type EntitySnapshot,
 	type InteractAction,
 	type InventorySlotSnapshot,
@@ -57,6 +58,14 @@ export class WorldController {
 	lootTargetId = $state('');
 	lootName = $state('');
 	lootItems = $state<InventorySlotSnapshot[]>([]);
+	dialogueOpen = $state(false);
+	dialogueSessionId = $state('');
+	dialogueNpcId = $state('');
+	dialogueNpcName = $state('');
+	dialogueNodeId = $state('');
+	dialogueText = $state('');
+	dialogueResponses = $state<DialogueResponseOptionSnapshot[]>([]);
+	dialogueIsTerminal = $state(false);
 	inventoryOpen = $state(false);
 	knowledgeOpen = $state(false);
 	knowledgeTab = $state<'graph' | 'loadout'>('graph');
@@ -159,6 +168,7 @@ export class WorldController {
 		this.tick = 0;
 		this.isDead = false;
 		this.shopOpen = false;
+		this.clearDialogueState();
 		this.knowledgeOpen = false;
 		this.progression = null;
 		this.techniqueCooldownDeadlines = {};
@@ -239,6 +249,44 @@ export class WorldController {
 		this.lootOpen = false;
 	};
 
+	chooseDialogueResponse = (responseId: string): void => {
+		if (
+			this.status !== 'in_stage' ||
+			this.isDead ||
+			!this.dialogueOpen ||
+			!this.dialogueSessionId ||
+			!this.dialogueNpcId ||
+			!this.dialogueNodeId
+		) {
+			return;
+		}
+		this.connection.sendDialogueChoose(
+			this.dialogueSessionId,
+			this.dialogueNpcId,
+			this.dialogueNodeId,
+			responseId
+		);
+	};
+
+	closeDialogue = (): void => {
+		const activeSessionId = this.dialogueSessionId;
+		this.clearDialogueState();
+		if (activeSessionId && this.status === 'in_stage' && !this.isDead) {
+			this.connection.sendDialogueClose(activeSessionId);
+		}
+	};
+
+	private clearDialogueState(): void {
+		this.dialogueOpen = false;
+		this.dialogueSessionId = '';
+		this.dialogueNpcId = '';
+		this.dialogueNpcName = '';
+		this.dialogueNodeId = '';
+		this.dialogueText = '';
+		this.dialogueResponses = [];
+		this.dialogueIsTerminal = false;
+	}
+
 	move = (x: number, z: number): void => {
 		if (this.status !== 'in_stage' || this.isDead) return;
 		this.shopOpen = false;
@@ -295,6 +343,8 @@ export class WorldController {
 		if (event.key === 'Escape') {
 			if (this.knowledgeOpen) {
 				this.knowledgeOpen = false;
+			} else if (this.dialogueOpen) {
+				this.closeDialogue();
 			} else if (this.lootOpen) {
 				this.lootOpen = false;
 			} else if (this.shopOpen) {
@@ -322,6 +372,7 @@ export class WorldController {
 			this.status === 'in_stage' &&
 			!this.isDead &&
 			!this.knowledgeOpen &&
+			!this.dialogueOpen &&
 			!this.inventoryOpen &&
 			!this.shopOpen &&
 			!this.lootOpen
@@ -441,6 +492,7 @@ export class WorldController {
 	private resetTransientConnectionState(): void {
 		this.isDead = false;
 		this.shopOpen = false;
+		this.clearDialogueState();
 		this.knowledgeOpen = false;
 		this.progressionFeedback = '';
 		this.attackTargetId = '';
@@ -505,6 +557,7 @@ export class WorldController {
 				this.lootOpen = false;
 				this.lootTargetId = '';
 				this.lootItems = [];
+				this.clearDialogueState();
 				this.status = 'loading_stage';
 				this.addLog('system', 'System', `Loading ${msg.payload.stage_name}...`);
 				this.connection.sendStageLoaded(msg.payload.stage_id);
@@ -663,6 +716,34 @@ export class WorldController {
 				this.lootItems = msg.payload.items;
 				this.lootOpen = msg.action === Action.ContainerOpen ? true : msg.payload.items.length > 0;
 				this.shopOpen = false;
+				if (msg.action === Action.ContainerOpen) {
+					this.clearDialogueState();
+				}
+				break;
+
+			case Action.DialogueState:
+				this.shopOpen = false;
+				this.lootOpen = false;
+				this.dialogueSessionId = msg.payload.session_id;
+				this.dialogueNpcId = msg.payload.npc_id;
+				this.dialogueNpcName = msg.payload.npc_name;
+				this.dialogueNodeId = msg.payload.node_id;
+				this.dialogueText = msg.payload.text;
+				this.dialogueResponses = msg.payload.responses;
+				this.dialogueIsTerminal = msg.payload.is_terminal;
+				this.dialogueOpen = true;
+				break;
+
+			case Action.DialogueEnded:
+				if (this.dialogueSessionId && msg.payload.session_id !== this.dialogueSessionId) {
+					break;
+				}
+				if (msg.payload.reason === 'completed' && this.dialogueIsTerminal && this.dialogueOpen) {
+					// Keep informational/terminal node visible until the player clicks Close.
+					this.dialogueSessionId = '';
+				} else {
+					this.clearDialogueState();
+				}
 				break;
 
 			case Action.InventoryUse:
@@ -708,7 +789,6 @@ export class WorldController {
 
 			case Action.DoorOpen:
 			case Action.DoorClose:
-			case Action.NPCTalk:
 				this.addLog(
 					msg.payload.success ? 'system' : 'error',
 					'Interact',
@@ -716,10 +796,17 @@ export class WorldController {
 				);
 				break;
 
+			case Action.NPCTalk:
+				if (!msg.payload.success) {
+					this.addLog('error', 'Interact', msg.payload.message || 'Cannot talk right now.');
+				}
+				break;
+
 			case Action.ContemplationOpen:
 				if (msg.payload.success) {
 					this.shopOpen = false;
 					this.lootOpen = false;
+					this.clearDialogueState();
 					this.inventoryOpen = false;
 					this.knowledgeTab = 'loadout';
 					this.knowledgeOpen = true;
@@ -796,6 +883,7 @@ export class WorldController {
 			}
 			this.isDead = true;
 			this.shopOpen = false;
+			this.clearDialogueState();
 			return;
 		}
 		if (entityId !== this.localEntityId) {
@@ -841,14 +929,12 @@ export class WorldController {
 		}
 		if (action === Action.MerchantOpen) {
 			this.shopGreeting = greeting ?? '';
-			if (greeting) {
-				this.addLog('system', 'Interact', greeting);
-			}
 		} else if (greeting) {
 			this.shopGreeting = greeting;
 		}
 		this.merchantOffers = offers;
 		this.shopOpen = true;
 		this.lootOpen = false;
+		this.clearDialogueState();
 	}
 }

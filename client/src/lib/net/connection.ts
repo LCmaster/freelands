@@ -134,6 +134,32 @@ export class GameConnection {
 		});
 	}
 
+	sendDialogueChoose(
+		sessionId: string,
+		npcId: string,
+		nodeId: string,
+		responseId: string
+	): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.DialogueChoose,
+			payload: {
+				session_id: sessionId,
+				npc_id: npcId,
+				node_id: nodeId,
+				response_id: responseId
+			}
+		});
+	}
+
+	sendDialogueClose(sessionId: string): string | null {
+		return this.send({
+			type: 'request',
+			action: Action.DialogueClose,
+			payload: { session_id: sessionId }
+		});
+	}
+
 	sendEquip(slot: number): string | null {
 		return this.send({
 			type: 'request',

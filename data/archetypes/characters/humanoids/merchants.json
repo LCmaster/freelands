@@ -5,7 +5,17 @@
       "id": "shopkeeper",
       "name": "Shopkeeper",
       "kind": "npc",
-      "category": "npcs"
+      "category": "npcs",
+      "components": {
+        "dialogue": {
+          "dialogue_id": "shopkeeper"
+        },
+        "interactable": {
+          "action": "npc.talk",
+          "label": "Talk to Shop Keeper",
+          "range": 3.5
+        }
+      }
     }
   ]
 }

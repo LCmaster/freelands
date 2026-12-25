@@ -17,11 +17,13 @@ type MerchantOfferDef struct {
 type MerchantCatalogFile struct {
 	Version             int                `json:"version"`
 	MerchantArchetypeID string             `json:"merchant_archetype_id"`
+	Greeting            string             `json:"greeting,omitempty"`
 	Offers              []MerchantOfferDef `json:"items"`
 }
 
 type MerchantDefinition struct {
 	ArchetypeID string
+	Greeting    string
 	Offers      []MerchantOfferDef
 }
 
@@ -97,6 +99,7 @@ func LoadMerchantCatalog(configuredDir string, items *Catalog) (*MerchantCatalog
 		copy(offersCopy, file.Offers)
 		defs[file.MerchantArchetypeID] = MerchantDefinition{
 			ArchetypeID: file.MerchantArchetypeID,
+			Greeting:    strings.TrimSpace(file.Greeting),
 			Offers:      offersCopy,
 		}
 		return nil
