@@ -52,6 +52,26 @@ func setupQuestGame(t *testing.T, customCatalog *quest.Catalog, questStoreOverri
 		qStore = character.NewMemoryQuestStore(memItems)
 	}
 
+	mergedCatalog := customCatalog
+	if customCatalog != nil {
+		itemCat, err := item.LoadCatalog("../../../data")
+		if err != nil {
+			t.Fatalf("item.LoadCatalog: %v", err)
+		}
+		baseCatalog, err := quest.LoadCatalog("../../../data", itemCat, func(string) bool { return true })
+		if err != nil {
+			t.Fatalf("quest.LoadCatalog: %v", err)
+		}
+		defs := make(map[quest.QuestID]quest.Definition, len(baseCatalog.Definitions)+len(customCatalog.Definitions))
+		for id, def := range baseCatalog.Definitions {
+			defs[id] = def
+		}
+		for id, def := range customCatalog.Definitions {
+			defs[id] = def
+		}
+		mergedCatalog = &quest.Catalog{Definitions: defs}
+	}
+
 	g := New(Options{
 		TickRateHz:       20,
 		DataDir:          "../../../data",
@@ -60,7 +80,7 @@ func setupQuestGame(t *testing.T, customCatalog *quest.Catalog, questStoreOverri
 		CharacterRepo:    charRepo,
 		ProgressionStore: character.NewMemoryProgressionStore(),
 		QuestStore:       qStore,
-		QuestCatalog:     customCatalog,
+		QuestCatalog:     mergedCatalog,
 	}, bus)
 	if err := g.Start(ctx); err != nil {
 		t.Fatalf("Game.Start: %v", err)

@@ -36,7 +36,7 @@
       "archetype_id": "/creatures/wildlife/rat",
       "name": "Cellar Rat",
       "capacity": 5,
-      "min_capacity": 0,
+      "min_capacity": 1,
       "radius": 3,
       "respawn_interval": "30s",
       "components": {

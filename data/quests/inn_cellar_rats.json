@@ -1,0 +1,29 @@
+{
+  "id": "inn_cellar_rats",
+  "title": "Cellar Rat Problem",
+  "description": "Rats have overrun the cellar beneath The Inn. Slay at least five cellar rats and bring ten Rat Tails to the Innkeeper as proof.",
+  "repeatable": false,
+  "turn_in_target_id": "/characters/humanoids/inn/innkeeper",
+  "objectives": [
+    {
+      "id": "kill_cellar_rats",
+      "type": "kill",
+      "description": "Slay cellar rats beneath The Inn",
+      "target_archetype_id": "/creatures/wildlife/rat",
+      "required_count": 5
+    },
+    {
+      "id": "deliver_rat_tails",
+      "type": "deliver",
+      "description": "Deliver Rat Tails to the Innkeeper",
+      "item_def_id": "/materials/rat_tail",
+      "required_count": 10
+    }
+  ],
+  "rewards": [
+    {
+      "item_def_id": "/currency/gold_coin",
+      "quantity": 50
+    }
+  ]
+}

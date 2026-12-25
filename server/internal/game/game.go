@@ -383,6 +383,12 @@ func (g *Game) Start(_ context.Context) error {
 			return fmt.Errorf("load quest data: %w", err)
 		}
 	}
+	if err := dialogueCatalog.ValidateQuestReferences(func(id string) bool {
+		_, ok := questCatalog.Get(quest.QuestID(id))
+		return ok
+	}); err != nil {
+		return fmt.Errorf("validate dialogue quest references: %w", err)
+	}
 	defStage, err := catalog.ResolveStage(g.defaultStage)
 	if err != nil {
 		return fmt.Errorf("resolve default stage %q: %w", g.defaultStage, err)
@@ -394,6 +400,7 @@ func (g *Game) Start(_ context.Context) error {
 	g.router.quest = g.questSys
 	g.router.questCatalog = questCatalog
 	g.dialogueSys = systems.NewDialogue(dialogueCatalog)
+	g.dialogueSys.QuestSys = g.questSys
 	g.router.dialogue = g.dialogueSys
 	g.merchantSys = systems.NewMerchant(merchantCatalog)
 	g.router.merchant = g.merchantSys

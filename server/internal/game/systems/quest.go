@@ -134,6 +134,109 @@ func recomputeInventoryObjectives(def quest.Definition, prog *quest.Progress, in
 	return changed
 }
 
+func aggregateDeliveryRequirements(def quest.Definition) ([]item.ItemDefinitionID, map[item.ItemDefinitionID]int32) {
+	deliverTotals := make(map[item.ItemDefinitionID]int32)
+	var deliverIDs []item.ItemDefinitionID
+	for _, obj := range def.Objectives {
+		if obj.Type != quest.ObjectiveDeliver {
+			continue
+		}
+		if _, seen := deliverTotals[obj.ItemDefID]; !seen {
+			deliverIDs = append(deliverIDs, obj.ItemDefID)
+		}
+		deliverTotals[obj.ItemDefID] += obj.RequiredCount
+	}
+	slices.Sort(deliverIDs)
+	return deliverIDs, deliverTotals
+}
+
+func hasDeliveryItems(inv stage.InventoryComponent, deliverIDs []item.ItemDefinitionID, deliverTotals map[item.ItemDefinitionID]int32) bool {
+	for _, defID := range deliverIDs {
+		if inv.TotalQuantity(defID) < deliverTotals[defID] {
+			return false
+		}
+	}
+	return true
+}
+
+// IsAvailable reports whether the player may currently accept questID.
+// Missing definitions or inconsistent statuses conservatively return false.
+func (q *Quest) IsAvailable(s *stage.Stage, p *stage.Player, questID quest.QuestID) bool {
+	if q == nil || q.catalog == nil || p == nil {
+		return false
+	}
+	def, ok := q.catalog.Get(questID)
+	if !ok {
+		return false
+	}
+	state := playerQuestState(s, p)
+	existing, exists := state.Quests[questID]
+	if !exists || existing == nil {
+		return true
+	}
+	switch existing.Status {
+	case quest.StatusActive:
+		return false
+	case quest.StatusCompleted:
+		return def.Repeatable
+	case quest.StatusAbandoned:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsActive reports whether the player currently has questID active.
+func (q *Quest) IsActive(s *stage.Stage, p *stage.Player, questID quest.QuestID) bool {
+	if q == nil || q.catalog == nil || p == nil {
+		return false
+	}
+	if _, ok := q.catalog.Get(questID); !ok {
+		return false
+	}
+	state := playerQuestState(s, p)
+	existing, exists := state.Quests[questID]
+	return exists && existing != nil && existing.Status == quest.StatusActive
+}
+
+// IsReadyToTurnIn reports whether questID is active, has not granted rewards,
+// and satisfies all objectives including live carried-inventory requirements.
+func (q *Quest) IsReadyToTurnIn(s *stage.Stage, p *stage.Player, questID quest.QuestID) bool {
+	if q == nil || q.catalog == nil || p == nil {
+		return false
+	}
+	def, ok := q.catalog.Get(questID)
+	if !ok {
+		return false
+	}
+	state := playerQuestState(s, p)
+	existing, exists := state.Quests[questID]
+	if !exists || existing == nil || existing.Status != quest.StatusActive || existing.RewardGranted {
+		return false
+	}
+	checkProg := existing.Clone()
+	inv := carriedInventory(s, p)
+	recomputeInventoryObjectives(def, checkProg, inv)
+	if !checkProg.IsComplete(def) {
+		return false
+	}
+	deliverIDs, deliverTotals := aggregateDeliveryRequirements(def)
+	return hasDeliveryItems(inv, deliverIDs, deliverTotals)
+}
+
+// IsCompleted reports whether the player has completed questID.
+func (q *Quest) IsCompleted(s *stage.Stage, p *stage.Player, questID quest.QuestID) bool {
+	if q == nil || q.catalog == nil || p == nil {
+		return false
+	}
+	if _, ok := q.catalog.Get(questID); !ok {
+		return false
+	}
+	state := playerQuestState(s, p)
+	existing, exists := state.Quests[questID]
+	return exists && existing != nil && existing.Status == quest.StatusCompleted
+}
+
 // Accept validates quest acceptance and builds the candidate active Progress without mutating live state.
 // Call CommitProgress after persistence succeeds.
 func (q *Quest) Accept(s *stage.Stage, p *stage.Player, questID quest.QuestID, now time.Time) (*quest.Progress, error) {
@@ -271,23 +374,9 @@ func (q *Quest) PrepareTurnIn(s *stage.Stage, p *stage.Player, questID quest.Que
 	}
 
 	// Aggregate delivery requirements by item definition ID.
-	deliverTotals := make(map[item.ItemDefinitionID]int32)
-	var deliverIDs []item.ItemDefinitionID
-	for _, obj := range def.Objectives {
-		if obj.Type != quest.ObjectiveDeliver {
-			continue
-		}
-		if _, seen := deliverTotals[obj.ItemDefID]; !seen {
-			deliverIDs = append(deliverIDs, obj.ItemDefID)
-		}
-		deliverTotals[obj.ItemDefID] += obj.RequiredCount
-	}
-	slices.Sort(deliverIDs)
-
-	for _, defID := range deliverIDs {
-		if simInv.TotalQuantity(defID) < deliverTotals[defID] {
-			return TurnInPlan{}, quest.ErrInsufficientDeliveryItems
-		}
+	deliverIDs, deliverTotals := aggregateDeliveryRequirements(def)
+	if !hasDeliveryItems(simInv, deliverIDs, deliverTotals) {
+		return TurnInPlan{}, quest.ErrInsufficientDeliveryItems
 	}
 
 	for _, defID := range deliverIDs {

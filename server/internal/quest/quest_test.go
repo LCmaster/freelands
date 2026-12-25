@@ -15,13 +15,16 @@ func TestLoadCatalogFromDataDir(t *testing.T) {
 		t.Fatalf("item.LoadCatalog failed: %v", err)
 	}
 	archExists := func(id string) bool {
-		return id == "/creatures/wildlife/wolf" || id == "/creatures/wildlife/rat" || id == "/creatures/wildlife/rabbit"
+		return id == "/creatures/wildlife/wolf" ||
+			id == "/creatures/wildlife/rat" ||
+			id == "/creatures/wildlife/rabbit" ||
+			id == "/characters/humanoids/inn/innkeeper"
 	}
 	cat, err := LoadCatalog("../../../data", items, archExists)
 	if err != nil {
 		t.Fatalf("LoadCatalog failed: %v", err)
 	}
-	for _, id := range []QuestID{"forest_wolf_cull", "pelt_shipment"} {
+	for _, id := range []QuestID{"forest_wolf_cull", "pelt_shipment", "inn_cellar_rats"} {
 		def, ok := cat.Get(id)
 		if !ok {
 			t.Fatalf("expected quest %q in catalog", id)
@@ -29,6 +32,10 @@ func TestLoadCatalogFromDataDir(t *testing.T) {
 		if def.Repeatable {
 			t.Fatalf("expected quest %q to be one-time (repeatable: false)", id)
 		}
+	}
+	rats, _ := cat.Get("inn_cellar_rats")
+	if rats.TurnInTargetID != "/characters/humanoids/inn/innkeeper" {
+		t.Fatalf("expected inn_cellar_rats turn_in_target_id innkeeper, got %q", rats.TurnInTargetID)
 	}
 }
 

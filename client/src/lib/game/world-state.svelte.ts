@@ -783,14 +783,24 @@ export class WorldController {
 				this.quests = msg.payload.quests;
 				break;
 
-			case Action.QuestUpdated:
+			case Action.QuestUpdated: {
+				const prev = this.quests.find((q) => q.quest_id === msg.payload.quest.quest_id);
 				this.upsertQuest(msg.payload.quest);
+				if (msg.payload.quest.status === 'active' && (!prev || prev.status === 'abandoned')) {
+					this.addLog('system', 'Quest', `Accepted ${msg.payload.quest.title}.`);
+				}
 				break;
+			}
 
-			case Action.QuestCompleted:
+			case Action.QuestCompleted: {
 				this.upsertQuest(msg.payload.quest);
-				this.addLog('system', 'Quest', `Completed ${msg.payload.quest.title}.`);
+				const rewardText =
+					msg.payload.quest.rewards.length > 0
+						? ` (${msg.payload.quest.rewards.map((r) => `${r.quantity}× ${r.name}`).join(', ')})`
+						: '';
+				this.addLog('system', 'Quest', `Completed ${msg.payload.quest.title}${rewardText}.`);
 				break;
+			}
 
 			case Action.QuestAbandoned:
 				this.upsertQuest(msg.payload.quest);

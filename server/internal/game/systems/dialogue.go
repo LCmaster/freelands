@@ -6,6 +6,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/dialogue"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/quest"
 	"github.com/google/uuid"
 )
 
@@ -41,7 +42,8 @@ type DialogueView struct {
 }
 
 type Dialogue struct {
-	catalog *dialogue.Catalog
+	catalog  *dialogue.Catalog
+	QuestSys *Quest
 }
 
 func NewDialogue(cat *dialogue.Catalog) *Dialogue {
@@ -52,11 +54,54 @@ func (d *Dialogue) Name() string {
 	return "dialogue"
 }
 
-func evalContextForActor(s *stage.Stage, actorID stage.EntityID) dialogue.EvalContext {
+type playerQuestEvaluator struct {
+	questSys *Quest
+	stage    *stage.Stage
+	player   *stage.Player
+}
+
+func (e playerQuestEvaluator) IsQuestAvailable(questID string) bool {
+	return e.questSys.IsAvailable(e.stage, e.player, quest.QuestID(questID))
+}
+
+func (e playerQuestEvaluator) IsQuestActive(questID string) bool {
+	return e.questSys.IsActive(e.stage, e.player, quest.QuestID(questID))
+}
+
+func (e playerQuestEvaluator) IsQuestReadyToTurnIn(questID string) bool {
+	return e.questSys.IsReadyToTurnIn(e.stage, e.player, quest.QuestID(questID))
+}
+
+func (e playerQuestEvaluator) IsQuestCompleted(questID string) bool {
+	return e.questSys.IsCompleted(e.stage, e.player, quest.QuestID(questID))
+}
+
+func findPlayerByEntity(s *stage.Stage, entityID stage.EntityID) *stage.Player {
+	if s == nil || entityID == uuid.Nil {
+		return nil
+	}
+	for _, p := range s.Players {
+		if p != nil && p.EntityID == entityID {
+			return p
+		}
+	}
+	return nil
+}
+
+func (d *Dialogue) evalContextForActor(s *stage.Stage, actorID stage.EntityID) dialogue.EvalContext {
 	var ctx dialogue.EvalContext
 	if s != nil && s.ECS != nil {
 		if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, actorID); ok {
 			ctx.Disciplines = discCmp.Disciplines
+		}
+	}
+	if d != nil && d.QuestSys != nil {
+		if p := findPlayerByEntity(s, actorID); p != nil {
+			ctx.Quests = playerQuestEvaluator{
+				questSys: d.QuestSys,
+				stage:    s,
+				player:   p,
+			}
 		}
 	}
 	return ctx
@@ -90,7 +135,7 @@ func (d *Dialogue) Start(s *stage.Stage, actorID, targetID stage.EntityID) (*Act
 		return nil, DialogueView{}, fmt.Errorf("%w: dialogue %q not found", stage.ErrNotInteractable, dlgCmp.DialogueID)
 	}
 
-	evalCtx := evalContextForActor(s, actorID)
+	evalCtx := d.evalContextForActor(s, actorID)
 	nodeID, node, ok := def.SelectEntryNode(evalCtx)
 	if !ok {
 		return nil, DialogueView{}, fmt.Errorf("%w: dialogue %q has no matching entry rule", stage.ErrNotInteractable, def.ID)
@@ -125,59 +170,90 @@ type DialogueChooseResult struct {
 	View        *DialogueView
 	EndedReason string
 	Action      dialogue.ActionType
+	QuestID     string
 }
 
-func (d *Dialogue) Choose(
+// ValidateChoice verifies the active session, NPC interactability, and that responseID
+// exists on the current node with its condition satisfied against current authoritative state.
+func (d *Dialogue) ValidateChoice(
 	s *stage.Stage,
 	actorID stage.EntityID,
 	active *ActiveDialogueSession,
 	sessionID string,
 	npcID stage.EntityID,
 	nodeID, responseID string,
+) (dialogue.Response, error) {
+	if active == nil {
+		return dialogue.Response{}, ErrNoActiveDialogue
+	}
+	if active.SessionID != sessionID || active.NPCEntityID != npcID.String() || active.CurrentNodeID != nodeID {
+		return dialogue.Response{}, ErrDialogueSessionMismatch
+	}
+	if d == nil || d.catalog == nil {
+		return dialogue.Response{}, fmt.Errorf("%w: dialogue catalog unavailable", stage.ErrNotInteractable)
+	}
+	if err := s.ResolveInteractable(actorID, npcID, stage.ActionNPCTalk); err != nil {
+		return dialogue.Response{}, err
+	}
+	if stage.Has[stage.DeathComponent](s.ECS, npcID) {
+		return dialogue.Response{}, fmt.Errorf("%w: target is dead", stage.ErrNotInteractable)
+	}
+	dlgCmp, hasDialogue := stage.Get[stage.DialogueComponent](s.ECS, npcID)
+	if !hasDialogue || dlgCmp.DialogueID != active.DialogueID {
+		return dialogue.Response{}, fmt.Errorf("%w: target dialogue changed", stage.ErrNotInteractable)
+	}
+	def, ok := d.catalog.Get(active.DialogueID)
+	if !ok {
+		return dialogue.Response{}, fmt.Errorf("%w: dialogue %q not found", stage.ErrNotInteractable, active.DialogueID)
+	}
+
+	evalCtx := d.evalContextForActor(s, actorID)
+	resp, ok := def.FindResponse(active.CurrentNodeID, responseID, evalCtx)
+	if !ok {
+		return dialogue.Response{}, ErrDialogueResponseUnavailable
+	}
+	return resp, nil
+}
+
+// AdvanceChoice transitions the active dialogue session according to resp using a fresh
+// evaluation context so post-action quest/inventory state is reflected in the next node.
+func (d *Dialogue) AdvanceChoice(
+	s *stage.Stage,
+	actorID stage.EntityID,
+	active *ActiveDialogueSession,
+	npcID stage.EntityID,
+	resp dialogue.Response,
 ) (DialogueChooseResult, error) {
 	if active == nil {
 		return DialogueChooseResult{}, ErrNoActiveDialogue
 	}
-	if active.SessionID != sessionID || active.NPCEntityID != npcID.String() || active.CurrentNodeID != nodeID {
-		return DialogueChooseResult{}, ErrDialogueSessionMismatch
-	}
 	if d == nil || d.catalog == nil {
 		return DialogueChooseResult{}, fmt.Errorf("%w: dialogue catalog unavailable", stage.ErrNotInteractable)
-	}
-	if err := s.ResolveInteractable(actorID, npcID, stage.ActionNPCTalk); err != nil {
-		return DialogueChooseResult{}, err
-	}
-	if stage.Has[stage.DeathComponent](s.ECS, npcID) {
-		return DialogueChooseResult{}, fmt.Errorf("%w: target is dead", stage.ErrNotInteractable)
-	}
-	dlgCmp, hasDialogue := stage.Get[stage.DialogueComponent](s.ECS, npcID)
-	if !hasDialogue || dlgCmp.DialogueID != active.DialogueID {
-		return DialogueChooseResult{}, fmt.Errorf("%w: target dialogue changed", stage.ErrNotInteractable)
 	}
 	def, ok := d.catalog.Get(active.DialogueID)
 	if !ok {
 		return DialogueChooseResult{}, fmt.Errorf("%w: dialogue %q not found", stage.ErrNotInteractable, active.DialogueID)
 	}
 
-	evalCtx := evalContextForActor(s, actorID)
-	resp, ok := def.FindResponse(active.CurrentNodeID, responseID, evalCtx)
-	if !ok {
-		return DialogueChooseResult{}, ErrDialogueResponseUnavailable
-	}
 	if resp.Action == dialogue.ActionOpenMerchant {
 		return DialogueChooseResult{
 			EndedReason: DialogueEndCompleted,
 			Action:      resp.Action,
 		}, nil
 	}
-	if resp.EndsConversation {
-		return DialogueChooseResult{EndedReason: DialogueEndCompleted}, nil
+	if resp.EndsConversation || resp.NextNodeID == "" {
+		return DialogueChooseResult{
+			EndedReason: DialogueEndCompleted,
+			Action:      resp.Action,
+			QuestID:     resp.QuestID,
+		}, nil
 	}
 
 	nextNode, ok := def.Nodes[resp.NextNodeID]
 	if !ok {
 		return DialogueChooseResult{}, fmt.Errorf("%w: next dialogue node %q not found", stage.ErrNotInteractable, resp.NextNodeID)
 	}
+	evalCtx := d.evalContextForActor(s, actorID)
 	avail, _ := def.AvailableResponses(resp.NextNodeID, evalCtx)
 	isTerminal := len(avail) == 0
 
@@ -194,6 +270,8 @@ func (d *Dialogue) Choose(
 		return DialogueChooseResult{
 			View:        view,
 			EndedReason: DialogueEndCompleted,
+			Action:      resp.Action,
+			QuestID:     resp.QuestID,
 		}, nil
 	}
 	nextSession := &ActiveDialogueSession{
@@ -205,7 +283,56 @@ func (d *Dialogue) Choose(
 	return DialogueChooseResult{
 		NextSession: nextSession,
 		View:        view,
+		Action:      resp.Action,
+		QuestID:     resp.QuestID,
 	}, nil
+}
+
+func (d *Dialogue) Choose(
+	s *stage.Stage,
+	actorID stage.EntityID,
+	active *ActiveDialogueSession,
+	sessionID string,
+	npcID stage.EntityID,
+	nodeID, responseID string,
+) (DialogueChooseResult, error) {
+	resp, err := d.ValidateChoice(s, actorID, active, sessionID, npcID, nodeID, responseID)
+	if err != nil {
+		return DialogueChooseResult{}, err
+	}
+	return d.AdvanceChoice(s, actorID, active, npcID, resp)
+}
+
+// RefreshView re-evaluates available responses for the active session's current node.
+func (d *Dialogue) RefreshView(s *stage.Stage, actorID stage.EntityID, active *ActiveDialogueSession) (DialogueView, bool) {
+	if d == nil || d.catalog == nil || active == nil {
+		return DialogueView{}, false
+	}
+	if _, ok := d.ValidateActive(s, actorID, active); !ok {
+		return DialogueView{}, false
+	}
+	npcID, err := uuid.Parse(active.NPCEntityID)
+	if err != nil || npcID == uuid.Nil {
+		return DialogueView{}, false
+	}
+	def, ok := d.catalog.Get(active.DialogueID)
+	if !ok {
+		return DialogueView{}, false
+	}
+	node, ok := def.Nodes[active.CurrentNodeID]
+	if !ok {
+		return DialogueView{}, false
+	}
+	avail, _ := def.AvailableResponses(active.CurrentNodeID, d.evalContextForActor(s, actorID))
+	return DialogueView{
+		SessionID:   active.SessionID,
+		NPCEntityID: npcID,
+		NPCName:     resolveNPCName(s, npcID),
+		NodeID:      active.CurrentNodeID,
+		Text:        node.Text,
+		Responses:   avail,
+		IsTerminal:  len(avail) == 0,
+	}, true
 }
 
 func (d *Dialogue) ValidateActive(s *stage.Stage, actorID stage.EntityID, active *ActiveDialogueSession) (string, bool) {

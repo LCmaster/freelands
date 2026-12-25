@@ -289,6 +289,28 @@ func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
 	r.notifyInteractionResolved(s, sess, entityArchetypeID(s, evt.TargetID))
 }
 
+func (r *router) refreshActiveDialogue(s *stage.Stage, sess *playerSession) {
+	if r.dialogue == nil || sess == nil || sess.activeDialogue == nil {
+		return
+	}
+	view, ok := r.dialogue.RefreshView(s, sess.player.EntityID, sess.activeDialogue)
+	if !ok {
+		return
+	}
+	r.publishDialogueState(sess, view)
+	if view.IsTerminal {
+		dlgID := sess.activeDialogue.SessionID
+		sess.activeDialogue = nil
+		if sess.disconnectedAt.IsZero() && r.bus != nil {
+			r.bus.Publish(gameevents.DialogueEnded{
+				SessionID:         sess.sessionID,
+				DialogueSessionID: dlgID,
+				Reason:            systems.DialogueEndCompleted,
+			})
+		}
+	}
+}
+
 func (r *router) handleDialogueChoose(evt gameevents.DialogueChooseRequested) {
 	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
@@ -298,7 +320,7 @@ func (r *router) handleDialogueChoose(evt gameevents.DialogueChooseRequested) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Dialogue system unavailable.")
 		return
 	}
-	res, err := r.dialogue.Choose(
+	resp, err := r.dialogue.ValidateChoice(
 		s,
 		sess.player.EntityID,
 		sess.activeDialogue,
@@ -315,6 +337,48 @@ func (r *router) handleDialogueChoose(evt gameevents.DialogueChooseRequested) {
 				r.closeActiveDialogue(sess, systems.DialogueEndInvalidTarget)
 			}
 		}
+		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "dialogue.choose", err)
+		if errors.Is(err, systems.ErrDialogueResponseUnavailable) {
+			r.refreshActiveDialogue(s, sess)
+		}
+		return
+	}
+
+	switch resp.Action {
+	case dialogue.ActionQuestAccept:
+		if r.quest == nil {
+			r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Quest system unavailable.")
+			return
+		}
+		if err := r.acceptQuestForSession(s, sess, quest.QuestID(resp.QuestID)); err != nil {
+			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "dialogue.choose", err)
+			if errors.Is(err, quest.ErrQuestAlreadyActive) || errors.Is(err, quest.ErrQuestAlreadyCompleted) {
+				r.refreshActiveDialogue(s, sess)
+			}
+			return
+		}
+	case dialogue.ActionQuestTurnIn:
+		if r.quest == nil {
+			r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Quest system unavailable.")
+			return
+		}
+		// Derive the NPC target archetype ID strictly server-side from the validated dialogue NPC entity.
+		npcArchID := entityArchetypeID(s, evt.NPCID)
+		if err := r.completeQuestForSession(s, sess, quest.QuestID(resp.QuestID), systems.TurnInContext{TargetArchetypeID: npcArchID}); err != nil {
+			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "dialogue.choose", err)
+			if errors.Is(err, quest.ErrObjectivesIncomplete) ||
+				errors.Is(err, quest.ErrInsufficientDeliveryItems) ||
+				errors.Is(err, quest.ErrQuestNotActive) ||
+				errors.Is(err, quest.ErrQuestAlreadyCompleted) ||
+				errors.Is(err, quest.ErrRewardAlreadyGranted) {
+				r.refreshActiveDialogue(s, sess)
+			}
+			return
+		}
+	}
+
+	res, err := r.dialogue.AdvanceChoice(s, sess.player.EntityID, sess.activeDialogue, evt.NPCID, resp)
+	if err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "dialogue.choose", err)
 		return
 	}
@@ -937,6 +1001,44 @@ func (r *router) notifyInteractionResolved(s *stage.Stage, sess *playerSession, 
 	}
 }
 
+func (r *router) acceptQuestForSession(s *stage.Stage, sess *playerSession, qid quest.QuestID) error {
+	prog, err := r.quest.Accept(s, sess.player, qid, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if r.questStore != nil {
+		if err := r.questStore.SaveCharacterQuest(context.Background(), sess.player.ID, toQuestRecord(prog)); err != nil {
+			return err
+		}
+	}
+	r.quest.CommitProgress(s, sess.player, prog)
+	publishQuestUpdated(r.bus, s, sess, r.questCatalog, s.ItemCatalog, qid)
+	return nil
+}
+
+func (r *router) completeQuestForSession(s *stage.Stage, sess *playerSession, qid quest.QuestID, turnInCtx systems.TurnInContext) error {
+	plan, err := r.quest.PrepareTurnIn(s, sess.player, qid, turnInCtx, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if r.questStore != nil {
+		itemRecords := encodePlayerItemRecords(plan.NextInventory, plan.Equipment)
+		if err := r.questStore.CompleteQuestTurnIn(context.Background(), sess.player.ID, toQuestRecord(plan.NextProgress), itemRecords); err != nil {
+			return err
+		}
+	}
+	r.quest.ApplyTurnIn(s, sess.player, plan)
+	publishPlayerInventory(r.bus, s, sess)
+	if def, ok := r.questCatalog.Get(qid); ok {
+		r.bus.Publish(gameevents.QuestCompleted{
+			SessionID: sess.sessionID,
+			Quest:     buildQuestEntryView(def, plan.NextProgress, s.ItemCatalog, plan.NextInventory),
+		})
+	}
+	r.notifyInventoryChanged(s, sess)
+	return nil
+}
+
 func (r *router) handleQuestAccept(evt gameevents.QuestAcceptRequested) {
 	sess, s, ok := r.requireActiveStage(evt.SessionID, evt.CorrelationID)
 	if !ok {
@@ -946,20 +1048,9 @@ func (r *router) handleQuestAccept(evt gameevents.QuestAcceptRequested) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Quest system unavailable.")
 		return
 	}
-	qid := quest.QuestID(evt.QuestID)
-	prog, err := r.quest.Accept(s, sess.player, qid, time.Now().UTC())
-	if err != nil {
+	if err := r.acceptQuestForSession(s, sess, quest.QuestID(evt.QuestID)); err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.accept", err)
-		return
 	}
-	if r.questStore != nil {
-		if err := r.questStore.SaveCharacterQuest(context.Background(), sess.player.ID, toQuestRecord(prog)); err != nil {
-			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.accept", err)
-			return
-		}
-	}
-	r.quest.CommitProgress(s, sess.player, prog)
-	publishQuestUpdated(r.bus, s, sess, r.questCatalog, s.ItemCatalog, qid)
 }
 
 func (r *router) handleQuestAbandon(evt gameevents.QuestAbandonRequested) {
@@ -1003,28 +1094,9 @@ func (r *router) handleQuestComplete(evt gameevents.QuestCompleteRequested) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Quest system unavailable.")
 		return
 	}
-	qid := quest.QuestID(evt.QuestID)
-	plan, err := r.quest.PrepareTurnIn(s, sess.player, qid, systems.TurnInContext{}, time.Now().UTC())
-	if err != nil {
+	if err := r.completeQuestForSession(s, sess, quest.QuestID(evt.QuestID), systems.TurnInContext{}); err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.complete", err)
-		return
 	}
-	if r.questStore != nil {
-		itemRecords := encodePlayerItemRecords(plan.NextInventory, plan.Equipment)
-		if err := r.questStore.CompleteQuestTurnIn(context.Background(), sess.player.ID, toQuestRecord(plan.NextProgress), itemRecords); err != nil {
-			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.complete", err)
-			return
-		}
-	}
-	r.quest.ApplyTurnIn(s, sess.player, plan)
-	publishPlayerInventory(r.bus, s, sess)
-	if def, ok := r.questCatalog.Get(qid); ok {
-		r.bus.Publish(gameevents.QuestCompleted{
-			SessionID: sess.sessionID,
-			Quest:     buildQuestEntryView(def, plan.NextProgress, s.ItemCatalog, plan.NextInventory),
-		})
-	}
-	r.notifyInventoryChanged(s, sess)
 }
 
 func (r *router) persistOrRollback(s *stage.Stage, p *stage.Player, undo func()) error {

@@ -2,6 +2,34 @@
   "id": "innkeeper",
   "entry_rules": [
     {
+      "condition": {
+        "type": "quest_ready_to_turn_in",
+        "quest_id": "inn_cellar_rats"
+      },
+      "node_id": "cellar_turn_in"
+    },
+    {
+      "condition": {
+        "type": "quest_active",
+        "quest_id": "inn_cellar_rats"
+      },
+      "node_id": "cellar_in_progress"
+    },
+    {
+      "condition": {
+        "type": "quest_available",
+        "quest_id": "inn_cellar_rats"
+      },
+      "node_id": "greeting"
+    },
+    {
+      "condition": {
+        "type": "quest_completed",
+        "quest_id": "inn_cellar_rats"
+      },
+      "node_id": "greeting_after_rats"
+    },
+    {
       "condition": { "type": "always" },
       "node_id": "greeting"
     }
@@ -19,6 +47,10 @@
         {
           "id": "ask_cellar",
           "text": "What's going on in the cellar?",
+          "condition": {
+            "type": "quest_available",
+            "quest_id": "inn_cellar_rats"
+          },
           "next_node_id": "cellar_rats"
         },
         {
@@ -44,8 +76,24 @@
       ]
     },
     "cellar_rats": {
-      "text": "Rats chewed right through a sack of barley down below. Take the east cellar door whenever you feel like thinning them out—I'll keep provisions ready when you're back.",
+      "text": "Rats chewed right through a sack of barley down below. Take the east cellar door, clear out five of them, and bring me ten Rat Tails as proof. I'll pay you fifty Gold Coins for the trouble.",
       "responses": [
+        {
+          "id": "accept_cellar_rats",
+          "text": "I'll clear out the cellar rats for you.",
+          "condition": {
+            "type": "quest_available",
+            "quest_id": "inn_cellar_rats"
+          },
+          "action": "quest_accept",
+          "quest_id": "inn_cellar_rats",
+          "next_node_id": "cellar_quest_accepted"
+        },
+        {
+          "id": "decline_cellar_rats",
+          "text": "Not right now—maybe later.",
+          "next_node_id": "cellar_quest_declined"
+        },
         {
           "id": "browse_wares",
           "text": "Let me stock up on provisions first.",
@@ -60,6 +108,97 @@
         {
           "id": "leave_cellar",
           "text": "I'll keep an eye on it.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "cellar_quest_accepted": {
+      "text": "Much obliged. Take the east cellar door when you're ready. Five rats slain and ten Rat Tails in your pack, and fifty Gold Coins are yours.",
+      "responses": []
+    },
+    "cellar_quest_declined": {
+      "text": "Fair enough. Let me know if you change your mind—those rats aren't leaving on their own.",
+      "responses": []
+    },
+    "cellar_in_progress": {
+      "text": "How's the cellar coming along? Remember, I need five rats cleared out down below and ten Rat Tails as proof before I can pay out your coin.",
+      "responses": [
+        {
+          "id": "browse_wares",
+          "text": "Let me see your provisions.",
+          "action": "open_merchant",
+          "ends_conversation": true
+        },
+        {
+          "id": "ask_town",
+          "text": "Heard any news around town?",
+          "next_node_id": "town_news"
+        },
+        {
+          "id": "leave_in_progress",
+          "text": "I'm still working on it.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "cellar_turn_in": {
+      "text": "You're back—and you've got the Rat Tails! Are you ready to settle up for clearing the cellar?",
+      "responses": [
+        {
+          "id": "turn_in_cellar_rats",
+          "text": "Here are the ten Rat Tails. The cellar is clear.",
+          "condition": {
+            "type": "quest_ready_to_turn_in",
+            "quest_id": "inn_cellar_rats"
+          },
+          "action": "quest_turn_in",
+          "quest_id": "inn_cellar_rats",
+          "next_node_id": "cellar_quest_completed"
+        },
+        {
+          "id": "browse_wares",
+          "text": "Let me see your provisions first.",
+          "action": "open_merchant",
+          "ends_conversation": true
+        },
+        {
+          "id": "leave_turn_in",
+          "text": "Give me a moment.",
+          "ends_conversation": true
+        }
+      ]
+    },
+    "cellar_quest_completed": {
+      "text": "Good work! Here are your fifty Gold Coins, as promised. Maybe the barley sacks will finally stay whole.",
+      "responses": []
+    },
+    "greeting_after_rats": {
+      "text": "Welcome back, friend! Thanks to you, the cellar's quiet again. What can I do for you?",
+      "responses": [
+        {
+          "id": "browse_wares",
+          "text": "Let me see your provisions.",
+          "action": "open_merchant",
+          "ends_conversation": true
+        },
+        {
+          "id": "ask_town",
+          "text": "Heard any news around town?",
+          "next_node_id": "town_news"
+        },
+        {
+          "id": "unarmed_brawl_tip",
+          "text": "You look like you've broken up a tavern brawl or two.",
+          "condition": {
+            "type": "discipline_at_least",
+            "discipline_id": "unarmed",
+            "min_proficiency": 5
+          },
+          "next_node_id": "tavern_tip"
+        },
+        {
+          "id": "leave_after_rats",
+          "text": "Just stopping by.",
           "ends_conversation": true
         }
       ]

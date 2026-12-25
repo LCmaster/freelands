@@ -57,6 +57,12 @@
 											>
 												Ready
 											</span>
+										{:else if quest.objectives.length > 0 && quest.objectives.every((o) => o.completed)}
+											<span
+												class="shrink-0 rounded-xs border border-[#d6ab56]/60 bg-[#3a2811]/80 px-1.5 py-0.5 text-[10px] font-semibold text-[#f0cf86] uppercase"
+											>
+												Return to NPC
+											</span>
 										{/if}
 									</div>
 									<p class="text-[11px] leading-relaxed text-[#cfc2a9]">
