@@ -165,7 +165,7 @@ func buildQuestEntryView(def quest.Definition, prog *quest.Progress, items *item
 		Status:        string(prog.Status),
 		Repeatable:    def.Repeatable,
 		RewardGranted: prog.RewardGranted,
-		CanComplete:   prog.Status == quest.StatusActive && !prog.RewardGranted && allComplete,
+		CanComplete:   prog.Status == quest.StatusActive && !prog.RewardGranted && allComplete && def.TurnInTargetID == "",
 		Objectives:    objs,
 		Rewards:       rewards,
 	}
@@ -271,23 +271,20 @@ func (g *Game) onEntityKilledForQuests(s *stage.Stage, evt stage.EntityDiedEvent
 	}
 
 	sess, hasSess := g.sessions.getByPlayer(killer.ID)
-	state := currentPlayerQuestState(s, killer)
-	for _, qid := range updated {
-		prog := state.Quests[qid]
-		if prog == nil {
-			continue
-		}
+	for _, nextProg := range updated {
 		if g.questStore != nil {
-			if err := g.questStore.SaveCharacterQuest(context.Background(), killer.ID, toQuestRecord(prog)); err != nil {
+			if err := g.questStore.SaveCharacterQuest(context.Background(), killer.ID, toQuestRecord(nextProg)); err != nil {
 				g.logger.Error("Failed to persist quest kill progress",
 					logger.String("character_id", killer.ID.String()),
-					logger.String("quest_id", string(qid)),
+					logger.String("quest_id", string(nextProg.QuestID)),
 					logger.Err(err),
 				)
+				continue
 			}
 		}
+		g.questSys.CommitProgress(s, killer, nextProg)
 		if hasSess && sess.disconnectedAt.IsZero() {
-			publishQuestUpdated(g.bus, s, sess, g.questCatalog, g.items, qid)
+			publishQuestUpdated(g.bus, s, sess, g.questCatalog, g.items, nextProg.QuestID)
 		}
 	}
 }

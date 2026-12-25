@@ -11,6 +11,13 @@ import (
 	"github.com/google/uuid"
 )
 
+// TurnInContext carries the authoritative world target for a quest turn-in.
+// Quests that declare TurnInTargetID require a matching context and cannot be
+// completed via an unrestricted client turn-in request.
+type TurnInContext struct {
+	TargetArchetypeID string
+}
+
 type TurnInPlan struct {
 	QuestID       quest.QuestID
 	NextProgress  *quest.Progress
@@ -224,13 +231,16 @@ func removeNonStackableInstances(inv *stage.InventoryComponent, defID item.ItemD
 
 // PrepareTurnIn validates completion, delivery items, and net inventory capacity on a cloned inventory
 // without mutating live ECS or Player state. Call ApplyTurnIn only after atomic persistence succeeds.
-func (q *Quest) PrepareTurnIn(s *stage.Stage, p *stage.Player, questID quest.QuestID, now time.Time) (TurnInPlan, error) {
+func (q *Quest) PrepareTurnIn(s *stage.Stage, p *stage.Player, questID quest.QuestID, ctx TurnInContext, now time.Time) (TurnInPlan, error) {
 	if q == nil || q.catalog == nil {
 		return TurnInPlan{}, quest.ErrQuestNotFound
 	}
 	def, ok := q.catalog.Get(questID)
 	if !ok {
 		return TurnInPlan{}, quest.ErrQuestNotFound
+	}
+	if def.TurnInTargetID != "" && ctx.TargetArchetypeID != def.TurnInTargetID {
+		return TurnInPlan{}, quest.ErrTurnInTargetRequired
 	}
 	if s == nil || s.ItemCatalog == nil {
 		return TurnInPlan{}, fmt.Errorf("item catalog unavailable")
@@ -280,7 +290,6 @@ func (q *Quest) PrepareTurnIn(s *stage.Stage, p *stage.Player, questID quest.Que
 		}
 	}
 
-	freeSlotsBefore := simInv.EmptySlotCount()
 	for _, defID := range deliverIDs {
 		itemDef, ok := s.ItemCatalog.Get(defID)
 		if !ok {
@@ -297,10 +306,8 @@ func (q *Quest) PrepareTurnIn(s *stage.Stage, p *stage.Player, questID quest.Que
 			}
 		}
 	}
-	slotsFreedByDelivery := simInv.EmptySlotCount() - freeSlotsBefore
-	availableAfterDelivery := freeSlotsBefore + slotsFreedByDelivery
 
-	// Simulate reward insertion on simInv so net capacity (free + freed >= needed) is exact.
+	// Simulate reward insertion directly on simInv so exact net capacity is enforced.
 	for _, reward := range def.Rewards {
 		itemDef, ok := s.ItemCatalog.Get(reward.ItemDefID)
 		if !ok {
@@ -328,9 +335,6 @@ func (q *Quest) PrepareTurnIn(s *stage.Stage, p *stage.Player, questID quest.Que
 				}
 			}
 		}
-	}
-	if availableAfterDelivery < 0 || simInv.EmptySlotCount() < 0 {
-		return TurnInPlan{}, quest.ErrInsufficientInventorySpace
 	}
 
 	nowUTC := now.UTC()
@@ -360,12 +364,14 @@ func (q *Quest) ApplyTurnIn(s *stage.Stage, p *stage.Player, plan TurnInPlan) {
 	setPlayerQuestProgress(s, p, plan.NextProgress)
 }
 
-func (q *Quest) OnCreatureKilled(s *stage.Stage, p *stage.Player, victimArchetypeID string, now time.Time) []quest.QuestID {
+// OnCreatureKilled computes candidate updated Progress entries without mutating live state.
+// Callers must persist each entry and call CommitProgress only after persistence succeeds.
+func (q *Quest) OnCreatureKilled(s *stage.Stage, p *stage.Player, victimArchetypeID string, now time.Time) []*quest.Progress {
 	if q == nil || q.catalog == nil || p == nil || victimArchetypeID == "" {
 		return nil
 	}
 	state := playerQuestState(s, p)
-	var updated []quest.QuestID
+	var updated []*quest.Progress
 	nowUTC := now.UTC()
 	for _, qid := range state.SortedIDs() {
 		prog := state.Quests[qid]
@@ -393,20 +399,21 @@ func (q *Quest) OnCreatureKilled(s *stage.Stage, p *stage.Player, victimArchetyp
 		}
 		if changed {
 			next.UpdatedAt = nowUTC
-			setPlayerQuestProgress(s, p, next)
-			updated = append(updated, qid)
+			updated = append(updated, next)
 		}
 	}
 	return updated
 }
 
-func (q *Quest) SyncInventoryObjectives(s *stage.Stage, p *stage.Player, now time.Time) []quest.QuestID {
+// SyncInventoryObjectives computes candidate updated Progress entries from carried inventory
+// without mutating live state. Callers must persist each entry and call CommitProgress only after persistence succeeds.
+func (q *Quest) SyncInventoryObjectives(s *stage.Stage, p *stage.Player, now time.Time) []*quest.Progress {
 	if q == nil || q.catalog == nil || p == nil {
 		return nil
 	}
 	state := playerQuestState(s, p)
 	inv := carriedInventory(s, p)
-	var updated []quest.QuestID
+	var updated []*quest.Progress
 	nowUTC := now.UTC()
 	for _, qid := range state.SortedIDs() {
 		prog := state.Quests[qid]
@@ -420,20 +427,20 @@ func (q *Quest) SyncInventoryObjectives(s *stage.Stage, p *stage.Player, now tim
 		next := prog.Clone()
 		if recomputeInventoryObjectives(def, next, inv) {
 			next.UpdatedAt = nowUTC
-			setPlayerQuestProgress(s, p, next)
-			updated = append(updated, qid)
+			updated = append(updated, next)
 		}
 	}
 	return updated
 }
 
-func (q *Quest) OnEntityInteracted(s *stage.Stage, p *stage.Player, targetID stage.EntityID, now time.Time) []quest.QuestID {
-	if q == nil || q.catalog == nil || p == nil || targetID == uuid.Nil {
+// OnEntityInteracted computes candidate updated Progress entries matching an authored target archetype ID
+// without mutating live state. Callers must persist each entry and call CommitProgress only after persistence succeeds.
+func (q *Quest) OnEntityInteracted(s *stage.Stage, p *stage.Player, targetArchetypeID string, now time.Time) []*quest.Progress {
+	if q == nil || q.catalog == nil || p == nil || targetArchetypeID == "" {
 		return nil
 	}
-	targetStr := targetID.String()
 	state := playerQuestState(s, p)
-	var updated []quest.QuestID
+	var updated []*quest.Progress
 	nowUTC := now.UTC()
 	for _, qid := range state.SortedIDs() {
 		prog := state.Quests[qid]
@@ -450,7 +457,7 @@ func (q *Quest) OnEntityInteracted(s *stage.Stage, p *stage.Player, targetID sta
 		}
 		changed := false
 		for _, obj := range def.Objectives {
-			if obj.Type != quest.ObjectiveInteract || obj.TargetID != targetStr {
+			if obj.Type != quest.ObjectiveInteract || obj.TargetID != targetArchetypeID {
 				continue
 			}
 			cur := next.Objectives[obj.ID]
@@ -461,8 +468,7 @@ func (q *Quest) OnEntityInteracted(s *stage.Stage, p *stage.Player, targetID sta
 		}
 		if changed {
 			next.UpdatedAt = nowUTC
-			setPlayerQuestProgress(s, p, next)
-			updated = append(updated, qid)
+			updated = append(updated, next)
 		}
 	}
 	return updated

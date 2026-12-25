@@ -36,6 +36,7 @@ var (
 	ErrRewardAlreadyGranted       = errors.New("quest: reward already granted")
 	ErrInsufficientDeliveryItems  = errors.New("quest: insufficient delivery items")
 	ErrInsufficientInventorySpace = errors.New("quest: insufficient inventory space for rewards")
+	ErrTurnInTargetRequired       = errors.New("quest: must be turned in to the designated target")
 )
 
 func IsValidStatus(s Status) bool {
@@ -63,12 +64,13 @@ type ItemReward struct {
 }
 
 type Definition struct {
-	ID          QuestID        `json:"id"`
-	Title       string         `json:"title"`
-	Description string         `json:"description"`
-	Repeatable  bool           `json:"repeatable"`
-	Objectives  []ObjectiveDef `json:"objectives"`
-	Rewards     []ItemReward   `json:"rewards"`
+	ID             QuestID        `json:"id"`
+	Title          string         `json:"title"`
+	Description    string         `json:"description"`
+	Repeatable     bool           `json:"repeatable"`
+	TurnInTargetID string         `json:"turn_in_target_id,omitempty"`
+	Objectives     []ObjectiveDef `json:"objectives"`
+	Rewards        []ItemReward   `json:"rewards"`
 }
 
 func (d Definition) Validate(items *item.Catalog, archetypeExists func(string) bool) error {
@@ -83,6 +85,14 @@ func (d Definition) Validate(items *item.Catalog, archetypeExists func(string) b
 	}
 	if len(d.Objectives) == 0 {
 		return fmt.Errorf("%w: quest %q must define at least one objective", ErrInvalidQuest, d.ID)
+	}
+	if d.TurnInTargetID != "" {
+		if strings.TrimSpace(d.TurnInTargetID) == "" {
+			return fmt.Errorf("%w: quest %q turn_in_target_id cannot be blank", ErrInvalidQuest, d.ID)
+		}
+		if archetypeExists != nil && !archetypeExists(d.TurnInTargetID) {
+			return fmt.Errorf("%w: quest %q references unknown turn_in_target_id %q", ErrInvalidQuest, d.ID, d.TurnInTargetID)
+		}
 	}
 
 	seenObj := make(map[ObjectiveID]struct{}, len(d.Objectives))
@@ -129,6 +139,9 @@ func (d Definition) Validate(items *item.Catalog, archetypeExists func(string) b
 			}
 			if obj.TargetArchetypeID != "" || obj.ItemDefID != "" {
 				return fmt.Errorf("%w: quest %q objective %q interact must not specify target_archetype_id or item_def_id", ErrInvalidQuest, d.ID, obj.ID)
+			}
+			if archetypeExists != nil && !archetypeExists(obj.TargetID) {
+				return fmt.Errorf("%w: quest %q objective %q references unknown target_id %q", ErrInvalidQuest, d.ID, obj.ID, obj.TargetID)
 			}
 		default:
 			return fmt.Errorf("%w: quest %q objective %q has unknown type %q", ErrInvalidQuest, d.ID, obj.ID, obj.Type)

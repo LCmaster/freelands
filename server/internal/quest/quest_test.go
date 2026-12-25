@@ -52,7 +52,7 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 		},
 	}
 	archExists := func(id string) bool {
-		return id == "/creatures/wildlife/wolf"
+		return id == "/creatures/wildlife/wolf" || id == "/characters/humanoids/guards/town_guard"
 	}
 
 	tests := []struct {
@@ -63,8 +63,8 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 		{
 			name: "duplicate quest id across files",
 			files: map[string]string{
-				"a.json": `{"id":"dup","title":"A","description":"Desc","repeatable":false,"objectives":[{"id":"o1","type":"interact","target_id":"t1","required_count":1}],"rewards":[]}`,
-				"b.json": `{"id":"dup","title":"B","description":"Desc","repeatable":false,"objectives":[{"id":"o1","type":"interact","target_id":"t1","required_count":1}],"rewards":[]}`,
+				"a.json": `{"id":"dup","title":"A","description":"Desc","repeatable":false,"objectives":[{"id":"o1","type":"interact","target_id":"/characters/humanoids/guards/town_guard","required_count":1}],"rewards":[]}`,
+				"b.json": `{"id":"dup","title":"B","description":"Desc","repeatable":false,"objectives":[{"id":"o1","type":"interact","target_id":"/characters/humanoids/guards/town_guard","required_count":1}],"rewards":[]}`,
 			},
 			isErr: true,
 		},
@@ -72,6 +72,20 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 			name: "missing archetype reference on kill objective",
 			files: map[string]string{
 				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"k","type":"kill","target_archetype_id":"/creatures/dragon","required_count":1}],"rewards":[]}`,
+			},
+			isErr: true,
+		},
+		{
+			name: "missing target_id on interact objective",
+			files: map[string]string{
+				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"/characters/humanoids/missing","required_count":1}],"rewards":[]}`,
+			},
+			isErr: true,
+		},
+		{
+			name: "missing turn_in_target_id on quest definition",
+			files: map[string]string{
+				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"turn_in_target_id":"/characters/humanoids/missing","objectives":[{"id":"i","type":"interact","target_id":"/characters/humanoids/guards/town_guard","required_count":1}],"rewards":[]}`,
 			},
 			isErr: true,
 		},
@@ -85,21 +99,21 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 		{
 			name: "missing item reference on reward",
 			files: map[string]string{
-				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"t1","required_count":1}],"rewards":[{"item_def_id":"/items/missing","quantity":1}]}`,
+				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"/characters/humanoids/guards/town_guard","required_count":1}],"rewards":[{"item_def_id":"/items/missing","quantity":1}]}`,
 			},
 			isErr: true,
 		},
 		{
 			name: "non-positive required_count",
 			files: map[string]string{
-				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"t1","required_count":0}],"rewards":[]}`,
+				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"/characters/humanoids/guards/town_guard","required_count":0}],"rewards":[]}`,
 			},
 			isErr: true,
 		},
 		{
 			name: "non-positive reward quantity",
 			files: map[string]string{
-				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"t1","required_count":1}],"rewards":[{"item_def_id":"/currency/gold_coin","quantity":0}]}`,
+				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"/characters/humanoids/guards/town_guard","required_count":1}],"rewards":[{"item_def_id":"/currency/gold_coin","quantity":0}]}`,
 			},
 			isErr: true,
 		},
@@ -113,14 +127,14 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 		{
 			name: "unknown objective type",
 			files: map[string]string{
-				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"x","type":"escort","target_id":"t1","required_count":1}],"rewards":[]}`,
+				"a.json": `{"id":"q","title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"x","type":"escort","target_id":"/characters/humanoids/guards/town_guard","required_count":1}],"rewards":[]}`,
 			},
 			isErr: true,
 		},
 		{
 			name: "unknown JSON field rejected",
 			files: map[string]string{
-				"a.json": `{"id":"q","extra":true,"title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"t1","required_count":1}],"rewards":[]}`,
+				"a.json": `{"id":"q","extra":true,"title":"Q","description":"Desc","repeatable":false,"objectives":[{"id":"i","type":"interact","target_id":"/characters/humanoids/guards/town_guard","required_count":1}],"rewards":[]}`,
 			},
 		},
 	}

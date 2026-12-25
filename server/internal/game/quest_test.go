@@ -12,6 +12,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
@@ -395,7 +396,8 @@ func TestQuestFailedTurnInAtomicity(t *testing.T) {
 }
 
 func TestQuestAbandonAndInteractObjective(t *testing.T) {
-	guardID := "11111111-0000-4000-8000-000000000004"
+	guardArchID := "/characters/humanoids/guards/town_guard"
+	informantArchID := "/characters/humanoids/informant/town_informant"
 	customCat := &quest.Catalog{
 		Definitions: map[quest.QuestID]quest.Definition{
 			"check_guard": {
@@ -404,7 +406,7 @@ func TestQuestAbandonAndInteractObjective(t *testing.T) {
 				Description: "Speak with the Town Guard.",
 				Repeatable:  false,
 				Objectives: []quest.ObjectiveDef{
-					{ID: "talk_guard", Type: quest.ObjectiveInteract, TargetID: guardID, RequiredCount: 1},
+					{ID: "talk_guard", Type: quest.ObjectiveInteract, TargetID: guardArchID, RequiredCount: 1},
 				},
 				Rewards: []quest.ItemReward{
 					{ItemDefID: "/currency/gold_coin", Quantity: 5},
@@ -423,13 +425,13 @@ func TestQuestAbandonAndInteractObjective(t *testing.T) {
 
 	// Non-matching interaction does not advance.
 	rec.reset()
-	g.router.notifyInteractionResolved(s, sess, uuid.New())
+	g.router.notifyInteractionResolved(s, sess, informantArchID)
 	if len(rec.updated) != 0 {
 		t.Fatalf("expected non-matching interaction not to advance quest, got %+v", rec.updated)
 	}
 
-	// Matching interaction completes objective.
-	g.router.notifyInteractionResolved(s, sess, uuid.MustParse(guardID))
+	// Matching authored archetype ID completes objective.
+	g.router.notifyInteractionResolved(s, sess, guardArchID)
 	if len(rec.updated) != 1 || rec.updated[0].Quest.Objectives[0].Current != 1 || !rec.updated[0].Quest.CanComplete {
 		t.Fatalf("expected matching interaction to complete objective, got %+v", rec.updated)
 	}
@@ -445,9 +447,137 @@ func TestQuestAbandonAndInteractObjective(t *testing.T) {
 		t.Fatalf("expected QuestAbandoned event, got %+v", rec.abandoned)
 	}
 	rec.reset()
-	g.router.notifyInteractionResolved(s, sess, uuid.MustParse(guardID))
+	g.router.notifyInteractionResolved(s, sess, guardArchID)
 	if len(rec.updated) != 0 {
 		t.Fatalf("expected abandoned quest not to advance further, got %+v", rec.updated)
+	}
+}
+
+func TestQuestTurnInTargetContextEnforcement(t *testing.T) {
+	innkeeperArchID := "/characters/humanoids/inn/innkeeper"
+	customCat := &quest.Catalog{
+		Definitions: map[quest.QuestID]quest.Definition{
+			"inn_delivery": {
+				ID:             "inn_delivery",
+				Title:          "Inn Delivery",
+				Description:    "Deliver a Wolf Pelt to the Innkeeper.",
+				Repeatable:     false,
+				TurnInTargetID: innkeeperArchID,
+				Objectives: []quest.ObjectiveDef{
+					{ID: "deliver_pelt", Type: quest.ObjectiveDeliver, ItemDefID: "/materials/wolf_pelt", RequiredCount: 1},
+				},
+				Rewards: []quest.ItemReward{
+					{ItemDefID: "/currency/gold_coin", Quantity: 10},
+				},
+			},
+		},
+	}
+	g, _, rec, _, _, sessID, _, s := setupQuestGame(t, customCat, nil)
+	sess, _ := g.sessions.getBySession(sessID)
+	p := sess.player
+	addCarriedStack(t, s, p, "/materials/wolf_pelt", 1)
+
+	g.router.handleQuestAccept(gameevents.QuestAcceptRequested{
+		SessionID:     sessID,
+		CorrelationID: "acc-inn",
+		QuestID:       "inn_delivery",
+	})
+	if len(rec.updated) != 1 || rec.updated[0].Quest.Objectives[0].Current != 1 || rec.updated[0].Quest.CanComplete {
+		t.Fatalf("expected NPC-bound quest to have CanComplete=false in Quest Log view, got %+v", rec.updated)
+	}
+
+	// Unrestricted quest.complete without matching TurnInContext must be rejected.
+	rec.reset()
+	g.router.handleQuestComplete(gameevents.QuestCompleteRequested{
+		SessionID:     sessID,
+		CorrelationID: "comp-unrestricted",
+		QuestID:       "inn_delivery",
+	})
+	if len(rec.rejects) != 1 || len(rec.completed) != 0 {
+		t.Fatalf("expected unrestricted turn-in rejected, got rejects=%+v completed=%+v", rec.rejects, rec.completed)
+	}
+	if _, err := g.questSys.PrepareTurnIn(s, p, "inn_delivery", systems.TurnInContext{TargetArchetypeID: "/characters/humanoids/guards/town_guard"}, time.Now().UTC()); !errors.Is(err, quest.ErrTurnInTargetRequired) {
+		t.Fatalf("expected ErrTurnInTargetRequired for wrong turn-in target, got %v", err)
+	}
+	if _, err := g.questSys.PrepareTurnIn(s, p, "inn_delivery", systems.TurnInContext{TargetArchetypeID: innkeeperArchID}, time.Now().UTC()); err != nil {
+		t.Fatalf("expected PrepareTurnIn to succeed with matching TurnInContext, got %v", err)
+	}
+}
+
+type failingProgressSaveQuestStore struct {
+	character.QuestStore
+	failSaves bool
+	failErr   error
+}
+
+func (f *failingProgressSaveQuestStore) SaveCharacterQuest(ctx context.Context, characterID character.CharacterID, record character.QuestRecord) error {
+	if f.failSaves {
+		return f.failErr
+	}
+	return f.QuestStore.SaveCharacterQuest(ctx, characterID, record)
+}
+
+func TestQuestProgressSaveFailurePreservesInMemoryState(t *testing.T) {
+	guardArchID := "/characters/humanoids/guards/town_guard"
+	customCat := &quest.Catalog{
+		Definitions: map[quest.QuestID]quest.Definition{
+			"mixed_quest": {
+				ID:          "mixed_quest",
+				Title:       "Mixed Quest",
+				Description: "Slay a wolf, carry a pelt, speak to the guard.",
+				Repeatable:  false,
+				Objectives: []quest.ObjectiveDef{
+					{ID: "kill_wolf", Type: quest.ObjectiveKill, TargetArchetypeID: "/creatures/wildlife/wolf", RequiredCount: 1},
+					{ID: "collect_pelt", Type: quest.ObjectiveCollect, ItemDefID: "/materials/wolf_pelt", RequiredCount: 1},
+					{ID: "talk_guard", Type: quest.ObjectiveInteract, TargetID: guardArchID, RequiredCount: 1},
+				},
+				Rewards: []quest.ItemReward{
+					{ItemDefID: "/currency/gold_coin", Quantity: 10},
+				},
+			},
+		},
+	}
+
+	var storeWrap *failingProgressSaveQuestStore
+	g, _, rec, _, _, sessID, _, s := setupQuestGame(t, customCat, func(mem *character.MemoryItemStore) character.QuestStore {
+		storeWrap = &failingProgressSaveQuestStore{
+			QuestStore: character.NewMemoryQuestStore(mem),
+			failErr:    errors.New("simulated save failure"),
+		}
+		return storeWrap
+	})
+	sess, _ := g.sessions.getBySession(sessID)
+	p := sess.player
+
+	// Allow initial accept to succeed, then fail all subsequent progress saves.
+	g.router.handleQuestAccept(gameevents.QuestAcceptRequested{
+		SessionID:     sessID,
+		CorrelationID: "acc-mixed",
+		QuestID:       "mixed_quest",
+	})
+	storeWrap.failSaves = true
+	rec.reset()
+
+	// 1. Kill progression save failure leaves in-memory progress at 0 and emits no update.
+	emitKill(g, s, p.EntityID, "/creatures/wildlife/wolf")
+	// 2. Inventory sync save failure leaves in-memory progress at 0 and emits no update.
+	addCarriedStack(t, s, p, "/materials/wolf_pelt", 1)
+	g.router.notifyInventoryChanged(s, sess)
+	// 3. Interaction progression save failure leaves in-memory progress at 0 and emits no update.
+	g.router.notifyInteractionResolved(s, sess, guardArchID)
+
+	if len(rec.updated) != 0 {
+		t.Fatalf("expected zero QuestUpdated events when persistence fails, got %+v", rec.updated)
+	}
+	qc, _ := stage.Get[stage.QuestComponent](s.ECS, p.EntityID)
+	prog := qc.State.Quests["mixed_quest"]
+	if prog.ObjectiveCount("kill_wolf") != 0 || prog.ObjectiveCount("collect_pelt") != 0 || prog.ObjectiveCount("talk_guard") != 0 {
+		t.Fatalf("expected all in-memory objective counts to remain 0 after failed saves, got %+v", prog.Objectives)
+	}
+	if p.Quests.Quests["mixed_quest"].ObjectiveCount("kill_wolf") != 0 ||
+		p.Quests.Quests["mixed_quest"].ObjectiveCount("collect_pelt") != 0 ||
+		p.Quests.Quests["mixed_quest"].ObjectiveCount("talk_guard") != 0 {
+		t.Fatalf("expected Player.Quests counts to remain 0 after failed saves, got %+v", p.Quests.Quests["mixed_quest"].Objectives)
 	}
 }
 
