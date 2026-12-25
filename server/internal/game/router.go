@@ -254,12 +254,12 @@ func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
 		return
 	}
 
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
 	active, view, err := r.dialogue.Start(s, sess.player.EntityID, evt.TargetID)
 	if err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionNPCTalk, err)
 		return
 	}
+	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
 	sess.activeDialogue = active
 
 	r.bus.Publish(gameevents.InteractionResolved{

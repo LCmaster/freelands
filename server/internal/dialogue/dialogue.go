@@ -123,13 +123,16 @@ func (d Definition) Validate() error {
 		return fmt.Errorf("%w: dialogue %q must define at least one entry rule", ErrInvalidDialogue, d.ID)
 	}
 
-	hasFallback := false
+	fallbackCount := 0
 	for i, rule := range d.EntryRules {
 		if err := rule.Condition.Validate(); err != nil {
 			return fmt.Errorf("dialogue %q entry_rules[%d]: %w", d.ID, i, err)
 		}
 		if rule.Condition.Type == ConditionAlways {
-			hasFallback = true
+			fallbackCount++
+			if i != len(d.EntryRules)-1 {
+				return fmt.Errorf("%w: dialogue %q entry_rules[%d] fallback %q rule must be last", ErrInvalidDialogue, d.ID, i, ConditionAlways)
+			}
 		}
 		if strings.TrimSpace(rule.NodeID) == "" {
 			return fmt.Errorf("%w: dialogue %q entry_rules[%d] node_id cannot be empty", ErrInvalidDialogue, d.ID, i)
@@ -138,8 +141,8 @@ func (d Definition) Validate() error {
 			return fmt.Errorf("%w: dialogue %q entry_rules[%d] references missing node %q", ErrInvalidDialogue, d.ID, i, rule.NodeID)
 		}
 	}
-	if !hasFallback {
-		return fmt.Errorf("%w: dialogue %q must include a fallback %q entry rule", ErrInvalidDialogue, d.ID, ConditionAlways)
+	if fallbackCount != 1 {
+		return fmt.Errorf("%w: dialogue %q must include exactly one fallback %q entry rule as its final rule", ErrInvalidDialogue, d.ID, ConditionAlways)
 	}
 
 	for nodeID, node := range d.Nodes {

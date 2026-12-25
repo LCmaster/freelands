@@ -531,3 +531,63 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 		t.Fatalf("expected shop keeper MerchantActionOpen with 6 offers, got %+v", merchantOpened)
 	}
 }
+
+func TestFailedNPCTalkPreservesActiveDialogue(t *testing.T) {
+	g, _, rec, sessID, _, s := setupDialogueGame(t, 0)
+	informantID := uuid.MustParse("11111111-0000-4000-8000-000000000010")
+	guardID := uuid.MustParse("11111111-0000-4000-8000-000000000004")
+
+	movePlayerImmediate(s, g, sessID, stage.Vec3{X: 16, Z: 22})
+	g.router.handleNPCTalk(gameevents.NPCTalkRequested{
+		SessionID:     sessID,
+		CorrelationID: "talk-informant",
+		TargetID:      informantID,
+	})
+	if len(rec.states) != 1 {
+		t.Fatalf("expected initial dialogue state, got %+v", rec.states)
+	}
+	dlgID := rec.states[0].DialogueSessionID
+	sess, _ := g.sessions.getBySession(sessID)
+
+	// Talking to an out-of-range NPC must reject without ending the active dialogue.
+	rec.reset()
+	g.router.handleNPCTalk(gameevents.NPCTalkRequested{
+		SessionID:     sessID,
+		CorrelationID: "talk-guard-oor",
+		TargetID:      guardID,
+	})
+	if len(rec.rejects) != 1 || rec.rejects[0].Code != gameevents.RejectionOutOfRange {
+		t.Fatalf("expected RejectionOutOfRange, got %+v", rec.rejects)
+	}
+	if len(rec.ended) != 0 || sess.activeDialogue == nil || sess.activeDialogue.SessionID != dlgID {
+		t.Fatalf("expected active dialogue preserved after out-of-range talk, got ended=%+v active=%+v", rec.ended, sess.activeDialogue)
+	}
+
+	// Talking to an unknown entity must reject without ending the active dialogue.
+	rec.reset()
+	g.router.handleNPCTalk(gameevents.NPCTalkRequested{
+		SessionID:     sessID,
+		CorrelationID: "talk-missing",
+		TargetID:      uuid.New(),
+	})
+	if len(rec.rejects) != 1 {
+		t.Fatalf("expected rejection for unknown entity, got %+v", rec.rejects)
+	}
+	if len(rec.ended) != 0 || sess.activeDialogue == nil || sess.activeDialogue.SessionID != dlgID {
+		t.Fatalf("expected active dialogue preserved after invalid talk, got ended=%+v active=%+v", rec.ended, sess.activeDialogue)
+	}
+
+	// Original dialogue session remains usable.
+	rec.reset()
+	g.router.handleDialogueChoose(gameevents.DialogueChooseRequested{
+		SessionID:         sessID,
+		CorrelationID:     "choose-wolves",
+		DialogueSessionID: dlgID,
+		NPCID:             informantID,
+		NodeID:            "greeting",
+		ResponseID:        "ask_wolves",
+	})
+	if len(rec.rejects) != 0 || len(rec.states) != 1 || rec.states[0].NodeID != "wolf_rumor" {
+		t.Fatalf("expected original dialogue to advance to wolf_rumor, got rejects=%+v states=%+v", rec.rejects, rec.states)
+	}
+}

@@ -167,6 +167,20 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 			isErr: true,
 		},
 		{
+			name: "fallback always rule not last",
+			files: map[string]string{
+				"a.json": `{"id":"a","entry_rules":[{"condition":{"type":"always"},"node_id":"n"},{"condition":{"type":"discipline_at_least","discipline_id":"blades","min_proficiency":10},"node_id":"n"}],"nodes":{"n":{"text":"hi","responses":[]}}}`,
+			},
+			isErr: true,
+		},
+		{
+			name: "duplicate fallback always rules",
+			files: map[string]string{
+				"a.json": `{"id":"a","entry_rules":[{"condition":{"type":"always"},"node_id":"n"},{"condition":{"type":"always"},"node_id":"n"}],"nodes":{"n":{"text":"hi","responses":[]}}}`,
+			},
+			isErr: true,
+		},
+		{
 			name: "entry rule missing node",
 			files: map[string]string{
 				"a.json": `{"id":"a","entry_rules":[{"condition":{"type":"always"},"node_id":"missing"}],"nodes":{"n":{"text":"hi","responses":[]}}}`,
