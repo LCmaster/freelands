@@ -206,27 +206,27 @@ flowchart TD
 - `[MODIFY]` `server/internal/game/stage/loader.go` (wire `LoadTraversalGLB`)
 
 ### Tasks
-- [ ] **3.1** Create `server/internal/game/stage/traversal.go`:
+- [x] **3.1** Create `server/internal/game/stage/traversal.go`:
   - `Tri3 { A, B, C Vec3 }` with precomputed XZ bounding box.
   - `TraversalSurface { ID int; Name string; SurfaceType string; Triangles []Tri3; MinX, MaxX, MinZ, MaxZ float64; cellSize float64; grid map[gridKey][]int }`.
   - `TraversalSeam { SurfaceA, SurfaceB int; P0, P1 Vec3 }`.
   - `TraversalWorld { Surfaces []TraversalSurface; Seams []TraversalSeam; byName map[string]int; seamsBySurf map[int][]int }`.
-- [ ] **3.2** Implement `LoadTraversalGLB(path string, declaredSeams []TraversalSeamDef) (*TraversalWorld, error)`:
+- [x] **3.2** Implement `LoadTraversalGLB(path string, declaredSeams []TraversalSeamDef) (*TraversalWorld, error)`:
   - Parse `doc.Nodes` via `gltf.Open(path)`.
   - Read `extras["freelands_walkable"]` (skip or reject non-walkable nodes) and `extras["freelands_surface_type"]`.
   - Read positions via `modeler.ReadPosition` and indices via `modeler.ReadIndices` (handles both `uint16` and `uint32`).
   - Transform vertices by node TRS into world space; build `Triangles` (reject degenerate triangles with near-zero XZ area).
   - Build `4.0 m` uniform 2D XZ spatial grid inserting each triangle index into all cells overlapping its XZ AABB (fast O(1) lookup even on `TRV_Tier1_Ground`'s `2,937` triangles).
-- [ ] **3.3** Implement exact 2D barycentric sampling:
+- [x] **3.3** Implement exact 2D barycentric sampling:
   - `(*TraversalWorld) SampleSurface(surfaceID int, x, z float64) (y float64, ok bool)` (queries spatial grid cell; tolerance `1e-4` on barycentric coords `u, v >= -eps && u+v <= 1+eps`).
   - `(*TraversalWorld) ResolvePoint(x, z float64, preferY *float64, maxYDelta float64) (surfaceID int, y float64, ok bool)` — if `preferY != nil`, picks the surface hit minimizing `|y - *preferY|` within `maxYDelta`; if `preferY == nil`, returns highest walkable surface at `(x, z)` (only used when no vertical context exists).
   - `(*TraversalWorld) SegmentOnSurface(surfaceID int, ax, az, bx, bz float64) bool` — substeps `<= 0.25 m` verifying every sample lies on `surfaceID` (used by A* string-pulling).
-- [ ] **3.4** Implement automatic exact `1 mm` shared-vertex seam extraction:
+- [x] **3.4** Implement automatic exact `1 mm` shared-vertex seam extraction:
   - Quantize every vertex `(round(x*1000), round(y*1000), round(z*1000))` to `quantVert`.
   - Build per-surface edge sets (`min(v0, v1), max(v0, v1)`) or collect shared quantized vertices between each unordered pair `(i, j)`.
   - Whenever two surfaces share `>= 2` quantized vertices, construct a `TraversalSeam` from the shared boundary segment(s) `(P0, P1)` (**never** infer seams by distance).
   - If `declaredSeams` in `stage.json` is non-empty: keep **only** declared pairs, and return a load error if any declared pair has no exact `1 mm` shared edge.
-- [ ] **3.5** Write `traversal_test.go`:
+- [x] **3.5** Write `traversal_test.go`:
   - Assert `8` surfaces loaded, `0` degenerate errors, expected triangle counts (`TRV_Tier1_Ground`: `2937`, `TRV_West_Wagon_Ramp`: `40`, etc.).
   - Assert auto-derived seams contain **exactly** the `8` pairs documented in `gameplay-markers.json`.
   - Assert `0` seams between `TRV_NW_Terrace_Ledge` (`3 m`) and `TRV_Tier3_HighTerrace` (`6 m`), and `0` side seams between `TRV_West_Wagon_Ramp` and `TRV_Tier1_Ground`.

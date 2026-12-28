@@ -445,6 +445,18 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		}
 		stage.Collision = colWorld
 	}
+
+	if sf.TraversalAsset != "" {
+		trvPath, err := resolveStageAssetPath(stage.AssetDir, sf.TraversalAsset)
+		if err != nil {
+			return nil, fmt.Errorf("traversal_asset: %w", err)
+		}
+		trvWorld, err := LoadTraversalGLB(trvPath, sf.TraversalSeams)
+		if err != nil {
+			return nil, err
+		}
+		stage.Traversal = trvWorld
+	}
 	for spID, sp := range sf.SpawnPoints {
 		if spID == "" {
 			return nil, errors.New("spawn point id cannot be empty")

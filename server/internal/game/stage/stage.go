@@ -158,6 +158,7 @@ type Stage struct {
 	VisualAsset  string
 	AssetDir     string
 	Collision    *CollisionWorld
+	Traversal    *TraversalWorld
 	NPCs         map[NPCID]*NPC
 	Players      map[character.CharacterID]*Player
 	SpawnPoints  map[SpawnPointID]Transform
