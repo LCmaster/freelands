@@ -147,7 +147,7 @@ func (r *router) handleMove(evt gameevents.MoveRequested) {
 		return
 	}
 
-	if err := r.movement.Move(s, sess.player.EntityID, evt.X, evt.Z); err != nil {
+	if err := r.movement.Move(s, sess.player.EntityID, evt.X, evt.Z, nil); err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "player.move", err)
 		return
 	}

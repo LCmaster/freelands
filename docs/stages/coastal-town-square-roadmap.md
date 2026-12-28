@@ -256,20 +256,20 @@ flowchart TD
 - `[NEW]` `server/internal/game/systems/movement_coastal_test.go`
 
 ### Tasks
-- [ ] **4.1** Create `server/internal/game/stage/navgrid.go` constants & data structures:
+- [x] **4.1** Create `server/internal/game/stage/navgrid.go` constants & data structures:
   - `NavCellSize = 0.5`, `DefaultActorRadius = 0.35`, `DefaultActorHeight = 1.8`, `DefaultSnapRadius = 3.0`.
   - `NavNode { SurfaceID, GX, GZ int }`.
   - `surfaceGrid`: `SurfaceID`, `MinX, MinZ`, `Cols, Rows int`, `Walkable []bool`, `Y []float32`, `SeamLinks map[int][]NavNode` (mapping cell linear index → neighbor nodes across explicit seams).
   - Allocate and rasterize each surface: cell center `(cx, cz)` is walkable iff `Traversal.SampleSurface(surfID, cx, cz)` succeeds AND `(Collision == nil || !Collision.CheckCylinder(Vec3{cx, cy, cz}, actorRadius, actorHeight))`.
-- [ ] **4.2** Build seam portal links strictly from `Traversal.Seams`:
+- [x] **4.2** Build seam portal links strictly from `Traversal.Seams`:
   - Sample points every `0.25 m` along each seam segment `(P0, P1)`.
   - At each sample point, find the nearest walkable cell on `SurfaceA` and `SurfaceB` within `<= 0.75 m` horizontally (handles minor `0.5 m` cell-center quantization offset across angled seams like `TRV_West_Wagon_Ramp`!).
   - Add bidirectional edges in `SeamLinks` with portal crossing point recorded so A* transitions cleanly across the exact seam segment.
-- [ ] **4.3** Implement `(*NavGrid) FindNearestWalkable(x, z float64, preferY *float64, maxRadius float64) (node NavNode, pos Vec3, ok bool)`:
+- [x] **4.3** Implement `(*NavGrid) FindNearestWalkable(x, z float64, preferY *float64, maxRadius float64) (node NavNode, pos Vec3, ok bool)`:
   - Search all surfaces whose XZ AABB expanded by `maxRadius` covers `(x, z)`.
   - Scan cells within `maxRadius`, rejecting unwalkable cells.
   - Score candidate by `hypot(cx-x, cz-z) + yPenalty` (when `preferY != nil`, add e.g. `2.0 * abs(cy - *preferY)` so clicking a building wall on Tier 2 snaps to Tier 2 instead of Tier 1 behind a retaining wall).
-- [ ] **4.4** Implement `(*NavGrid) FindPath(startPos Vec3, startSurfaceID int, goalX, goalZ float64, goalPreferY *float64) ([]Waypoint, error)`:
+- [x] **4.4** Implement `(*NavGrid) FindPath(startPos Vec3, startSurfaceID int, goalX, goalZ float64, goalPreferY *float64) ([]Waypoint, error)`:
   - Snap start to nearest walkable node on `startSurfaceID` (fallback: `FindNearestWalkable` within `1.5 m`).
   - Snap goal using `FindNearestWalkable(goalX, goalZ, goalPreferY, DefaultSnapRadius)`; return `ErrCannotMove` if none exists.
   - If start == goal, return direct single waypoint (if segment clear on same surface).
@@ -279,16 +279,16 @@ flowchart TD
     - Step cost: 3D Euclidean distance; heuristic: 3D Euclidean distance to goal.
   - Apply **line-of-sight string-pulling**: within each contiguous run of same-surface waypoints, greedily skip intermediate cells whenever `Traversal.SegmentOnSurface` AND `Collision.SegmentClear` both pass. Always preserve seam crossing endpoints so surface transitions and elevation changes remain exact.
   - Also ensure the final destination snaps to the exact clicked `(goalX, goalY, goalZ)` when the exact point is walkable (so clicking open ground lands precisely under the cursor instead of snapping to cell center).
-- [ ] **4.5** Update `components.go` and `stage.go`:
+- [x] **4.5** Update `components.go` and `stage.go`:
   - Add runtime-only `TraversalSurfaceComponent { SurfaceID int }` (not replicated over wire).
   - Add `Waypoint { Pos Vec3; SurfaceID int }` and `Waypoints []Waypoint` on `MovementComponent` (keep legacy `Path []Vec3` untouched for non-navgrid stages).
   - In `AddPlayer` and `RespawnPlayer`: if `s.Traversal != nil`, resolve spawn surface + exact `Y` and set `TraversalSurfaceComponent`.
-- [ ] **4.6** Update `systems/movement.go`:
+- [x] **4.6** Update `systems/movement.go`:
   - Change signature to `Move(s *stage.Stage, entityID stage.EntityID, x, z float64, targetY *float64) error`.
   - Legacy branch (`s.NavGrid == nil`): preserve exact existing straight-line clamped path behavior.
   - NavGrid branch: resolve entity's current surface (lazily attaching `TraversalSurfaceComponent` if missing), call `s.NavGrid.FindPath(...)`, store `mc.Waypoints` and `mc.NextWaypoint = 0` (return `stage.ErrCannotMove` if no path).
   - In `Tick`: for `NavGrid` stages, follow `mc.Waypoints` in `<= 0.25 m` substeps, updating `tr.Position.Y` from `s.Traversal.SampleSurface(wp.SurfaceID, x, z)` (with fallback to linear interpolation along waypoint) and updating `TraversalSurfaceComponent.SurfaceID` when crossing a waypoint onto a new surface.
-- [ ] **4.7** Write `navgrid_test.go` and `systems/movement_coastal_test.go`:
+- [x] **4.7** Write `navgrid_test.go` and `systems/movement_coastal_test.go`:
   - Measure navgrid build time (target `< 250 ms` at startup) and assert walkable cell counts per surface (`> 0` on all `8` surfaces).
   - Route tests:
     - Tier 1 (`-4.8, 0, 19`) → Tier 2 (`0, 3, -0.5`) via Central Stairs or West Wagon Ramp (`Y` climbs `0 → 3`).

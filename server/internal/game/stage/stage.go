@@ -159,6 +159,7 @@ type Stage struct {
 	AssetDir     string
 	Collision    *CollisionWorld
 	Traversal    *TraversalWorld
+	NavGrid      *NavGrid
 	NPCs         map[NPCID]*NPC
 	Players      map[character.CharacterID]*Player
 	SpawnPoints  map[SpawnPointID]Transform
@@ -446,6 +447,14 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 
 	spawn := s.ResolveSpawnPoint(spawnID)
 	spawn.Position = s.ClampPosition(spawn.Position)
+	var spawnSurfID = -1
+	if s.Traversal != nil {
+		sy := spawn.Position.Y
+		if sid, exactY, ok := s.Traversal.ResolvePoint(spawn.Position.X, spawn.Position.Z, &sy, 1.0); ok {
+			spawn.Position.Y = exactY
+			spawnSurfID = sid
+		}
+	}
 
 	entityID := p.EntityID
 	if entityID == uuid.Nil {
@@ -453,6 +462,9 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	}
 
 	entityID = s.SpawnEntity(entityID, "", EntityPlayer, "", spawn)
+	if spawnSurfID >= 0 {
+		Set(s.ECS, entityID, TraversalSurfaceComponent{SurfaceID: spawnSurfID})
+	}
 
 	if p.Health.Maximum > 0 && !p.Health.IsDead() {
 		Set(s.ECS, entityID, p.Health)
@@ -571,6 +583,13 @@ func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {
 		return fmt.Errorf("stage: unknown spawn point %q", spawnID)
 	}
 	spawn.Position = s.ClampPosition(spawn.Position)
+	if s.Traversal != nil {
+		sy := spawn.Position.Y
+		if sid, exactY, ok := s.Traversal.ResolvePoint(spawn.Position.X, spawn.Position.Z, &sy, 1.0); ok {
+			spawn.Position.Y = exactY
+			Set(s.ECS, entityID, TraversalSurfaceComponent{SurfaceID: sid})
+		}
+	}
 
 	Set(s.ECS, entityID, spawn)
 

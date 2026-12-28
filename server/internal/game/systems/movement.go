@@ -6,6 +6,8 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
 
+const moveSubstepLen = 0.25
+
 var movingQuery = stage.NewQuery(
 	stage.Comp[stage.MovementComponent](),
 	stage.Comp[stage.Transform](),
@@ -23,8 +25,11 @@ func (m *Movement) Name() string {
 	return "movement"
 }
 
-func (m *Movement) Move(s *stage.Stage, entityID stage.EntityID, x, z float64) error {
+func (m *Movement) Move(s *stage.Stage, entityID stage.EntityID, x, z float64, targetY *float64) error {
 	if s == nil || math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(z) || math.IsInf(z, 0) {
+		return stage.ErrCannotMove
+	}
+	if targetY != nil && (math.IsNaN(*targetY) || math.IsInf(*targetY, 0)) {
 		return stage.ErrCannotMove
 	}
 	if stage.Has[stage.DeathComponent](s.ECS, entityID) {
@@ -37,8 +42,20 @@ func (m *Movement) Move(s *stage.Stage, entityID stage.EntityID, x, z float64) e
 		return stage.ErrCannotMove
 	}
 
-	// ClampPosition enforces rectangular stage bounds only; walkability and
-	// obstacle reachability are separate concerns not yet modeled here.
+	if s.NavGrid != nil {
+		surfID := resolveEntitySurface(s, entityID, tr.Position)
+		clamped := s.ClampPosition(stage.Vec3{X: x, Y: tr.Position.Y, Z: z})
+		waypoints, err := s.NavGrid.FindPath(tr.Position, surfID, clamped.X, clamped.Z, targetY)
+		if err != nil {
+			return err
+		}
+		mc.Path = nil
+		mc.Waypoints = waypoints
+		mc.NextWaypoint = 0
+		return nil
+	}
+
+	// Legacy flat stages preserve straight-line clamped movement.
 	dest := s.ClampPosition(stage.Vec3{
 		X: x,
 		Y: tr.Position.Y,
@@ -47,9 +64,24 @@ func (m *Movement) Move(s *stage.Stage, entityID stage.EntityID, x, z float64) e
 	if !isFiniteVec3(dest) {
 		return stage.ErrCannotMove
 	}
+	mc.Waypoints = nil
 	mc.Path = []stage.Vec3{dest}
 	mc.NextWaypoint = 0
 	return nil
+}
+
+func resolveEntitySurface(s *stage.Stage, entityID stage.EntityID, pos stage.Vec3) int {
+	if sc, ok := stage.Get[stage.TraversalSurfaceComponent](s.ECS, entityID); ok {
+		return sc.SurfaceID
+	}
+	if s.Traversal != nil {
+		py := pos.Y
+		if sid, _, ok := s.Traversal.ResolvePoint(pos.X, pos.Z, &py, 1.5); ok {
+			stage.Set(s.ECS, entityID, stage.TraversalSurfaceComponent{SurfaceID: sid})
+			return sid
+		}
+	}
+	return -1
 }
 
 func (m *Movement) Tick(s *stage.Stage, dt float64) {
@@ -59,10 +91,18 @@ func (m *Movement) Tick(s *stage.Stage, dt float64) {
 
 	for id := range movingQuery.Iter(s.ECS) {
 		mc, _ := stage.Get[stage.MovementComponent](s.ECS, id)
-		if mc.Speed <= 0 || mc.NextWaypoint >= len(mc.Path) {
+		if mc.Speed <= 0 {
 			continue
 		}
 		tr, _ := stage.Get[stage.Transform](s.ECS, id)
+
+		if len(mc.Waypoints) > 0 {
+			tickWaypoints(s, id, mc, tr, dt)
+			continue
+		}
+		if mc.NextWaypoint >= len(mc.Path) {
+			continue
+		}
 
 		remaining := mc.Speed * dt
 		for remaining > 0 && mc.NextWaypoint < len(mc.Path) {
@@ -90,6 +130,52 @@ func (m *Movement) Tick(s *stage.Stage, dt float64) {
 			mc.Path = nil
 			mc.NextWaypoint = 0
 		}
+	}
+}
+
+func tickWaypoints(s *stage.Stage, entityID stage.EntityID, mc *stage.MovementComponent, tr *stage.Transform, dt float64) {
+	remaining := mc.Speed * dt
+	for remaining > 0 && mc.NextWaypoint < len(mc.Waypoints) {
+		wp := mc.Waypoints[mc.NextWaypoint]
+		dx := wp.Pos.X - tr.Position.X
+		dz := wp.Pos.Z - tr.Position.Z
+		distXZ := math.Hypot(dx, dz)
+
+		step := math.Min(remaining, moveSubstepLen)
+		if distXZ <= step {
+			nextY := wp.Pos.Y
+			if s.Traversal != nil {
+				if sy, ok := s.Traversal.SampleSurface(wp.SurfaceID, wp.Pos.X, wp.Pos.Z); ok {
+					nextY = sy
+				}
+			}
+			tr.Position = stage.Vec3{X: wp.Pos.X, Y: nextY, Z: wp.Pos.Z}
+			if distXZ > 1e-5 {
+				tr.LookAt(tr.Position)
+			}
+			stage.Set(s.ECS, entityID, stage.TraversalSurfaceComponent{SurfaceID: wp.SurfaceID})
+			remaining -= distXZ
+			mc.NextWaypoint++
+		} else {
+			ratio := step / distXZ
+			nx := tr.Position.X + dx*ratio
+			nz := tr.Position.Z + dz*ratio
+			nextY := tr.Position.Y + (wp.Pos.Y-tr.Position.Y)*ratio
+			if s.Traversal != nil {
+				if sy, ok := s.Traversal.SampleSurface(wp.SurfaceID, nx, nz); ok {
+					nextY = sy
+				}
+			}
+			nextPos := stage.Vec3{X: nx, Y: nextY, Z: nz}
+			tr.LookAt(nextPos)
+			tr.Position = nextPos
+			remaining -= step
+		}
+	}
+
+	if mc.NextWaypoint >= len(mc.Waypoints) {
+		mc.Waypoints = nil
+		mc.NextWaypoint = 0
 	}
 }
 

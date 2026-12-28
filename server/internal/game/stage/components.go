@@ -48,10 +48,17 @@ type HierarchyComponent struct {
 
 func (HierarchyComponent) ComponentName() string { return "hierarchy" }
 
+type TraversalSurfaceComponent struct {
+	SurfaceID int
+}
+
+func (TraversalSurfaceComponent) ComponentName() string { return "traversal_surface" }
+
 type MovementComponent struct {
-	Speed        float64 `json:"speed"`
-	Path         []Vec3  `json:"path,omitempty"`
-	NextWaypoint int     `json:"next_waypoint,omitempty"`
+	Speed        float64    `json:"speed"`
+	Path         []Vec3     `json:"path,omitempty"`
+	Waypoints    []Waypoint `json:"-"`
+	NextWaypoint int        `json:"next_waypoint,omitempty"`
 }
 
 func (MovementComponent) ComponentName() string { return "movement" }

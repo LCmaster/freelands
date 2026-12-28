@@ -224,7 +224,24 @@ func TestCoastalStage_S2_CollisionBlocksWallsAndWater(t *testing.T) {
 }
 
 func TestCoastalStage_S3_TraversalMultiElevationAndSeams(t *testing.T) {
-	t.Skip("Blocked on server-side implementation S3: server does not yet load traversal.glb surfaces or explicit seam edges")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	stageCatalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
+	if err != nil {
+		t.Fatalf("stage.LoadCatalog failed: %v", err)
+	}
+	coastal, err := stageCatalog.ResolveStage("coastal_town_square")
+	if err != nil {
+		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
+	}
+	if coastal.Traversal == nil || len(coastal.Traversal.Surfaces) != 8 || len(coastal.Traversal.Seams) != 8 {
+		t.Fatalf("expected 8 traversal surfaces and 8 exact seams")
+	}
+	if coastal.NavGrid == nil || coastal.NavGrid.LinkCount < 16 {
+		t.Fatalf("expected NavGrid with >= 16 directed seam links")
+	}
 }
 
 func TestCoastalStage_S4_ElevationAwareInteractionAndLoot(t *testing.T) {

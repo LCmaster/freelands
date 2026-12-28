@@ -341,7 +341,7 @@ func TestAttackStopPreservesMovementPath(t *testing.T) {
 	s.Events.Flush()
 
 	// Simulate manual move followed by Attack.Stop.
-	if err := movement.Move(s, attackerID, 25, 25); err != nil {
+	if err := movement.Move(s, attackerID, 25, 25, nil); err != nil {
 		t.Fatalf("Move failed: %v", err)
 	}
 	attack.Stop(s, attackerID)

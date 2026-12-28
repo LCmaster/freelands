@@ -456,6 +456,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 			return nil, err
 		}
 		stage.Traversal = trvWorld
+		stage.NavGrid = BuildNavGrid(stage.Traversal, stage.Collision)
 	}
 	for spID, sp := range sf.SpawnPoints {
 		if spID == "" {
