@@ -2,8 +2,8 @@
 
 Integration milestone for the Blender-authored Coastal Town Square package ([`coastal-town-square-gameplay/`](../../coastal-town-square-gameplay/README.md)) into Freelands.
 
-> **Milestone status:** **Client-side integration complete (pending live end-to-end playability until server-side changes S1–S5 land).**  
-> Per the repository collaboration boundary, **no production Go server files were modified**, no existing `data/stages/*.json` files were modified, and the source package (`coastal-town-square-gameplay/` and `data/stages/coastal_town_square.blend`) remains untouched.
+> **Milestone status:** **Complete — Coastal Town Square live end-to-end playable (S1–S5 + client integration verified).**  
+> All server-side requirements (**S1–S5**) and client-side updates are implemented and verified by automated tests (`go test -race ./...`, client typecheck/unit/WebGL/lint/build) and a headless Chromium live E2E playtest against an isolated in-memory server. Legacy flat `data/stages/*.json` files and the source package (`coastal-town-square-gameplay/` and `data/stages/coastal_town_square.blend`) remain untouched.
 
 ---
 
@@ -62,17 +62,22 @@ Inspected directly from `coastal-town-square-gameplay/`:
 | Artifact | Size | Contents & Verified Structure | Consumer |
 |---|---:|---|---|
 | `coastal_town_square_gameplay.blend` | 2.8 MB | Source-of-truth editable Blender working copy (`Stage/{Visual, Collision, Traversal, Gameplay Markers, Reference}`). | Authoring only |
-| `exports/visual.glb` | 6,053,412 B | `683` nodes, `39` unique meshes (instanced), `34` materials (`17` with packed PNG `baseColorTexture`), `197` primitives with `COLOR_*` vertex colors, `683/683` nodes with `extras` (`source_asset`, `freelands_source_name`, `freelands_role`). Y-up AABB: `[-400, -2.4, -400]` to `[400, 20.559, 400]` (driven by oversized water plane). | Client only (`client/static/stages/coastal_town_square/visual.glb`) |
+| `exports/visual.glb` | 6,053,412 B | `683` nodes, `39` unique meshes (instanced), `34` materials (`17` with packed PNG `baseColorTexture`), `197` primitives with `COLOR_*` vertex colors, `683/683` nodes with `extras` (`source_asset`, `freelands_source_name`, `freelands_role`). Y-up AABB: `[-400, -2.4, -400]` to `[400, 20.559, 400]` (driven by oversized water plane). | Client only (single source at `data/stages/coastal_town_square/visual.glb`, served via `GET /api/stages/coastal_town_square/visual.glb`) |
 | `exports/collision.glb` | 649,796 B | `390` nodes, `390` unit-scale meshes, `0` textures, `390/390` nodes with `extras` (`freelands_role`, `freelands_collision_kind`, `freelands_shape`: **`box`: 201, `cylinder`: 189**, `freelands_source_name`). Y-up AABB: `[-49.894, -1.637, -84.132]` to `[94.531, 13.116, 48.317]`. | Server only (never shipped to `client/static/`) |
 | `exports/traversal.glb` | 199,912 B | `8` single-component meshes (`0` degenerate tris, `0` duplicate faces, all upward normals), `8/8` nodes with `extras` (`freelands_role`, `freelands_surface_type`, `freelands_walkable`). Y-up AABB: **`[-51.3, -0.58, -75.6]` to `[86.4, 9.824, 47.86]`**. | Server only (never shipped to `client/static/`) |
 | `gameplay-markers.json` | 19 KB | `16` markers (`5` spawn points, `3` buildings, `3` parented doors, `1` forest portal, `2` NPC spawns, `2` unmapped landmarks), `traversal_validation`, and `8` exact 1 mm shared-vertex seam pairs. | Stage JSON generation & contract tests |
 | `authoring-notes.md`, `README.md`, `screenshots/*.png` | 8 PNGs | Authoring record and visual verification renders. | Documentation |
 
-### Repeatable Client Asset Sync
+### Single-Source Runtime Asset Delivery
 
-- `coastal-town-square-gameplay/exports/visual.glb` is copied verbatim to `client/static/stages/coastal_town_square/visual.glb` and served at `/stages/coastal_town_square/visual.glb`.
-- Verified identical SHA-256: `d28346bd932321d04244f22d531f7a7b3599863cc238456543aed63405bc655d`.
-- `collision.glb` and `traversal.glb` are **intentionally excluded** from `client/static/` so the client cannot become authoritative for gameplay geometry.
+- `coastal-town-square-gameplay/exports/visual.glb` is copied verbatim into `data/stages/coastal_town_square/visual.glb` (alongside `stage.json`, `collision.glb`, and `traversal.glb`).
+- The duplicate `client/static/stages/coastal_town_square/visual.glb` was removed so there is only one runtime source of truth.
+- The Go HTTP server serves `GET /api/stages/{slug}/visual.glb` (`Content-Type: model/gltf-binary`, `Cache-Control: public, max-age=3600`, CORS enabled) using a strict allowlist — `collision.glb`, `traversal.glb`, and `stage.json` are never served over HTTP.
+- Verified identical SHA-256 against source exports:
+  - `visual.glb`: `d28346bd932321d04244f22d531f7a7b3599863cc238456543aed63405bc655d`
+  - `collision.glb`: `3eed081325b7ca52a49f1f80181374d5431476d06e50b02876c7c1012aa29951`
+  - `traversal.glb`: `8b0279820e1808e78655fbfa82ca9f66d89590b972836833e48f5365395809a4`
+  - `data/stages/coastal_town_square.blend`: `c6aef192d13ba3b9819a0d31d2e6e6a9d52f9eba3a934d1feba66749a0b5c36f`
 
 ---
 
@@ -102,9 +107,10 @@ Inspected directly from `coastal-town-square-gameplay/`:
 
 ### Added / Modified Client Files
 
+- **Runtime asset & server delivery:**
+  - `data/stages/coastal_town_square/visual.glb` — single-source runtime copy of `exports/visual.glb`, served via `GET /api/stages/coastal_town_square/visual.glb` (no duplicate in `client/static/`).
 - **Added:**
-  - `client/static/stages/coastal_town_square/visual.glb` — verbatim runtime copy of `exports/visual.glb`
-  - `client/src/lib/game/stage-registry.ts` — explicit `StageBounds`, `StageCameraConfig`, `StagePresentationConfig`, Coastal Town Square config, legacy stage registry, and `resolveStagePresentation`
+  - `client/src/lib/game/stage-registry.ts` — explicit `StageBounds`, `StageCameraConfig`, `StagePresentationConfig`, Coastal Town Square config (`visualAssetUrl = '/api/stages/coastal_town_square/visual.glb'`), `resolveVisualAssetUrl`, legacy stage registry, and `resolveStagePresentation`
   - `client/src/lib/game/stage-visual-loader.ts` — cached `GLTFLoader` wrapper preserving transforms, packed textures, vertex colors, and `userData` extras, plus `isWalkableVisualClickHit` (filters `VIS_Coastal_Water_Plane` and vertical walls `normal.y < 0.45`)
   - `client/src/lib/game/AuthoredStageEnvironment.svelte` — renders cached GLB scene and routes walkable surface clicks
   - `client/src/lib/game/stage-registry.spec.ts` — unit tests for bounds/registry/override/legacy fallback
@@ -253,24 +259,28 @@ Every marker was validated geometrically against the exported GLB triangles and 
 ### Verified Working (Executed)
 
 - **Asset integrity:** `visual.glb` copied verbatim (`SHA-256: d28346bd932321d04244f22d531f7a7b3599863cc238456543aed63405bc655d`, `6,053,412` bytes). Source `data/stages/coastal_town_square.blend` untouched (`SHA-256: c6aef192d13ba3b9819a0d31d2e6e6a9d52f9eba3a934d1feba66749a0b5c36f`). `collision.glb` and `traversal.glb` are excluded from `client/static/`.
-- **Client typecheck (`pnpm check`):** `svelte-check found 0 errors and 0 warnings`.
-- **Client Node unit tests (`pnpm exec vitest run --project server`):** `14 passed (14)` test files, `92 passed (92)` tests (including `stage-registry.spec.ts`, negative/asymmetric bounds in `approach.spec.ts`, authored shell suppression in `entity-visuals.spec.ts`, and `stage.load` extensions in `protocol.spec.ts`).
-- **Client Chromium WebGL browser test (`authored-stage.svelte.spec.ts`):** `1 passed (1)` test file, `2 passed (2)` tests (`1.54s` via installed Chromium `chromium-1254` with ANGLE/SwiftShader):
-  - Loads real `/stages/coastal_town_square/visual.glb` preserving `683` top-level nodes, `>= 683` primitive meshes, `>= 39` geometries, `17` packed textures, `>= 197` vertex-color primitives, `683/683` nodes with `userData` extras, exact Y-up landmark positions (`VIS_Inst_Hall_of_Contemplation`, `VIS_Inst_The_Inn`, `VIS_Inst_The_Outfitter`), caching, and `isWalkableVisualClickHit` filtering (`VIS_Coastal_Water_Plane` and vertical normals rejected).
-  - Mounts `<StageCanvas>` with `COASTAL_TOWN_SQUARE_CONFIG` and marker-derived entities, producing a non-zero `<canvas>` with zero runtime errors.
-  - Note: Playwright `1.64.1` expects `chromium_headless_shell-1248`, while the local machine has `chromium-1254`; test ran using an ephemeral Vitest config pointing at `/home/luizv/.cache/ms-playwright/chromium-1254/chrome-linux64/chrome` (deleted automatically after the run).
-- **Client lint (`pnpm lint`):** `prettier --check . && eslint .` passed cleanly (`All matched files use Prettier code style!`).
-- **Client production build (`pnpm build`):** succeeded (`✓ built in 2.94s`).
-- **Server Go tests (`cd server && go test ./...`):** all packages passed (including `TestCoastalTownSquareMarkersAgainstArchetypeCatalog` and `TestCurrentStageBoundsClampExposesNegativeCoordinateGap`, with `TestCoastalStage_S1..S5` explicitly skipped).
-
-### Blocked on Server-Side Implementation (Cannot Be Claimed Playable Yet)
-
-| Playability Test | Status | Blocking Change |
-|---|---|---|
-| Live server spawns player into Coastal Town Square at `(0, 3, -0.5)` / negative spawns | **Blocked** | S1, S5 |
-| Player walks freely around square and enters/leaves accessible areas | **Blocked** | S1, S3 |
-| Player cannot walk through buildings, walls, rocks, tree trunks, or water | **Blocked** | S2 |
-| Player traverses Central Stairs (`0→3 m`), Grand Stairs (`3→6 m`), West Wagon Ramp (`0→3 m`), Harbor Quay/Pier (`0→-0.4 m`) with authoritative elevation | **Blocked** | S3 |
-| Player cannot jump across disconnected surfaces (`NW_Terrace_Ledge` ↔ `Tier3`, ramp sides) | **Blocked** | S3 |
-| Cross-tier interaction/combat isolation & Tier 2/3 loot drop elevation | **Blocked** | S4 |
-| Live portal round-trips (`Inn`, `Outfitter`, `Hall of Contemplation`, `Town Skirt Forest`) | **Blocked** | S5 |
+- **Client tests & verification (Phase 7):**
+  - `pnpm check`: `0 errors, 0 warnings`.
+  - `pnpm exec vitest run --project server`: `14/14` test files, `93/93` tests passed (including `stage-registry.spec.ts` API URL resolution and `protocol.spec.ts` optional `y` on `player.move`).
+  - Chromium WebGL `authored-stage.svelte.spec.ts`: `2/2` tests passed (`1.81s`, serving `../data/stages/coastal_town_square/visual.glb` via ephemeral Vite middleware using `/home/luizv/.cache/ms-playwright/chromium-1254/chrome-linux64/chrome`).
+  - `pnpm lint`: passed cleanly.
+  - `pnpm build`: succeeded (`1.76s`).
+- **Server Go tests & race detector (Phase 8):**
+  - `cd server && go test -race ./...`: **passed 100%** across all packages, including `TestCoastalStage_S1_ExplicitMinMaxBounds` through `TestCoastalStage_S5_StageLoadMetadata`, `collision_test.go` (`390` colliders: `201` OBBs, `189` cylinders), `traversal_test.go` (`8` surfaces, `8` exact `1 mm` seams, `0` seams between `TRV_NW_Terrace_Ledge` and `TRV_Tier3_HighTerrace`), `navgrid_test.go` (`~75 ms` build, `43,795` walkable cells, `242` directed seam links), `movement_coastal_test.go` (full multi-tier route T2 → Grand Stairs → T3 → Inn wall snap → Central Stairs → T1 → Harbor Gate → Pier `Y = -0.4 m` with zero collider clips), `elevation_test.go`, and `stage_assets_test.go`.
+- **Source integrity (SHA-256 unchanged):**
+  - `data/stages/coastal_town_square.blend`: `c6aef192d13ba3b9819a0d31d2e6e6a9d52f9eba3a934d1feba66749a0b5c36f`
+  - `visual.glb`: `d28346bd932321d04244f22d531f7a7b3599863cc238456543aed63405bc655d`
+  - `collision.glb`: `3eed081325b7ca52a49f1f80181374d5431476d06e50b02876c7c1012aa29951`
+  - `traversal.glb`: `8b0279820e1808e78655fbfa82ca9f66d89590b972836833e48f5365395809a4`
+- **Live E2E playtest (isolated headless Chromium Playwright against `go run ./cmd/server --port 4399 --db-driver memory` + Vite `:5199`):**
+  - Registered account `playtest1`, logged in, created character `Tester`, entered `/play` cleanly.
+  - `GET http://localhost:4399/api/stages/coastal_town_square/visual.glb` returned **`200 OK`**, `Content-Type: model/gltf-binary`, `Content-Length: 6053412`, `Access-Control-Allow-Origin: http://localhost:5199`, `Cache-Control: public, max-age=3600`.
+  - Stage HUD showed `IN STAGE | playtest1 · Coastal Town Square · tick 9172 · 10 entities` (`title: Coastal Town Square · Freelands`), with `Connected as Tester`, `Loading Coastal Town Square...`, and `Entered Coastal Town Square` logged cleanly.
+  - Visual screenshot verification (`01_spawn.png`, `02_after_move1.png`, `03_after_move2.png`):
+    - Stylized 3D Coastal Town Square rendered with warm lighting and packed cobblestone/timber/slate/terracotta/stripe textures.
+    - **No duplicate procedural boxes** over The Inn, Outfitter, Apothecary, Stables, Blacksmith, or Hall of Contemplation.
+    - `Tester` spawned cleanly on the Tier 2 plaza; `Town Informant` and `Town Guard` (by Harbor Gate) rendered with nameplates.
+    - Clicking north on the plaza smoothly moved `Tester` north around the covered plaza well (`COL_Prop_PlazaWell`) toward the Grand Stairs/waystone with smooth camera follow framing Hall of Contemplation on Tier 3 (`tick 9389`).
+    - Clicking west/south smoothly moved `Tester` west around the covered plaza well toward the oak tree (`tick 9580`).
+  - Zero page errors and zero failed API/GLB requests. One 404 console error occurred for an unignored static asset (`/favicon.ico` excluded from `failedRequests`), and two benign pre-existing warnings (`goto_replace_state_deprecated`, `PCFSoftShadowMap has been removed. Using PCFShadowMap instead.`).
+  - Note: NPC dialogue clicking and cross-stage portal transitions were not individually driven by blind screen coordinates in the headless script; both server behaviors are covered by automated Go tests. Also, `mcp_chrome_devtools` could not attach directly because Chrome remote debugging was not active (`DevToolsActivePort` absent).

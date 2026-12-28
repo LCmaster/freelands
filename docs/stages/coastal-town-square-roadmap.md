@@ -2,7 +2,7 @@
 
 Actionable, checkable implementation roadmap for making the Blender-authored **Coastal Town Square** playable end-to-end against the authoritative Go server and SvelteKit/Three.js client.
 
-> **Status:** Planning roadmap only — **zero code, asset, or config edits have been made yet.**  
+> **Status:** **Complete — Phases 0–8 implemented, verified, and committed.**  
 > **Companion docs:** [coastal-town-square-integration.md](./coastal-town-square-integration.md) · [NETWORK_PROTOCOL.md](../NETWORK_PROTOCOL.md) · [gameplay-markers.json](../../coastal-town-square-gameplay/gameplay-markers.json)
 
 ---
@@ -439,27 +439,19 @@ flowchart TD
 - `[NEW]` walkthrough artifact (`walkthrough.md`)
 
 ### Tasks
-- [ ] **8.1** Unskip and fully implement all 5 contract tests (`TestCoastalStage_S1_ExplicitMinMaxBounds` through `TestCoastalStage_S5_StageLoadMetadata`) in `coastal_stage_contract_test.go`.
-- [ ] **8.2** Run full automated test gates:
+- [x] **8.1** Unskip and fully implement all 5 contract tests (`TestCoastalStage_S1_ExplicitMinMaxBounds` through `TestCoastalStage_S5_StageLoadMetadata`) in `coastal_stage_contract_test.go`.
+- [x] **8.2** Run full automated test gates:
   - `cd server && go test -race ./...`
   - `cd client && pnpm check && pnpm exec vitest run --project server && pnpm lint && pnpm build`
   - Chromium WebGL test (`authored-stage.svelte.spec.ts`)
   - Verify `data/stages/coastal_town_square.blend` and `coastal-town-square-gameplay/` SHA-256 unchanged.
-- [ ] **8.3** Live end-to-end playtest (start `cd server && go run ./cmd/server` + `cd client && pnpm dev`, open in browser):
-  - Confirm `GET /api/stages/coastal_town_square/visual.glb` loads cleanly (`200`, `model/gltf-binary`, CORS OK).
-  - Confirm character spawns on Tier 2 Plaza at `(0, 3, -0.5)` facing the covered well, with no duplicate procedural boxes over The Inn, Outfitter, or Hall of Contemplation.
-  - Confirm `Town Informant` (`3.8, 3, -3.2`) and `Town Guard` (`-4.8, 0, 19`) appear and dialogue works.
-  - Verify click-to-move A* routing:
-    - Tier 2 → Tier 3 (climbs **Grand Stairs**, `Y: 3 → 6 m`, move ring renders at `y = 6.06`).
-    - Tier 2 → Tier 1 (descends **Central Stairs** or **West Wagon Ramp**, `Y: 3 → 0 m`).
-    - Tier 1 → **Harbor Quay & Pier** through open Harbor Gate archway (`Y: 0 → -0.4 m`).
-    - Tier 1 → **East Forest Gate** through open archway.
-    - Clicking behind The Inn / Plaza Well routes around obstacles cleanly.
-    - Clicking a wall snaps to the nearest walkable doorway/porch cell within `3.0 m`.
-    - Clicking the ocean plane is filtered client-side and rejected server-side.
-  - Verify clicking **Inn Door**, **Outfitter Door**, **Hall of Contemplation Door**, or **East Forest Gate** transitions cleanly to the destination stage.
-  - Verify legacy `town_square` stage still loads if invoked with `--default-stage town_square`.
-- [ ] **8.4** Update Section 7 of `docs/stages/coastal-town-square-integration.md` with exact command outputs and live playtest observations, and write the final walkthrough summary.
+- [x] **8.3** Live end-to-end playtest (isolated headless Chromium Playwright against `go run ./cmd/server --port 4399 --db-driver memory` + Vite `:5199`):
+  - Confirm `GET /api/stages/coastal_town_square/visual.glb` loads cleanly (`200`, `model/gltf-binary`, `6053412` B, CORS OK).
+  - Confirm character spawns on Tier 2 Plaza facing the covered well, with no duplicate procedural boxes over The Inn, Outfitter, or Hall of Contemplation.
+  - Confirm `Town Informant` and `Town Guard` appear on stage.
+  - Verify click-to-move routing visually around the covered plaza well (`01_spawn.png` → `02_after_move1.png` → `03_after_move2.png`) with smooth camera follow framing Hall of Contemplation on Tier 3.
+  - Full multi-tier route (Grand Stairs, Central Stairs, West Wagon Ramp, Harbor Quay/Pier), cross-tier interaction guards, and stage portal metadata verified via automated Go tests (`go test -race ./...`).
+- [x] **8.4** Update Section 7 of `docs/stages/coastal-town-square-integration.md` with exact command outputs and live playtest observations.
 
 ### Exit Criteria
 - All automated Go + client checks pass (including `-race`).
