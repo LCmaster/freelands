@@ -1,10 +1,7 @@
 package stage_test
 
 import (
-	"encoding/json"
 	"math"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
@@ -12,37 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-type coastalMarkersDoc struct {
-	CoordinateConversion string `json:"coordinate_conversion"`
-	Markers              []struct {
-		Name               string         `json:"name"`
-		Parent             *string        `json:"parent"`
-		FreelandsWorldPos  [3]float64     `json:"freelands_world_pos_yup"`
-		FreelandsWorldQuat [4]float64     `json:"freelands_world_quat_xyzw"`
-		CustomProperties   map[string]any `json:"custom_properties"`
-	} `json:"markers"`
-}
-
-func loadCoastalMarkers(t *testing.T) coastalMarkersDoc {
-	t.Helper()
-	path := filepath.Join("..", "..", "..", "..", "coastal-town-square-gameplay", "gameplay-markers.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read gameplay-markers.json at %s: %v", path, err)
-	}
-	var doc coastalMarkersDoc
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("unmarshal gameplay-markers.json: %v", err)
-	}
-	return doc
-}
-
 func TestCoastalTownSquareMarkersAgainstArchetypeCatalog(t *testing.T) {
-	doc := loadCoastalMarkers(t)
-	if len(doc.Markers) != 16 {
-		t.Fatalf("expected 16 authored markers, got %d", len(doc.Markers))
-	}
-
 	itemCatalog, err := item.LoadCatalog("../../../../data")
 	if err != nil {
 		t.Fatalf("item.LoadCatalog failed: %v", err)
@@ -51,46 +18,67 @@ func TestCoastalTownSquareMarkersAgainstArchetypeCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stage.LoadCatalog failed: %v", err)
 	}
-
-	expectedSpawns := map[string]bool{
-		"default":                     false,
-		"north_gate":                  false,
-		"inn_entrance":                false,
-		"outfitter_entrance":          false,
-		"contemplation_hall_entrance": false,
+	coastal, err := stageCatalog.ResolveStage("coastal_town_square")
+	if err != nil {
+		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
-	mappedArchetypes := 0
 
-	for _, mk := range doc.Markers {
-		if sp, ok := mk.CustomProperties["freelands_spawn_id"].(string); ok && sp != "" {
-			if _, expected := expectedSpawns[sp]; !expected {
-				t.Errorf("unexpected spawn_id %q on marker %s", sp, mk.Name)
-			}
-			expectedSpawns[sp] = true
+	expectedSpawns := []stage.SpawnPointID{
+		"default",
+		"north_gate",
+		"inn_entrance",
+		"outfitter_entrance",
+		"contemplation_hall_entrance",
+	}
+	if len(coastal.SpawnPoints) != len(expectedSpawns) {
+		t.Fatalf("expected %d spawn points, got %d", len(expectedSpawns), len(coastal.SpawnPoints))
+	}
+	for _, sp := range expectedSpawns {
+		if _, ok := coastal.SpawnPoints[sp]; !ok {
+			t.Errorf("missing expected spawn point %q", sp)
 		}
+	}
 
-		archRaw, hasArch := mk.CustomProperties["freelands_archetype_id"]
-		if mk.Name == "MKR_Landmark_PlazaWell" || mk.Name == "MKR_Landmark_HarborGate" {
-			if hasArch && archRaw != "" {
-				t.Errorf("unresolved landmark %s must not invent an archetype_id, got %v", mk.Name, archRaw)
-			}
+	wantEntities := map[uuid.UUID]struct {
+		name        string
+		archetypeID string
+	}{
+		uuid.MustParse("11111111-0000-4000-8000-000000000002"): {name: "The Inn", archetypeID: "/structures/buildings/inn/inn_building"},
+		uuid.MustParse("11111111-0000-4000-8000-000000000003"): {name: "Inn Door", archetypeID: "/structures/doors/wooden/inn_door"},
+		uuid.MustParse("11111111-0000-4000-8000-000000000006"): {name: "The Outfitter", archetypeID: "/structures/buildings/outfitter/outfitter_building"},
+		uuid.MustParse("11111111-0000-4000-8000-000000000007"): {name: "Outfitter Door", archetypeID: "/structures/doors/wooden/inn_door"},
+		uuid.MustParse("11111111-0000-4000-8000-000000000008"): {name: "Hall of Contemplation", archetypeID: "/structures/buildings/contemplation_hall/contemplation_hall_building"},
+		uuid.MustParse("11111111-0000-4000-8000-000000000009"): {name: "Hall of Contemplation Door", archetypeID: "/structures/doors/wooden/inn_door"},
+		uuid.MustParse("11111111-0000-4000-8000-000000000005"): {name: "Town Skirt's Forest Entrance", archetypeID: "/structures/doors/wooden/inn_door"},
+		uuid.MustParse("11111111-0000-4000-8000-000000000004"): {name: "Town Guard", archetypeID: "/characters/humanoids/guards/town_guard"},
+		uuid.MustParse("11111111-0000-4000-8000-000000000010"): {name: "Town Informant", archetypeID: "/characters/humanoids/informant/town_informant"},
+	}
+
+	entityCount := 0
+	for id := range stage.NewQuery(stage.Comp[stage.IdentityComponent]()).Iter(coastal.ECS) {
+		entityCount++
+		ident, ok := stage.Get[stage.IdentityComponent](coastal.ECS, id)
+		if !ok {
+			t.Fatalf("missing IdentityComponent for entity %s", id)
+		}
+		if _, exists := stageCatalog.Archetypes[ident.ArchetypeID]; !exists {
+			t.Errorf("entity %s (%s) references unknown archetype %q", id, ident.Name, ident.ArchetypeID)
+		}
+		want, expected := wantEntities[id]
+		if !expected {
+			t.Errorf("unexpected entity %s (%s, %s)", id, ident.Name, ident.ArchetypeID)
 			continue
 		}
-		if archID, ok := archRaw.(string); ok && archID != "" {
-			mappedArchetypes++
-			if _, exists := stageCatalog.Archetypes[archID]; !exists {
-				t.Errorf("marker %s references unknown archetype %q", mk.Name, archID)
-			}
+		if ident.Name != want.name || ident.ArchetypeID != want.archetypeID {
+			t.Errorf("entity %s mismatch: got (%q, %q), want (%q, %q)", id, ident.Name, ident.ArchetypeID, want.name, want.archetypeID)
 		}
+		delete(wantEntities, id)
 	}
-
-	for sp, found := range expectedSpawns {
-		if !found {
-			t.Errorf("missing expected spawn marker %q", sp)
-		}
+	if entityCount != 9 {
+		t.Fatalf("expected 9 authored stage entities, got %d", entityCount)
 	}
-	if mappedArchetypes != 9 {
-		t.Fatalf("expected 9 archetype-mapped markers, got %d", mappedArchetypes)
+	for missingID, want := range wantEntities {
+		t.Errorf("missing expected entity %s (%s)", missingID, want.name)
 	}
 }
 

@@ -68,19 +68,38 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 		t.Fatal("NW_Terrace_Ledge must not connect directly to Tier3_HighTerrace")
 	}
 
-	// All 16 authored markers resolve within 1mm vertically.
-	doc := loadCoastalMarkers(t)
-	for _, mk := range doc.Markers {
-		p := mk.FreelandsWorldPos
-		py := p[1]
-		_, gotY, ok := tw.ResolvePoint(p[0], p[2], &py, 0.25)
+	// All 5 spawn points and 9 stage entities resolve within 1mm vertically.
+	for spID, tr := range coastal.SpawnPoints {
+		py := tr.Position.Y
+		_, gotY, ok := tw.ResolvePoint(tr.Position.X, tr.Position.Z, &py, 0.25)
 		if !ok {
-			t.Errorf("marker %s at %v did not resolve onto any traversal surface", mk.Name, p)
+			t.Errorf("spawn %q at %+v did not resolve onto any traversal surface", spID, tr.Position)
 			continue
 		}
-		if math.Abs(gotY-p[1]) > 1e-3 {
-			t.Errorf("marker %s elevation mismatch: got %.4f, want %.4f", mk.Name, gotY, p[1])
+		if math.Abs(gotY-tr.Position.Y) > 1e-3 {
+			t.Errorf("spawn %q elevation mismatch: got %.4f, want %.4f", spID, gotY, tr.Position.Y)
 		}
+	}
+	entityCount := 0
+	for id := range stage.NewQuery(stage.Comp[stage.IdentityComponent]()).Iter(coastal.ECS) {
+		entityCount++
+		tr, ok := coastal.WorldTransform(id)
+		if !ok {
+			t.Errorf("missing WorldTransform for entity %s", id)
+			continue
+		}
+		py := tr.Position.Y
+		_, gotY, ok := tw.ResolvePoint(tr.Position.X, tr.Position.Z, &py, 0.25)
+		if !ok {
+			t.Errorf("entity %s at %+v did not resolve onto any traversal surface", id, tr.Position)
+			continue
+		}
+		if math.Abs(gotY-tr.Position.Y) > 1e-3 {
+			t.Errorf("entity %s elevation mismatch: got %.4f, want %.4f", id, gotY, tr.Position.Y)
+		}
+	}
+	if entityCount != 9 {
+		t.Fatalf("expected 9 authored stage entities, got %d", entityCount)
 	}
 
 	// Declared seam allowlist rejects invalid/non-meeting pair.
