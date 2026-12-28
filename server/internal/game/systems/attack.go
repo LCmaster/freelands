@@ -146,9 +146,10 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 
 		dx := targetTransform.Position.X - attackerTransform.Position.X
 		dz := targetTransform.Position.Z - attackerTransform.Position.Z
+		dy := math.Abs(targetTransform.Position.Y - attackerTransform.Position.Y)
 
-		// Check attack range.
-		if dx*dx+dz*dz > attackRange*attackRange {
+		// Check attack range (horizontal + vertical).
+		if dx*dx+dz*dz > attackRange*attackRange || dy > stage.MaxInteractElevationDelta {
 			if attackCmp.ChaseRadius <= 0 {
 				a.stopAttack(s, attackerID, targetID, true)
 				continue
@@ -168,19 +169,44 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 				continue
 			}
 
+			if s.NavGrid != nil {
+				needRepath := len(mc.Waypoints) == 0
+				if !needRepath {
+					lastWP := mc.Waypoints[len(mc.Waypoints)-1].Pos
+					if math.Hypot(lastWP.X-targetTransform.Position.X, lastWP.Z-targetTransform.Position.Z) > 0.5 ||
+						math.Abs(lastWP.Y-targetTransform.Position.Y) > 0.75 {
+						needRepath = true
+					}
+				}
+				if needRepath {
+					surfID := resolveEntitySurface(s, attackerID, attackerTransform.Position)
+					ty := targetTransform.Position.Y
+					if wps, err := s.NavGrid.FindPath(attackerTransform.Position, surfID, targetTransform.Position.X, targetTransform.Position.Z, &ty); err == nil {
+						mc.Path = nil
+						mc.Waypoints = wps
+						mc.NextWaypoint = 0
+					} else {
+						a.stopAttack(s, attackerID, targetID, true)
+					}
+				}
+				continue
+			}
+
 			dest := s.ClampPosition(stage.Vec3{
 				X: targetTransform.Position.X,
 				Y: attackerTransform.Position.Y,
 				Z: targetTransform.Position.Z,
 			})
+			mc.Waypoints = nil
 			mc.Path = []stage.Vec3{dest}
 			mc.NextWaypoint = 0
 			continue
 		}
 
 		// Stop chasing once back inside melee range and face the target.
-		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok && len(mc.Path) > 0 {
+		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok && (len(mc.Path) > 0 || len(mc.Waypoints) > 0) {
 			mc.Path = nil
+			mc.Waypoints = nil
 			mc.NextWaypoint = 0
 		}
 		attackerTransform.LookAt(targetTransform.Position)
@@ -389,7 +415,8 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 	dx := targetTransform.Position.X - attackerTransform.Position.X
 	dz := targetTransform.Position.Z - attackerTransform.Position.Z
 
-	if dx*dx+dz*dz > interactableCmp.Range*interactableCmp.Range {
+	if dx*dx+dz*dz > interactableCmp.Range*interactableCmp.Range ||
+		math.Abs(targetTransform.Position.Y-attackerTransform.Position.Y) > stage.MaxInteractElevationDelta {
 		return fmt.Errorf("target entity %s is out of interaction range", targetID)
 	}
 
@@ -475,6 +502,7 @@ func (a *Attack) Engage(s *stage.Stage, attackerID, targetID stage.EntityID) err
 
 	if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok {
 		mc.Path = nil
+		mc.Waypoints = nil
 		mc.NextWaypoint = 0
 	}
 

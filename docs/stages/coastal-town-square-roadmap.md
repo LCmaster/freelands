@@ -323,11 +323,11 @@ flowchart TD
 - `[NEW]` `server/internal/game/systems/elevation_test.go`
 
 ### Tasks
-- [ ] **5.1** Add `const MaxInteractElevationDelta = 2.0` in `stage/stage.go`. Reject with `ErrOutOfRange` in `ResolveInteractable` when `math.Abs(targetTr.Position.Y - actorTr.Position.Y) > MaxInteractElevationDelta`. Add the same vertical check in `IsAtPlaceOfContemplation`.
-- [ ] **5.2** In `systems/attack.go`: add `math.Abs(targetTr.Position.Y - attackerTr.Position.Y) > stage.MaxInteractElevationDelta` check in `Attack.Attack` and `Attack.Tick`. When chasing on a `NavGrid` stage, route via `s.NavGrid.FindPath` instead of straight-line `ClampPosition`.
-- [ ] **5.3** In `systems/loot.go`: remove `dropPos.Y = 0` in `DropFromInventory` (keep actor's `tr.Position.Y`), add `math.Abs(bagTr.Position.Y - dropPos.Y) <= 1.5` when merging into an existing loot bag, and sample traversal surface height (when `s.Traversal != nil`) in `GenerateForCreature` after applying the `(0.65, 0.45)` offset.
-- [ ] **5.4** In `systems/ai.go`: preserve `selfTr.Position.Y` on wander destinations; when `s.NavGrid != nil`, validate/route wander, flee, and return destinations through `s.NavGrid.FindPath` instead of raw `ClampPosition` straight lines.
-- [ ] **5.5** Write `systems/elevation_test.go`:
+- [x] **5.1** Add `const MaxInteractElevationDelta = 2.0` in `stage/stage.go`. Reject with `ErrOutOfRange` in `ResolveInteractable` when `math.Abs(targetTr.Position.Y - actorTr.Position.Y) > MaxInteractElevationDelta`. Add the same vertical check in `IsAtPlaceOfContemplation`.
+- [x] **5.2** In `systems/attack.go`: add `math.Abs(targetTr.Position.Y - attackerTr.Position.Y) > stage.MaxInteractElevationDelta` check in `Attack.Attack` and `Attack.Tick`. When chasing on a `NavGrid` stage, route via `s.NavGrid.FindPath` instead of straight-line `ClampPosition`.
+- [x] **5.3** In `systems/loot.go`: remove `dropPos.Y = 0` in `DropFromInventory` (keep actor's `tr.Position.Y`), add `math.Abs(bagTr.Position.Y - dropPos.Y) <= 1.5` when merging into an existing loot bag, and sample traversal surface height (when `s.Traversal != nil`) in `GenerateForCreature` after applying the `(0.65, 0.45)` offset.
+- [x] **5.4** In `systems/ai.go`: preserve `selfTr.Position.Y` on wander destinations; when `s.NavGrid != nil`, validate/route wander, flee, and return destinations through `s.NavGrid.FindPath` instead of raw `ClampPosition` straight lines.
+- [x] **5.5** Write `systems/elevation_test.go`:
   - Tier 1 (`Y = 0`) cannot `ResolveInteractable` or `Attack` an entity directly above on Tier 2 (`Y = 3`), even when XZ distance is `< 1.0 m`.
   - Tier 2 (`Y = 3`) cannot interact with Tier 3 (`Y = 6`) through the retaining wall.
   - Loot dropped on Tier 2 stays at `Y = 3.0`; loot dropped on Tier 3 stays at `Y = 6.0`; two bags at the same XZ with `3.0 m` vertical separation do NOT merge.

@@ -245,7 +245,26 @@ func TestCoastalStage_S3_TraversalMultiElevationAndSeams(t *testing.T) {
 }
 
 func TestCoastalStage_S4_ElevationAwareInteractionAndLoot(t *testing.T) {
-	t.Skip("Blocked on server-side implementation S4: ResolveInteractable/attack/loot/AI are XZ-only or reset Y=0")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	stageCatalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
+	if err != nil {
+		t.Fatalf("stage.LoadCatalog failed: %v", err)
+	}
+	coastal, err := stageCatalog.ResolveStage("coastal_town_square")
+	if err != nil {
+		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
+	}
+
+	lowID := coastal.SpawnEntity(uuid.New(), "Low", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 0, Z: 0}))
+	highID := coastal.SpawnEntity(uuid.New(), "High", stage.EntityNPC, "", stage.NewTransform(stage.Vec3{X: 0, Y: 3, Z: 0}))
+	stage.Set(coastal.ECS, highID, stage.InteractableComponent{Action: stage.ActionNPCTalk, Label: "Talk", Range: 3.5})
+
+	if err := coastal.ResolveInteractable(lowID, highID, stage.ActionNPCTalk); err == nil {
+		t.Fatal("expected ResolveInteractable to reject 3m vertical separation")
+	}
 }
 
 func TestCoastalStage_S5_StageLoadMetadata(t *testing.T) {

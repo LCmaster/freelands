@@ -88,8 +88,7 @@ func (ai *AI) OnDamaged(s *stage.Stage, evt stage.EntityDamagedEvent) {
 			sourcePos = sourceTr.Position
 		}
 		dest := fleeDestination(s, creatureTr.Position, sourcePos, defaultFleeDistance)
-		moveCmp.Path = []stage.Vec3{dest}
-		moveCmp.NextWaypoint = 0
+		assignMovePath(s, evt.EntityID, moveCmp, creatureTr.Position, dest)
 		stateCmp.State = stage.AIStateFlee
 		stateCmp.StateSince = time.Now()
 		stateCmp.StateDuration = 0
@@ -163,18 +162,18 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 				ai.beginReturnOrIdle(s, id, moveCmp, aiStateCmp)
 			}
 		case stage.AIStateReturn:
-			if len(moveCmp.Path) == 0 {
+			if !hasActivePath(moveCmp) {
 				setIdleState(aiStateCmp)
 			}
 		case stage.AIStateWander:
 			if ai.tryAcquireTarget(s, id, selfTr, hasTr, behaviorCmp, aiStateCmp) {
 				continue
 			}
-			if len(moveCmp.Path) == 0 {
+			if !hasActivePath(moveCmp) {
 				setIdleState(aiStateCmp)
 			}
 		case stage.AIStateFlee:
-			if len(moveCmp.Path) == 0 {
+			if !hasActivePath(moveCmp) {
 				setIdleState(aiStateCmp)
 			}
 		case stage.AIStateIdle:
@@ -186,10 +185,17 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 				if origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, id); ok && origin.Radius > 0 {
 					dest = s.RandomPointInRadius(origin.Position, origin.Radius)
 				} else {
-					dest = randomDestination(s)
+					y := 0.0
+					if hasTr {
+						y = selfTr.Position.Y
+					}
+					dest = randomDestination(s, y)
 				}
-				moveCmp.Path = []stage.Vec3{dest}
-				moveCmp.NextWaypoint = 0
+				var curPos stage.Vec3
+				if hasTr {
+					curPos = selfTr.Position
+				}
+				assignMovePath(s, id, moveCmp, curPos, dest)
 				aiStateCmp.State = stage.AIStateWander
 			}
 		}
@@ -330,8 +336,7 @@ func (ai *AI) beginReturnOrIdle(s *stage.Stage, id stage.EntityID, moveCmp *stag
 		home := s.ClampPosition(origin.Position)
 		if selfTr, hasTr := stage.Get[stage.Transform](s.ECS, id); hasTr && moveCmp.Speed > 0 {
 			if math.Hypot(selfTr.Position.X-home.X, selfTr.Position.Z-home.Z) > returnArrivalEpsilon {
-				moveCmp.Path = []stage.Vec3{home}
-				moveCmp.NextWaypoint = 0
+				assignMovePath(s, id, moveCmp, selfTr.Position, home)
 				stateCmp.State = stage.AIStateReturn
 				stateCmp.StateSince = time.Now()
 				stateCmp.StateDuration = 0
@@ -340,6 +345,7 @@ func (ai *AI) beginReturnOrIdle(s *stage.Stage, id stage.EntityID, moveCmp *stag
 		}
 	}
 	moveCmp.Path = nil
+	moveCmp.Waypoints = nil
 	moveCmp.NextWaypoint = 0
 	setIdleState(stateCmp)
 }
@@ -362,21 +368,46 @@ func (ai *AI) OnCombatEnded(s *stage.Stage, id stage.EntityID) {
 		return
 	}
 	moveCmp.Path = nil
+	moveCmp.Waypoints = nil
 	moveCmp.NextWaypoint = 0
 	setIdleState(stateCmp)
 }
 
-func randomDestination(s *stage.Stage) stage.Vec3 {
+func hasActivePath(mc *stage.MovementComponent) bool {
+	return len(mc.Path) > 0 || len(mc.Waypoints) > 0
+}
+
+func assignMovePath(s *stage.Stage, entityID stage.EntityID, mc *stage.MovementComponent, curPos, dest stage.Vec3) {
+	if s.NavGrid != nil {
+		surfID := resolveEntitySurface(s, entityID, curPos)
+		dy := dest.Y
+		if wps, err := s.NavGrid.FindPath(curPos, surfID, dest.X, dest.Z, &dy); err == nil {
+			mc.Path = nil
+			mc.Waypoints = wps
+			mc.NextWaypoint = 0
+			return
+		}
+		mc.Path = nil
+		mc.Waypoints = nil
+		mc.NextWaypoint = 0
+		return
+	}
+	mc.Waypoints = nil
+	mc.Path = []stage.Vec3{dest}
+	mc.NextWaypoint = 0
+}
+
+func randomDestination(s *stage.Stage, y float64) stage.Vec3 {
 	if s.Bounds.IsValid() {
 		return stage.Vec3{
 			X: s.Bounds.MinX + rand.Float64()*(s.Bounds.MaxX-s.Bounds.MinX),
-			Y: 0,
+			Y: y,
 			Z: s.Bounds.MinZ + rand.Float64()*(s.Bounds.MaxZ-s.Bounds.MinZ),
 		}
 	}
 	return stage.Vec3{
 		X: rand.Float64() * float64(s.Width),
-		Y: 0,
+		Y: y,
 		Z: rand.Float64() * float64(s.Height),
 	}
 }

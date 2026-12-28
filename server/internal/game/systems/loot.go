@@ -2,6 +2,7 @@ package systems
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -173,6 +174,12 @@ func (l *Loot) GenerateForCreature(s *stage.Stage, entityID stage.EntityID) stag
 			bagPos.Z = min(max(bagPos.Z, 0.5), float64(s.Height)-0.5)
 		}
 	}
+	if s.Traversal != nil {
+		py := tr.Position.Y
+		if _, exactY, ok := s.Traversal.ResolvePoint(bagPos.X, bagPos.Z, &py, 1.5); ok {
+			bagPos.Y = exactY
+		}
+	}
 
 	return l.spawnLootBag(s, bagName, bagPos, rolled)
 }
@@ -255,7 +262,12 @@ func (l *Loot) DropFromInventory(
 	}
 
 	dropPos := s.ClampPosition(tr.Position)
-	dropPos.Y = 0
+	if s.Traversal != nil {
+		py := tr.Position.Y
+		if _, exactY, ok := s.Traversal.ResolvePoint(dropPos.X, dropPos.Z, &py, 1.5); ok {
+			dropPos.Y = exactY
+		}
+	}
 
 	var nearestBagID stage.EntityID
 	var nearestLC *stage.LootContainerComponent
@@ -272,6 +284,9 @@ func (l *Loot) DropFromInventory(
 		}
 		bagTr, ok := stage.Get[stage.Transform](s.ECS, id)
 		if !ok {
+			continue
+		}
+		if math.Abs(bagTr.Position.Y-dropPos.Y) > 1.5 {
 			continue
 		}
 		dx := bagTr.Position.X - dropPos.X

@@ -22,8 +22,9 @@ type SpawnPointID string
 // type PlayerID uuid.UUID
 
 const (
-	DefaultSpawnPoint      SpawnPointID = "default"
-	interactRangeTolerance              = 0.15
+	DefaultSpawnPoint         SpawnPointID = "default"
+	interactRangeTolerance                 = 0.15
+	MaxInteractElevationDelta              = 2.0
 
 	ActionDoorOpen      = "door.open"
 	ActionDoorClose     = "door.close"
@@ -550,6 +551,9 @@ func IsAtPlaceOfContemplation(s *Stage, entityID EntityID) bool {
 		}
 		dx := actorTr.Position.X - spotTr.Position.X
 		dz := actorTr.Position.Z - spotTr.Position.Z
+		if math.Abs(actorTr.Position.Y-spotTr.Position.Y) > MaxInteractElevationDelta {
+			continue
+		}
 		if dx*dx+dz*dz <= spot.Radius*spot.Radius {
 			return true
 		}
@@ -688,7 +692,7 @@ func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction s
 	dx := targetTr.Position.X - actorTr.Position.X
 	dz := targetTr.Position.Z - actorTr.Position.Z
 	dist := Vec3{X: dx, Z: dz}.Length()
-	if dist > ic.Range+interactRangeTolerance {
+	if dist > ic.Range+interactRangeTolerance || math.Abs(targetTr.Position.Y-actorTr.Position.Y) > MaxInteractElevationDelta {
 		return fmt.Errorf("%w: target is out of range", ErrOutOfRange)
 	}
 

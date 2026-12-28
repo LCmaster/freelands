@@ -1,0 +1,83 @@
+package systems_test
+
+import (
+	"errors"
+	"math"
+	"testing"
+
+	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/google/uuid"
+)
+
+func TestElevationAwareInteractionAttackAndLoot(t *testing.T) {
+	s := loadCoastalStageForSystems(t)
+
+	// Place actor on Tier 1 (Y=0) and target directly above on Tier 2 (Y=3).
+	actorID := s.SpawnEntity(uuid.New(), "Actor", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 0, Z: 6}))
+	targetID := s.SpawnEntity(uuid.New(), "UpperNPC", stage.EntityNPC, "", stage.NewTransform(stage.Vec3{X: 0, Y: 3, Z: 6}))
+	stage.Set(s.ECS, targetID, stage.InteractableComponent{Action: stage.ActionNPCTalk, Label: "Talk", Range: 3.5})
+
+	if err := s.ResolveInteractable(actorID, targetID, stage.ActionNPCTalk); !errors.Is(err, stage.ErrOutOfRange) {
+		t.Fatalf("expected cross-tier ResolveInteractable to fail with ErrOutOfRange, got %v", err)
+	}
+
+	// Cross-tier melee attack must fail even with zero XZ separation.
+	stage.Set(s.ECS, targetID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
+	stage.Set(s.ECS, targetID, stage.AttackableComponent{})
+	stage.Set(s.ECS, targetID, stage.HealthComponent{Current: 20, Maximum: 20})
+	atk := systems.NewAttack()
+	if err := atk.Attack(s, actorID, targetID); err == nil {
+		t.Fatal("expected cross-tier Attack to be rejected")
+	}
+
+	// Dropping loot on Tier 2 (Y=3) must preserve Y=3 and not merge into a bag on Tier 1 (Y=0).
+	loot := systems.NewLoot()
+	goldDef, ok := s.ItemCatalog.Get(item.ItemDefinitionID("/currency/gold_coin"))
+	if !ok {
+		for _, def := range s.ItemCatalog.ItemDefinitions {
+			if def.IsStackable() {
+				goldDef = def
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok {
+		t.Fatal("expected at least one stackable item definition in catalog")
+	}
+
+	p1 := &stage.Player{Character: character.Character{ID: character.NewCharacterID(), Name: "Dropper1"}}
+	p1.EntityID = s.SpawnEntity(uuid.New(), "Dropper1", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 0, Z: 6}))
+	inv1 := stage.NewInventory(10)
+	if _, _, err := inv1.AddStack(goldDef, 2); err != nil {
+		t.Fatalf("AddStack failed: %v", err)
+	}
+	stage.Set(s.ECS, p1.EntityID, inv1)
+
+	p2 := &stage.Player{Character: character.Character{ID: character.NewCharacterID(), Name: "Dropper2"}}
+	p2.EntityID = s.SpawnEntity(uuid.New(), "Dropper2", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 3, Z: 6}))
+	inv2 := stage.NewInventory(10)
+	if _, _, err := inv2.AddStack(goldDef, 2); err != nil {
+		t.Fatalf("AddStack failed: %v", err)
+	}
+	stage.Set(s.ECS, p2.EntityID, inv2)
+
+	res1, _, err := loot.DropFromInventory(s, p1, 0, 1)
+	if err != nil {
+		t.Fatalf("DropFromInventory Tier 1 failed: %v", err)
+	}
+	res2, _, err := loot.DropFromInventory(s, p2, 0, 1)
+	if err != nil {
+		t.Fatalf("DropFromInventory Tier 2 failed: %v", err)
+	}
+	if res1.BagID == res2.BagID {
+		t.Fatal("expected bags separated by 3m vertically NOT to merge")
+	}
+	bag2Tr, _ := stage.Get[stage.Transform](s.ECS, res2.BagID)
+	if math.Abs(bag2Tr.Position.Y-3.0) > 0.05 {
+		t.Fatalf("expected Tier 2 loot bag at Y=3.0, got %+v", bag2Tr.Position)
+	}
+}
