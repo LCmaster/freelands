@@ -30,7 +30,7 @@
 		stageId?: string;
 		stageConfig?: StagePresentationConfig;
 		interactive: boolean;
-		onMove?: (x: number, z: number) => void;
+		onMove?: (x: number, z: number, y?: number) => void;
 		onInteract?: (action: string, targetId: string) => void;
 		onHoverInteractable?: (hovered: HoveredInteractable | null) => void;
 	}
@@ -113,12 +113,15 @@
 		}
 	});
 
+	const MAX_INTERACT_ELEVATION_DELTA = 2.0;
+
 	let inRangeIds = $derived.by(() => {
 		const set: Record<string, boolean> = {};
 		if (!localEntity) return set;
 		for (const e of entities) {
 			if (!e.interactable) continue;
 			if (e.health && e.health.current <= 0) continue;
+			if (Math.abs(localEntity.position.y - e.position.y) > MAX_INTERACT_ELEVATION_DELTA) continue;
 			if (distanceXZ(localEntity.position, e.position) <= e.interactable.range) {
 				set[e.id] = true;
 			}
@@ -134,6 +137,7 @@
 			if (!e.interactable) continue;
 			if (e.id === attackTargetId) continue;
 			if (e.health && e.health.current <= 0) continue;
+			if (Math.abs(localEntity.position.y - e.position.y) > MAX_INTERACT_ELEVATION_DELTA) continue;
 			const d = distanceXZ(localEntity.position, e.position);
 			if (d <= e.interactable.range && d < bestDist) {
 				bestDist = d;
@@ -233,9 +237,10 @@
 		approach.cancel();
 		syncPendingTarget();
 		const x = Number(px.toFixed(2));
+		const y = Number(py.toFixed(2));
 		const z = Number(pz.toFixed(2));
-		showMoveMarker(x, py, z);
-		onMove(x, z);
+		showMoveMarker(x, y, z);
+		onMove(x, z, y);
 	}
 
 	function handleGroundClick(event: IntersectionEvent<MouseEvent>) {
@@ -258,7 +263,7 @@
 			onInteract?.(cmd.action, cmd.targetId);
 		} else if (cmd.type === 'move') {
 			showMoveMarker(cmd.x, target.position.y, cmd.z);
-			onMove?.(cmd.x, cmd.z);
+			onMove?.(cmd.x, cmd.z, Number(target.position.y.toFixed(2)));
 		}
 	}
 

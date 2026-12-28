@@ -67,6 +67,7 @@ export interface StageLoadedPayload {
 export interface MoveRequestPayload {
 	x: number;
 	z: number;
+	y?: number;
 }
 
 export interface ChatSendPayload {

@@ -329,11 +329,11 @@ export class WorldController {
 		this.dialogueIsTerminal = false;
 	}
 
-	move = (x: number, z: number): void => {
+	move = (x: number, z: number, y?: number): void => {
 		if (this.status !== 'in_stage' || this.isDead) return;
 		this.shopOpen = false;
 		this.lootOpen = false;
-		this.connection.sendMove(x, z);
+		this.connection.sendMove(x, z, y);
 	};
 
 	interact = (action: string, targetId: string): void => {
@@ -592,7 +592,7 @@ export class WorldController {
 
 			case Action.StageLoad: {
 				const stageId = msg.payload.stage_id;
-				const config = resolveStagePresentation(msg.payload);
+				const config = resolveStagePresentation(msg.payload, PUBLIC_API_URL);
 				const seq = ++this.stageLoadSeq;
 				this.stageId = stageId;
 				this.stageName = msg.payload.stage_name;

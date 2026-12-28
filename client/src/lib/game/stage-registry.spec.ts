@@ -4,7 +4,8 @@ import {
 	boundsSpan,
 	COASTAL_TOWN_SQUARE_CONFIG,
 	COASTAL_TOWN_SQUARE_STAGE_ID,
-	resolveStagePresentation
+	resolveStagePresentation,
+	resolveVisualAssetUrl
 } from './stage-registry';
 
 describe('stage-registry', () => {
@@ -20,7 +21,7 @@ describe('stage-registry', () => {
 		});
 
 		for (const cfg of [bySlug, byId]) {
-			expect(cfg.visualAssetUrl).toBe('/stages/coastal_town_square/visual.glb');
+			expect(cfg.visualAssetUrl).toBe('/api/stages/coastal_town_square/visual.glb');
 			expect(cfg.hideAuthoredShells).toBe(true);
 			// Exact traversal.glb Y-up AABB — NOT visual.glb's [-400, 400] water plane.
 			expect(cfg.bounds).toEqual({
@@ -33,6 +34,28 @@ describe('stage-registry', () => {
 			expect(cfg.bounds.maxX).toBeLessThan(150);
 			expect(cfg.camera.far).toBeGreaterThanOrEqual(600);
 		}
+
+		expect(
+			resolveVisualAssetUrl(
+				'/api/stages/coastal_town_square/visual.glb',
+				'http://localhost:4321/api'
+			)
+		).toBe('http://localhost:4321/api/stages/coastal_town_square/visual.glb');
+		expect(
+			resolveVisualAssetUrl('https://cdn.example.com/stage.glb', 'http://localhost:4321/api')
+		).toBe('https://cdn.example.com/stage.glb');
+
+		const resolved = resolveStagePresentation(
+			{
+				stage_id: COASTAL_TOWN_SQUARE_STAGE_ID,
+				stage_name: 'Coastal Town Square',
+				stage_slug: 'coastal_town_square'
+			},
+			'http://localhost:4321/api'
+		);
+		expect(resolved.visualAssetUrl).toBe(
+			'http://localhost:4321/api/stages/coastal_town_square/visual.glb'
+		);
 
 		const center = boundsCenter(COASTAL_TOWN_SQUARE_CONFIG.bounds);
 		expect(center.x).toBeCloseTo(17.55, 6);

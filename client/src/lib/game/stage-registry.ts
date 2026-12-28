@@ -107,7 +107,7 @@ export const COASTAL_TOWN_SQUARE_CONFIG: StagePresentationConfig = {
 		minZ: -75.6,
 		maxZ: 47.86
 	},
-	visualAssetUrl: '/stages/coastal_town_square/visual.glb',
+	visualAssetUrl: '/api/stages/coastal_town_square/visual.glb',
 	hideAuthoredShells: true,
 	backgroundColor: '#c8e2f5',
 	camera: {
@@ -140,7 +140,25 @@ for (const cfg of REGISTERED_STAGES) {
 	stagesById.set(cfg.id, cfg);
 }
 
-export function resolveStagePresentation(payload: LoadStagePayload): StagePresentationConfig {
+export function resolveVisualAssetUrl(
+	raw: string | undefined,
+	apiBaseUrl?: string
+): string | undefined {
+	if (!raw) return undefined;
+	if (raw.startsWith('/api/') && apiBaseUrl) {
+		try {
+			return new URL(raw, new URL(apiBaseUrl).origin).toString();
+		} catch {
+			return raw;
+		}
+	}
+	return raw;
+}
+
+export function resolveStagePresentation(
+	payload: LoadStagePayload,
+	apiBaseUrl?: string
+): StagePresentationConfig {
 	const base =
 		(payload.stage_slug ? stagesBySlug.get(payload.stage_slug) : undefined) ??
 		stagesById.get(payload.stage_id) ??
@@ -155,7 +173,10 @@ export function resolveStagePresentation(payload: LoadStagePayload): StagePresen
 			}
 		: base.bounds;
 
-	const visualAssetUrl = payload.visual_asset ?? base.visualAssetUrl;
+	const visualAssetUrl = resolveVisualAssetUrl(
+		payload.visual_asset ?? base.visualAssetUrl,
+		apiBaseUrl
+	);
 	const hasOverrideVisual = Boolean(payload.visual_asset);
 	const hideAuthoredShells = hasOverrideVisual ? true : base.hideAuthoredShells;
 

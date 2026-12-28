@@ -110,11 +110,11 @@ export class GameConnection {
 		});
 	}
 
-	sendMove(x: number, z: number): string | null {
+	sendMove(x: number, z: number, y?: number): string | null {
 		return this.send({
 			type: 'request',
 			action: Action.PlayerMove,
-			payload: { x, z }
+			payload: y !== undefined ? { x, z, y } : { x, z }
 		});
 	}
 

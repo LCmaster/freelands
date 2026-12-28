@@ -406,18 +406,18 @@ flowchart TD
 - `[MODIFY]` `client/src/lib/protocol/protocol.spec.ts`
 
 ### Tasks
-- [ ] **7.1** Add optional `y?: number` to `MoveRequestPayload`, `GameConnection.sendMove(x, z, y?)` (omit `y` key when undefined), and `WorldController.move(x, z, y?)`.
-- [ ] **7.2** Update `StageScene.svelte` & `StageCanvas.svelte`:
+- [x] **7.1** Add optional `y?: number` to `MoveRequestPayload`, `GameConnection.sendMove(x, z, y?)` (omit `y` key when undefined), and `WorldController.move(x, z, y?)`.
+- [x] **7.2** Update `StageScene.svelte` & `StageCanvas.svelte`:
   - Change `onMove` prop type to `(x: number, z: number, y?: number) => void`.
   - Pass raycast `Number(py.toFixed(2))` from `dispatchGroundMove` (and `target.position.y` when approaching entities).
   - Add `Math.abs(localEntity.position.y - e.position.y) <= 2.0` to both `inRangeIds` and `nearestInteractableId` so client hover/in-range rings match server S4 vertical limits.
-- [ ] **7.3** Update `client/src/lib/game/stage-registry.ts`:
+- [x] **7.3** Update `client/src/lib/game/stage-registry.ts`:
   - Import `PUBLIC_API_URL` from `$app/env/public`.
   - Add helper `resolveVisualAssetUrl(raw: string | undefined, apiBaseUrl = PUBLIC_API_URL): string | undefined`: if `raw` starts with `/api/`, resolve origin from `apiBaseUrl` (`new URL(raw, new URL(apiBaseUrl).origin).toString()`), otherwise pass through absolute URLs or static paths unchanged.
   - Set `COASTAL_TOWN_SQUARE_CONFIG.visualAssetUrl` to `resolveVisualAssetUrl('/api/stages/coastal_town_square/visual.glb')`.
   - Keep unit tests pure by letting `resolveStagePresentation` accept an optional `apiBaseUrl` (defaulting cleanly in Node/Vitest if `$app/env/public` needs mocking or fallback).
-- [ ] **7.4** Update `stage-registry.spec.ts` for `/api/stages/coastal_town_square/visual.glb` resolution and `protocol.spec.ts` for `player.move` with optional `y`.
-- [ ] **7.5** Update `authored-stage.svelte.spec.ts` so the Chromium WebGL test can load `visual.glb` after removing `client/static/stages/coastal_town_square/visual.glb` (e.g., serving `data/stages/coastal_town_square/visual.glb` via a tiny Vite test middleware or fetching from a running server URL, without leaving any duplicate copy in `client/static/`).
+- [x] **7.4** Update `stage-registry.spec.ts` for `/api/stages/coastal_town_square/visual.glb` resolution and `protocol.spec.ts` for `player.move` with optional `y`.
+- [x] **7.5** Update `authored-stage.svelte.spec.ts` so the Chromium WebGL test can load `visual.glb` after removing `client/static/stages/coastal_town_square/visual.glb` (e.g., serving `data/stages/coastal_town_square/visual.glb` via a tiny Vite test middleware or fetching from a running server URL, without leaving any duplicate copy in `client/static/`).
 
 ### Edge Cases / Pitfalls
 - Verify `PUBLIC_API_URL` in `$app/env/public` works cleanly under `pnpm check`, `vitest --project server`, and `pnpm build` (remember SvelteKit client env modules may differ in Node unit tests — wrap or pass `apiBaseUrl` cleanly!).

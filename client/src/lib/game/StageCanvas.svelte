@@ -15,7 +15,7 @@
 		stageId?: string;
 		stageConfig?: StagePresentationConfig;
 		interactive?: boolean;
-		onMove?: (x: number, z: number) => void;
+		onMove?: (x: number, z: number, y?: number) => void;
 		onInteract?: (action: string, targetId: string) => void;
 	}
 

@@ -1116,6 +1116,24 @@ describe('shared protocol fixtures', () => {
 		).toBeNull();
 	});
 
+	it('encodes player.move with optional y hint', () => {
+		const withoutY = encodeClientRequest({
+			type: 'request',
+			action: Action.PlayerMove,
+			request_id: 'm1',
+			payload: { x: 10, z: 20 }
+		});
+		expect(JSON.parse(withoutY).payload).toEqual({ x: 10, z: 20 });
+
+		const withY = encodeClientRequest({
+			type: 'request',
+			action: Action.PlayerMove,
+			request_id: 'm2',
+			payload: { x: 8.8, z: -24.5, y: 6.0 }
+		});
+		expect(JSON.parse(withY).payload).toEqual({ x: 8.8, z: -24.5, y: 6.0 });
+	});
+
 	it('parses stage.load with legacy minimal shape and optional authored metadata', () => {
 		const legacy = parseServerMessage(
 			JSON.stringify({
