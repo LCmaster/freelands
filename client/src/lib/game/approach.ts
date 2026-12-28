@@ -1,3 +1,4 @@
+import { normalizeStageBounds, type StageBounds } from './stage-registry';
 import type { EntitySnapshot } from './types';
 
 export interface PendingApproach {
@@ -24,16 +25,17 @@ export function triggerRangeFor(range: number): number {
 	return Math.min(range * 0.9, Math.max(range * 0.5, range - 0.25));
 }
 
-function roundCoord(value: number, stageSize: number): number {
-	return Number(Math.max(0, Math.min(stageSize, value)).toFixed(2));
+function roundCoord(value: number, min: number, max: number): number {
+	return Number(Math.max(min, Math.min(max, value)).toFixed(2));
 }
 
 export function computeApproachPoint(
 	localPos: { x: number; z: number },
 	targetPos: { x: number; z: number },
 	range: number,
-	stageSize: number
+	stageBounds: StageBounds | number
 ): { x: number; z: number } {
+	const bounds = normalizeStageBounds(stageBounds);
 	const dx = targetPos.x - localPos.x;
 	const dz = targetPos.z - localPos.z;
 	const dist = Math.hypot(dx, dz);
@@ -48,8 +50,8 @@ export function computeApproachPoint(
 	}
 
 	return {
-		x: roundCoord(destX, stageSize),
-		z: roundCoord(destZ, stageSize)
+		x: roundCoord(destX, bounds.minX, bounds.maxX),
+		z: roundCoord(destZ, bounds.minZ, bounds.maxZ)
 	};
 }
 
@@ -67,7 +69,7 @@ export class ApproachController {
 	startOrInteract(
 		localEntity: EntitySnapshot | undefined,
 		target: EntitySnapshot,
-		stageSize: number,
+		stageBounds: StageBounds | number,
 		now = performance.now()
 	): ApproachCommand {
 		if (!target.interactable || (target.health && target.health.current <= 0)) {
@@ -91,7 +93,7 @@ export class ApproachController {
 			localEntity.position,
 			target.position,
 			target.interactable.range,
-			stageSize
+			stageBounds
 		);
 		this.pending = {
 			targetId: target.id,
@@ -106,7 +108,7 @@ export class ApproachController {
 		localEntity: EntitySnapshot | undefined,
 		entities: EntitySnapshot[],
 		interactive: boolean,
-		stageSize: number,
+		stageBounds: StageBounds | number,
 		now = performance.now()
 	): ApproachCommand {
 		if (!this.pending) {
@@ -144,7 +146,7 @@ export class ApproachController {
 				localEntity.position,
 				target.position,
 				target.interactable.range,
-				stageSize
+				stageBounds
 			);
 			this.pending.lastDest = dest;
 			this.pending.lastMoveAt = now;

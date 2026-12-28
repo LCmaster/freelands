@@ -47,7 +47,11 @@ export function getEntityVisualMeta(
 	const isScholar = entity.archetype_id === '/characters/humanoids/scholars/archive_keeper';
 	const isEntityDead = Boolean(entity.health && entity.health.current <= 0);
 	const isAttackable = entity.interactable?.action === Action.TargetAttack;
-	const isDoor = Boolean(entity.door || entity.archetype_id === 'inn_door');
+	const isDoor = Boolean(
+		entity.door ||
+		entity.archetype_id === 'inn_door' ||
+		entity.archetype_id === '/structures/doors/wooden/inn_door'
+	);
 	const isFountain =
 		entity.archetype_id === 'fountain' || entity.archetype_id === '/props/town/fountain';
 	const isAstrolabeTable = entity.archetype_id === '/objects/furniture/astrolabe_table';
@@ -182,4 +186,17 @@ export function getEntityVisualMeta(
 		sinkDepth,
 		clickCollider
 	};
+}
+
+/**
+ * Suppresses procedural box/door placeholder geometry when the stage supplies
+ * authored 3D geometry in its visual GLB, while keeping click colliders, nameplates,
+ * dynamic actors, creatures, items, and unmapped props intact.
+ */
+export function shouldHideProceduralShell(
+	entity: EntitySnapshot,
+	meta: EntityVisualMeta,
+	hideAuthoredShells: boolean
+): boolean {
+	return hideAuthoredShells && (entity.kind === 'location' || meta.isDoor);
 }

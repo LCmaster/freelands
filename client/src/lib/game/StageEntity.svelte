@@ -4,7 +4,7 @@
 	import CharacterNameplate from './CharacterNameplate.svelte';
 	import Interactable from './Interactable.svelte';
 	import TargetEntity from './TargetEntity.svelte';
-	import { getEntityVisualMeta } from './entity-visuals';
+	import { getEntityVisualMeta, shouldHideProceduralShell } from './entity-visuals';
 	import BuildingMesh from './meshes/BuildingMesh.svelte';
 	import CreatureMesh from './meshes/CreatureMesh.svelte';
 	import WorldItemMesh from './meshes/WorldItemMesh.svelte';
@@ -20,6 +20,7 @@
 		isAttackTarget?: boolean;
 		lastHit?: { damage: number; seq: number };
 		interactive?: boolean;
+		hideAuthoredShells?: boolean;
 		onInteract?: () => void;
 		onHoverChange?: (hovering: boolean) => void;
 	}
@@ -34,6 +35,7 @@
 		isAttackTarget = false,
 		lastHit,
 		interactive = false,
+		hideAuthoredShells = false,
 		onInteract = () => {},
 		onHoverChange
 	}: Props = $props();
@@ -53,6 +55,7 @@
 	const targetQuat = new THREE.Quaternion();
 	let targetDoorAngle = $derived(entity.door?.is_open ? -Math.PI * 0.47 : 0);
 	let meta = $derived(getEntityVisualMeta(entity, isLocalPlayer));
+	let hideShell = $derived(shouldHideProceduralShell(entity, meta, hideAuthoredShells));
 	let showNameplate = $derived(
 		meta.showBaseNameplate && !(entity.kind === 'creature' && isSinking)
 	);
@@ -143,7 +146,7 @@
 		<CreatureMesh variant={meta.creatureVariant} isDead={meta.isEntityDead} bind:creatureGroup />
 	{:else if entity.kind === 'item' || meta.isLootBag}
 		<WorldItemMesh variant={meta.isLootBag ? 'loot_bag' : 'item'} />
-	{:else}
+	{:else if !hideShell}
 		<BuildingMesh {entity} {meta} bind:doorPivot />
 	{/if}
 {/snippet}

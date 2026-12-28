@@ -220,4 +220,41 @@ describe('ApproachController', () => {
 		).toEqual({ type: 'none' });
 		expect(controller.targetId).toBe('');
 	});
+
+	it('preserves negative and asymmetric bounds for authored stages', () => {
+		const controller = new ApproachController();
+		const coastalBounds = { minX: -51.3, maxX: 86.4, minZ: -75.6, maxZ: 47.86 };
+
+		// Player on Tier 2 plaza approaching Inn Door at (-16.37, 3, -10.88).
+		const player = makeEntity('player-1', 0, -0.5);
+		const innDoor = makeEntity('inn-door', -16.37, -10.88, { action: 'door.open', range: 3.5 });
+		const innCmd = controller.startOrInteract(player, innDoor, coastalBounds, 1000);
+		expect(innCmd.type).toBe('move');
+		if (innCmd.type === 'move') {
+			expect(innCmd.x).toBeLessThan(0);
+			expect(innCmd.z).toBeLessThan(0);
+			expect(innCmd.x).toBeGreaterThanOrEqual(coastalBounds.minX);
+			expect(innCmd.z).toBeGreaterThanOrEqual(coastalBounds.minZ);
+			expect(distanceXZ(innCmd, innDoor.position)).toBeCloseTo(3.5 * 0.65, 1);
+		}
+
+		// Player on Tier 2 plaza approaching Hall of Contemplation Door at (8.8, 6, -27.73).
+		const hallDoor = makeEntity('hall-door', 8.8, -27.73, { action: 'door.open', range: 3.5 });
+		const hallCmd = controller.startOrInteract(player, hallDoor, coastalBounds, 1100);
+		expect(hallCmd.type).toBe('move');
+		if (hallCmd.type === 'move') {
+			expect(hallCmd.x).toBeGreaterThan(0);
+			expect(hallCmd.z).toBeLessThan(-20);
+			expect(distanceXZ(hallCmd, hallDoor.position)).toBeCloseTo(3.5 * 0.65, 1);
+		}
+
+		// Clamps out-of-bounds target to [minX, maxX] x [minZ, maxZ].
+		const farTarget = makeEntity('far-npc', -120, -120, { action: 'npc.talk', range: 2 });
+		const clampedCmd = controller.startOrInteract(player, farTarget, coastalBounds, 1200);
+		expect(clampedCmd).toEqual({
+			type: 'move',
+			x: coastalBounds.minX,
+			z: coastalBounds.minZ
+		});
+	});
 });

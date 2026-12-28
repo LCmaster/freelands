@@ -170,9 +170,19 @@ export interface HandshakeResponsePayload {
 	tick_rate_hz: number;
 }
 
+export interface StageBoundsPayload {
+	min_x: number;
+	max_x: number;
+	min_z: number;
+	max_z: number;
+}
+
 export interface LoadStagePayload {
 	stage_id: string;
 	stage_name: string;
+	stage_slug?: string;
+	bounds?: StageBoundsPayload;
+	visual_asset?: string;
 }
 
 export interface StageSnapshotPayload {

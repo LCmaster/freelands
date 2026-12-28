@@ -7,6 +7,12 @@ import type { PlayConnectionStatus } from '#lib/components/play/PlayHud.svelte';
 import type { StageChatMessage } from '#lib/components/play/StageChat.svelte';
 import { loadSelectedCharacter, saveSelectedCharacter } from '#lib/characters/selection.ts';
 import { totalCurrencyGold, totalInventoryCount } from '#lib/game/shop.ts';
+import {
+	DEFAULT_STAGE_CONFIG,
+	resolveStagePresentation,
+	type StagePresentationConfig
+} from '#lib/game/stage-registry.ts';
+import { loadStageVisualAsset } from '#lib/game/stage-visual-loader.ts';
 import { fetchCharacters, type CharacterAttributes } from '#lib/net/characters.ts';
 import { fetchProgressionCatalog } from '#lib/net/progression.ts';
 import { GameConnection } from '#lib/net/connection.ts';
@@ -36,7 +42,9 @@ export class WorldController {
 	status = $state<PlayConnectionStatus>('connecting');
 	characterAttributes = $state<CharacterAttributes | undefined>(this.selectedCharacter?.attributes);
 	localEntityId = $state('');
+	stageId = $state('');
 	stageName = $state('');
+	stageConfig = $state<StagePresentationConfig>(DEFAULT_STAGE_CONFIG);
 	tick = $state(0);
 	entities = $state<EntitySnapshot[]>([]);
 	localHealth = $derived(this.entities.find((e) => e.id === this.localEntityId)?.health);
@@ -94,6 +102,7 @@ export class WorldController {
 	private techToastTimer: ReturnType<typeof setTimeout> | null = null;
 	private nextMsgId = 1;
 	private nextHitSeq = 1;
+	private stageLoadSeq = 0;
 	private intentionalExit = false;
 	private readonly connection: GameConnection;
 
@@ -123,6 +132,7 @@ export class WorldController {
 				this.addLog('error', 'System', 'WebSocket error');
 			},
 			onClose: (code, reason) => {
+				this.stageLoadSeq++;
 				this.entities = [];
 				this.resetTransientConnectionState();
 				if (this.intentionalExit) return;
@@ -146,6 +156,7 @@ export class WorldController {
 
 	destroy(): void {
 		this.intentionalExit = true;
+		this.stageLoadSeq++;
 		this.stopCooldownTimer();
 		this.stopTechCooldownTimer();
 		if (this.techToastTimer !== null) {
@@ -162,9 +173,12 @@ export class WorldController {
 			return;
 		}
 		this.intentionalExit = false;
+		this.stageLoadSeq++;
 		this.disconnectReason = '';
 		this.status = 'connecting';
+		this.stageId = '';
 		this.stageName = '';
+		this.stageConfig = DEFAULT_STAGE_CONFIG;
 		this.entities = [];
 		this.localEntityId = '';
 		this.attackTargetId = '';
@@ -576,8 +590,13 @@ export class WorldController {
 				);
 				break;
 
-			case Action.StageLoad:
+			case Action.StageLoad: {
+				const stageId = msg.payload.stage_id;
+				const config = resolveStagePresentation(msg.payload);
+				const seq = ++this.stageLoadSeq;
+				this.stageId = stageId;
 				this.stageName = msg.payload.stage_name;
+				this.stageConfig = config;
 				this.entities = [];
 				this.localEntityId = '';
 				this.localStamina = undefined;
@@ -593,8 +612,30 @@ export class WorldController {
 				this.clearDialogueState();
 				this.status = 'loading_stage';
 				this.addLog('system', 'System', `Loading ${msg.payload.stage_name}...`);
-				this.connection.sendStageLoaded(msg.payload.stage_id);
+
+				if (config.visualAssetUrl) {
+					void loadStageVisualAsset(config.visualAssetUrl)
+						.catch((err: unknown) => {
+							if (seq !== this.stageLoadSeq || this.intentionalExit) return;
+							this.addLog(
+								'error',
+								'Stage',
+								err instanceof Error
+									? `Failed to load stage visual: ${err.message}`
+									: 'Failed to load stage visual.'
+							);
+						})
+						.finally(() => {
+							if (seq !== this.stageLoadSeq || this.intentionalExit || !this.connection.isOpen) {
+								return;
+							}
+							this.connection.sendStageLoaded(stageId);
+						});
+				} else {
+					this.connection.sendStageLoaded(stageId);
+				}
 				break;
+			}
 
 			case Action.Snapshot:
 				if (this.status !== 'in_stage') {

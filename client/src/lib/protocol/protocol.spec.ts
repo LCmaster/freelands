@@ -1115,4 +1115,84 @@ describe('shared protocol fixtures', () => {
 			)
 		).toBeNull();
 	});
+
+	it('parses stage.load with legacy minimal shape and optional authored metadata', () => {
+		const legacy = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'stage.load',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111111',
+					stage_name: 'Town Square'
+				}
+			})
+		);
+		expect(legacy?.action).toBe('stage.load');
+		if (legacy?.action === 'stage.load') {
+			expect(legacy.payload).toEqual({
+				stage_id: '11111111-1111-4111-8111-111111111111',
+				stage_name: 'Town Square'
+			});
+		}
+
+		const authored = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'stage.load',
+				payload: {
+					stage_id: '11111111-1111-4111-8111-111111111112',
+					stage_name: 'Coastal Town Square',
+					stage_slug: 'coastal_town_square',
+					bounds: {
+						min_x: -51.3,
+						max_x: 86.4,
+						min_z: -75.6,
+						max_z: 47.86
+					},
+					visual_asset: '/stages/coastal_town_square/visual.glb'
+				}
+			})
+		);
+		expect(authored?.action).toBe('stage.load');
+		if (authored?.action === 'stage.load') {
+			expect(authored.payload.stage_slug).toBe('coastal_town_square');
+			expect(authored.payload.bounds).toEqual({
+				min_x: -51.3,
+				max_x: 86.4,
+				min_z: -75.6,
+				max_z: 47.86
+			});
+			expect(authored.payload.visual_asset).toBe('/stages/coastal_town_square/visual.glb');
+		}
+
+		// Reject inverted bounds (min_x >= max_x).
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'stage.load',
+					payload: {
+						stage_id: '11111111-1111-4111-8111-111111111112',
+						stage_name: 'Bad Bounds',
+						bounds: { min_x: 10, max_x: 10, min_z: -5, max_z: 5 }
+					}
+				})
+			)
+		).toBeNull();
+
+		// Reject missing/non-finite bounds field.
+		expect(
+			parseServerMessage(
+				JSON.stringify({
+					type: 'event',
+					action: 'stage.load',
+					payload: {
+						stage_id: '11111111-1111-4111-8111-111111111112',
+						stage_name: 'Bad Bounds',
+						bounds: { min_x: -5, max_x: 'bad', min_z: -5, max_z: 5 }
+					}
+				})
+			)
+		).toBeNull();
+	});
 });

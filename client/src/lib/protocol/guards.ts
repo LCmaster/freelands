@@ -15,6 +15,7 @@ import type {
 	QuestObjectiveSnapshot,
 	QuestRewardSnapshot,
 	ResourceSnapshot,
+	StageBoundsPayload,
 	Vec3Payload
 } from './types';
 
@@ -41,6 +42,18 @@ export function isNonEmptyString(value: unknown): value is string {
 export function isVec3(value: unknown): value is Vec3Payload {
 	return (
 		isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z)
+	);
+}
+
+export function isStageBounds(value: unknown): value is StageBoundsPayload {
+	return (
+		isRecord(value) &&
+		isFiniteNumber(value.min_x) &&
+		isFiniteNumber(value.max_x) &&
+		isFiniteNumber(value.min_z) &&
+		isFiniteNumber(value.max_z) &&
+		value.min_x < value.max_x &&
+		value.min_z < value.max_z
 	);
 }
 

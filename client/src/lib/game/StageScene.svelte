@@ -3,6 +3,7 @@
 	import { interactivity, OrbitControls, type IntersectionEvent } from '@threlte/extras';
 	import * as THREE from 'three';
 	import type { OrbitControls as ThreeOrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+	import AuthoredStageEnvironment from './AuthoredStageEnvironment.svelte';
 	import { ApproachController, distanceXZ } from './approach';
 	import {
 		getEntityActions,
@@ -10,6 +11,12 @@
 		updateHoveredInteractable,
 		type HoveredInteractable
 	} from './interaction-ui';
+	import {
+		boundsCenter,
+		boundsSpan,
+		stageBoundsFromSize,
+		type StagePresentationConfig
+	} from './stage-registry';
 	import StageEntity from './StageEntity.svelte';
 	import type { EntitySnapshot, ResourceSnapshot } from './types';
 
@@ -20,6 +27,8 @@
 		attackTargetId?: string;
 		recentHits?: Record<string, { damage: number; seq: number }>;
 		stageSize: number;
+		stageId?: string;
+		stageConfig?: StagePresentationConfig;
 		interactive: boolean;
 		onMove?: (x: number, z: number) => void;
 		onInteract?: (action: string, targetId: string) => void;
@@ -33,6 +42,8 @@
 		attackTargetId = '',
 		recentHits = {},
 		stageSize,
+		stageId = '',
+		stageConfig,
 		interactive,
 		onMove,
 		onInteract,
@@ -43,12 +54,37 @@
 
 	const { scene, size } = useThrelte();
 
-	$effect(() => {
-		scene.background = new THREE.Color('#dbeafe');
-	});
+	let activeConfig = $derived<StagePresentationConfig>(
+		stageConfig ?? {
+			id: stageId,
+			slug: 'default',
+			bounds: stageBoundsFromSize(stageSize),
+			visualAssetUrl: undefined,
+			hideAuthoredShells: false,
+			backgroundColor: '#dbeafe',
+			camera: {
+				offset: [35, 35, 35],
+				viewSpan: stageSize * 0.85,
+				near: 0.1,
+				far: 250,
+				minZoom: 6,
+				maxZoom: 45,
+				shadowExtent: stageSize
+			}
+		}
+	);
 
-	let center = $derived(stageSize / 2);
-	let initialZoom = $derived(Math.min($size.width, $size.height) / (stageSize * 0.85));
+	let center = $derived(boundsCenter(activeConfig.bounds));
+	let span = $derived(boundsSpan(activeConfig.bounds));
+	let initialZoom = $derived(Math.min($size.width, $size.height) / activeConfig.camera.viewSpan);
+	let camOffset = $derived(activeConfig.camera.offset);
+	let shadowSize = $derived<[number, number]>(
+		activeConfig.visualAssetUrl ? [2048, 2048] : [1024, 1024]
+	);
+
+	$effect(() => {
+		scene.background = new THREE.Color(activeConfig.backgroundColor);
+	});
 
 	let cameraRef: THREE.OrthographicCamera | undefined = $state();
 	let controlsRef: ThreeOrbitControls | undefined = $state();
@@ -57,6 +93,15 @@
 	const currentFocus = new THREE.Vector3();
 	const focusDelta = new THREE.Vector3();
 	let focusInitialized = false;
+	let trackedStageKey = '';
+
+	$effect(() => {
+		const stageKey = `${stageId}:${activeConfig.visualAssetUrl ?? ''}`;
+		if (stageKey !== trackedStageKey) {
+			trackedStageKey = stageKey;
+			focusInitialized = false;
+		}
+	});
 
 	let localEntity = $derived(entities.find((e) => e.id === localEntityId));
 
@@ -64,7 +109,7 @@
 		if (localEntity) {
 			targetFocus.set(localEntity.position.x, localEntity.position.y + 1, localEntity.position.z);
 		} else {
-			targetFocus.set(center, 0, center);
+			targetFocus.set(center.x, 0, center.z);
 		}
 	});
 
@@ -135,7 +180,7 @@
 			trackedLocalEntityId = localEntityId;
 			approach.cancel();
 		}
-		const cmd = approach.evaluate(localEntity, entities, interactive, stageSize);
+		const cmd = approach.evaluate(localEntity, entities, interactive, activeConfig.bounds);
 		syncPendingTarget();
 		if (cmd.type === 'interact') {
 			onInteract?.(cmd.action, cmd.targetId);
@@ -144,7 +189,7 @@
 		}
 	});
 
-	let markerPos = $state<[number, number, number]>([0, 0.05, 0]);
+	let markerPos = $state<[number, number, number]>([0, 0.06, 0]);
 	let markerVisible = $state(false);
 	let markerHideAt = 0;
 
@@ -152,6 +197,11 @@
 		if (controlsRef && cameraRef) {
 			if (!focusInitialized) {
 				currentFocus.copy(targetFocus);
+				cameraRef.position.set(
+					currentFocus.x + camOffset[0],
+					currentFocus.y + camOffset[1],
+					currentFocus.z + camOffset[2]
+				);
 				controlsRef.target.copy(currentFocus);
 				controlsRef.update();
 				focusInitialized = true;
@@ -172,23 +222,27 @@
 		}
 	});
 
-	function showMoveMarker(x: number, z: number) {
-		markerPos = [x, 0.05, z];
+	function showMoveMarker(x: number, y: number, z: number) {
+		markerPos = [x, y + 0.06, z];
 		markerVisible = true;
 		markerHideAt = performance.now() + 900;
+	}
+
+	function dispatchGroundMove(px: number, py: number, pz: number) {
+		if (!interactive || !onMove) return;
+		approach.cancel();
+		syncPendingTarget();
+		const x = Number(px.toFixed(2));
+		const z = Number(pz.toFixed(2));
+		showMoveMarker(x, py, z);
+		onMove(x, z);
 	}
 
 	function handleGroundClick(event: IntersectionEvent<MouseEvent>) {
 		if (!interactive || !onMove) return;
 		if (event.nativeEvent.button !== 0) return;
 		event.stopPropagation();
-		approach.cancel();
-		syncPendingTarget();
-		const pt = event.point;
-		const x = Number(pt.x.toFixed(2));
-		const z = Number(pt.z.toFixed(2));
-		showMoveMarker(x, z);
-		onMove(x, z);
+		dispatchGroundMove(event.point.x, event.point.y, event.point.z);
 	}
 
 	function handleEntityInteract(target: EntitySnapshot) {
@@ -198,12 +252,12 @@
 
 		if (target.id === attackTargetId && resolution.option.action === 'target.attack') return;
 
-		const cmd = approach.startOrInteract(localEntity, target, stageSize);
+		const cmd = approach.startOrInteract(localEntity, target, activeConfig.bounds);
 		syncPendingTarget();
 		if (cmd.type === 'interact') {
 			onInteract?.(cmd.action, cmd.targetId);
 		} else if (cmd.type === 'move') {
-			showMoveMarker(cmd.x, cmd.z);
+			showMoveMarker(cmd.x, target.position.y, cmd.z);
 			onMove?.(cmd.x, cmd.z);
 		}
 	}
@@ -239,10 +293,10 @@
 <T.OrthographicCamera
 	bind:ref={cameraRef}
 	makeDefault
-	position={[center + 35, 35, center + 35]}
+	position={[center.x + camOffset[0], camOffset[1], center.z + camOffset[2]]}
 	zoom={initialZoom}
-	near={0.1}
-	far={250}
+	near={activeConfig.camera.near}
+	far={activeConfig.camera.far}
 >
 	<OrbitControls
 		bind:ref={controlsRef}
@@ -251,8 +305,8 @@
 		enablePan={false}
 		minPolarAngle={0.35}
 		maxPolarAngle={Math.PI / 2.2}
-		minZoom={6}
-		maxZoom={45}
+		minZoom={activeConfig.camera.minZoom}
+		maxZoom={activeConfig.camera.maxZoom}
 		mouseButtons={{
 			LEFT: null,
 			MIDDLE: THREE.MOUSE.ROTATE,
@@ -264,31 +318,40 @@
 <T.HemisphereLight args={['#f8fafc', '#4d7c0f', 0.9]} />
 
 <T.DirectionalLight
-	position={[center + 20, 35, center + 10]}
-	intensity={1.1}
+	position={[center.x + 20, 45, center.z + 15]}
+	intensity={1.15}
 	castShadow
-	shadow.mapSize={[1024, 1024]}
-	shadow.camera.left={-stageSize}
-	shadow.camera.right={stageSize}
-	shadow.camera.top={stageSize}
-	shadow.camera.bottom={-stageSize}
+	shadow.mapSize={shadowSize}
+	shadow.bias={activeConfig.visualAssetUrl ? -0.0005 : 0}
+	shadow.camera.left={-activeConfig.camera.shadowExtent}
+	shadow.camera.right={activeConfig.camera.shadowExtent}
+	shadow.camera.top={activeConfig.camera.shadowExtent}
+	shadow.camera.bottom={-activeConfig.camera.shadowExtent}
 />
 
-<!-- Ground plane + grid -->
-<T.Mesh
-	position={[center, 0, center]}
-	rotation.x={-Math.PI / 2}
-	receiveShadow
-	onclick={handleGroundClick}
->
-	<T.PlaneGeometry args={[stageSize, stageSize]} />
-	<T.MeshStandardMaterial color="#86efac" roughness={0.95} />
-</T.Mesh>
+{#if activeConfig.visualAssetUrl}
+	<AuthoredStageEnvironment
+		visualAssetUrl={activeConfig.visualAssetUrl}
+		{interactive}
+		onGroundClick={dispatchGroundMove}
+	/>
+{:else}
+	<!-- Ground plane + grid -->
+	<T.Mesh
+		position={[center.x, 0, center.z]}
+		rotation.x={-Math.PI / 2}
+		receiveShadow
+		onclick={handleGroundClick}
+	>
+		<T.PlaneGeometry args={[span.width, span.depth]} />
+		<T.MeshStandardMaterial color="#86efac" roughness={0.95} />
+	</T.Mesh>
 
-<T.GridHelper
-	args={[stageSize, stageSize / 2, '#15803d', '#4ade80']}
-	position={[center, 0.01, center]}
-/>
+	<T.GridHelper
+		args={[span.maxSpan, Math.max(1, Math.round(span.maxSpan / 2)), '#15803d', '#4ade80']}
+		position={[center.x, 0.01, center.z]}
+	/>
+{/if}
 
 {#if markerVisible}
 	<T.Mesh position={markerPos} rotation.x={-Math.PI / 2}>
@@ -308,6 +371,7 @@
 		isAttackTarget={entity.id === attackTargetId}
 		lastHit={recentHits[entity.id]}
 		{interactive}
+		hideAuthoredShells={activeConfig.hideAuthoredShells}
 		onInteract={() => handleEntityInteract(entity)}
 		onHoverChange={(hovering) => handleEntityHover(entity, hovering)}
 	/>

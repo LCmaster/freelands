@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Canvas } from '@threlte/core';
 	import { getActionCursor, type HoveredInteractable } from './interaction-ui';
+	import type { StagePresentationConfig } from './stage-registry';
 	import StageScene from './StageScene.svelte';
 	import type { EntitySnapshot, ResourceSnapshot } from './types';
 
@@ -11,6 +12,8 @@
 		attackTargetId?: string;
 		recentHits?: Record<string, { damage: number; seq: number }>;
 		stageSize?: number;
+		stageId?: string;
+		stageConfig?: StagePresentationConfig;
 		interactive?: boolean;
 		onMove?: (x: number, z: number) => void;
 		onInteract?: (action: string, targetId: string) => void;
@@ -23,6 +26,8 @@
 		attackTargetId = '',
 		recentHits = {},
 		stageSize = 40,
+		stageId = '',
+		stageConfig,
 		interactive = false,
 		onMove,
 		onInteract
@@ -46,6 +51,8 @@
 			{attackTargetId}
 			{recentHits}
 			{stageSize}
+			{stageId}
+			{stageConfig}
 			{interactive}
 			{onMove}
 			{onInteract}

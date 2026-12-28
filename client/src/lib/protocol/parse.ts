@@ -15,6 +15,7 @@ import {
 	isQuestEntrySnapshot,
 	isRecord,
 	isResourceSnapshot,
+	isStageBounds,
 	isStringArray,
 	isVec3
 } from './guards';
@@ -79,7 +80,10 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 			if (
 				parsed.type !== 'event' ||
 				!isNonEmptyString(p.stage_id) ||
-				typeof p.stage_name !== 'string'
+				typeof p.stage_name !== 'string' ||
+				(p.stage_slug !== undefined && !isNonEmptyString(p.stage_slug)) ||
+				(p.bounds !== undefined && !isStageBounds(p.bounds)) ||
+				(p.visual_asset !== undefined && !isNonEmptyString(p.visual_asset))
 			) {
 				return null;
 			}
@@ -87,7 +91,13 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				{
 					type: 'event',
 					action: Action.StageLoad,
-					payload: { stage_id: p.stage_id, stage_name: p.stage_name }
+					payload: {
+						stage_id: p.stage_id,
+						stage_name: p.stage_name,
+						...(p.stage_slug !== undefined ? { stage_slug: p.stage_slug } : {}),
+						...(p.bounds !== undefined ? { bounds: p.bounds } : {}),
+						...(p.visual_asset !== undefined ? { visual_asset: p.visual_asset } : {})
+					}
 				},
 				reqId
 			);

@@ -52,6 +52,8 @@
 				attackTargetId={world.attackTargetId}
 				recentHits={world.recentHits}
 				stageSize={STAGE_SIZE}
+				stageId={world.stageId}
+				stageConfig={world.stageConfig}
 				interactive={world.status === 'in_stage' && !world.isDead && !world.knowledgeOpen}
 				onMove={world.move}
 				onInteract={world.interact}

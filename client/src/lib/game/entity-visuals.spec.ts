@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getEntityVisualMeta } from './entity-visuals';
+import { getEntityVisualMeta, shouldHideProceduralShell } from './entity-visuals';
 import type { EntitySnapshot } from './types';
 
 function makeEntity(overrides: Partial<EntitySnapshot> = {}): EntitySnapshot {
@@ -154,5 +154,54 @@ describe('getEntityVisualMeta', () => {
 			height: 2.1,
 			yOffset: 1.05
 		});
+	});
+
+	it('recognizes canonical wooden door archetypes and suppresses only building/door shells on authored stages', () => {
+		const canonicalDoor = makeEntity({
+			kind: 'object',
+			archetype_id: '/structures/doors/wooden/inn_door',
+			interactable: { action: 'door.open', label: 'Enter', range: 3.5 }
+		});
+		const building = makeEntity({
+			kind: 'location',
+			archetype_id: '/structures/buildings/inn/inn_building'
+		});
+		const fountain = makeEntity({
+			kind: 'object',
+			archetype_id: '/props/town/fountain'
+		});
+		const player = makeEntity({ kind: 'player' });
+		const npc = makeEntity({ kind: 'npc' });
+		const creature = makeEntity({ kind: 'creature', archetype_id: '/creatures/wildlife/wolf' });
+		const item = makeEntity({ kind: 'item' });
+		const lootBag = makeEntity({ kind: 'object', archetype_id: '/objects/containers/loot_bag' });
+
+		const doorMeta = getEntityVisualMeta(canonicalDoor, false);
+		expect(doorMeta.isDoor).toBe(true);
+
+		expect(shouldHideProceduralShell(canonicalDoor, doorMeta, true)).toBe(true);
+		expect(shouldHideProceduralShell(building, getEntityVisualMeta(building, false), true)).toBe(
+			true
+		);
+
+		// Never hide dynamic actors, creatures, items, loot bags, or unresolved props.
+		expect(shouldHideProceduralShell(fountain, getEntityVisualMeta(fountain, false), true)).toBe(
+			false
+		);
+		expect(shouldHideProceduralShell(player, getEntityVisualMeta(player, true), true)).toBe(false);
+		expect(shouldHideProceduralShell(npc, getEntityVisualMeta(npc, false), true)).toBe(false);
+		expect(shouldHideProceduralShell(creature, getEntityVisualMeta(creature, false), true)).toBe(
+			false
+		);
+		expect(shouldHideProceduralShell(item, getEntityVisualMeta(item, false), true)).toBe(false);
+		expect(shouldHideProceduralShell(lootBag, getEntityVisualMeta(lootBag, false), true)).toBe(
+			false
+		);
+
+		// Legacy stages (hideAuthoredShells = false) keep every procedural shell visible.
+		expect(shouldHideProceduralShell(canonicalDoor, doorMeta, false)).toBe(false);
+		expect(shouldHideProceduralShell(building, getEntityVisualMeta(building, false), false)).toBe(
+			false
+		);
 	});
 });
