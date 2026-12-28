@@ -84,10 +84,21 @@ func (a *gameAdapter) subscribe() []func() {
 	}
 	return []func(){
 		events.On(a.bus, func(evt gameevents.StageLoadAssigned) {
-			a.sendEvent(evt.SessionID, protocol.ActionStageLoad, protocol.LoadStagePayload{
-				StageID:   evt.StageID.String(),
-				StageName: evt.StageName,
-			}, true)
+			payload := protocol.LoadStagePayload{
+				StageID:     evt.StageID.String(),
+				StageName:   evt.StageName,
+				StageSlug:   evt.StageSlug,
+				VisualAsset: evt.VisualAsset,
+			}
+			if evt.Bounds != nil {
+				payload.Bounds = &protocol.StageBoundsPayload{
+					MinX: evt.Bounds.MinX,
+					MaxX: evt.Bounds.MaxX,
+					MinZ: evt.Bounds.MinZ,
+					MaxZ: evt.Bounds.MaxZ,
+				}
+			}
+			a.sendEvent(evt.SessionID, protocol.ActionStageLoad, payload, true)
 		}),
 		events.On(a.bus, func(evt gameevents.StageSnapshotUpdated) {
 			payload := protocol.StageSnapshotPayload{
@@ -486,6 +497,7 @@ func (a *gameAdapter) handleInbound(sessionID netevents.SessionID, msg protocol.
 			CorrelationID: msg.RequestID,
 			X:             *req.X,
 			Z:             *req.Z,
+			Y:             req.Y,
 		})
 
 	case protocol.ActionChatMessage:

@@ -268,5 +268,25 @@ func TestCoastalStage_S4_ElevationAwareInteractionAndLoot(t *testing.T) {
 }
 
 func TestCoastalStage_S5_StageLoadMetadata(t *testing.T) {
-	t.Skip("Blocked on server-side implementation S5: coastal_town_square.json and LoadStagePayload extensions not yet added")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	stageCatalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
+	if err != nil {
+		t.Fatalf("stage.LoadCatalog failed: %v", err)
+	}
+	coastal, err := stageCatalog.ResolveStage("coastal_town_square")
+	if err != nil {
+		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
+	}
+	if coastal.Slug != "coastal_town_square" {
+		t.Fatalf("expected slug coastal_town_square, got %q", coastal.Slug)
+	}
+	if !coastal.Bounds.IsValid() {
+		t.Fatalf("expected valid bounds, got %+v", coastal.Bounds)
+	}
+	if coastal.VisualAsset != "/api/stages/coastal_town_square/visual.glb" {
+		t.Fatalf("expected visual_asset /api/stages/coastal_town_square/visual.glb, got %q", coastal.VisualAsset)
+	}
 }

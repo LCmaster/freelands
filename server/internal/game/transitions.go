@@ -227,11 +227,7 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 	sess.state = sessionStateStageLoading
 
 	if sess.disconnectedAt.IsZero() {
-		g.bus.Publish(gameevents.StageLoadAssigned{
-			SessionID: sess.sessionID,
-			StageID:   uuid.UUID(destStage.ID),
-			StageName: destStage.Name,
-		})
+		g.bus.Publish(buildStageLoadAssigned(sess.sessionID, destStage))
 	}
 
 	g.logger.Info("Player transitioning stage",
@@ -239,4 +235,23 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 		logger.String("from_stage", evt.FromStage.Name),
 		logger.String("to_stage", destStage.Name),
 	)
+}
+
+func buildStageLoadAssigned(sessionID uuid.UUID, s *stage.Stage) gameevents.StageLoadAssigned {
+	evt := gameevents.StageLoadAssigned{
+		SessionID:   sessionID,
+		StageID:     uuid.UUID(s.ID),
+		StageName:   s.Name,
+		StageSlug:   s.Slug,
+		VisualAsset: s.VisualAsset,
+	}
+	if s.Bounds.IsValid() {
+		evt.Bounds = &gameevents.StageBoundsView{
+			MinX: s.Bounds.MinX,
+			MaxX: s.Bounds.MaxX,
+			MinZ: s.Bounds.MinZ,
+			MaxZ: s.Bounds.MaxZ,
+		}
+	}
+	return evt
 }

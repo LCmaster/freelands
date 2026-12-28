@@ -215,11 +215,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 	}
 	g.sessions.add(sess)
 
-	g.bus.Publish(gameevents.StageLoadAssigned{
-		SessionID: evt.SessionID,
-		StageID:   uuid.UUID(targetStage.ID),
-		StageName: targetStage.Name,
-	})
+	g.bus.Publish(buildStageLoadAssigned(evt.SessionID, targetStage))
 
 	g.logger.Info("Player connected to game",
 		logger.String("character_id", sess.player.ID.String()),

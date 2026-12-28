@@ -123,6 +123,7 @@ func run() error {
 		WSWriteTimeout:     cfg.WSWriteTimeout,
 		WSSendBufferSize:   cfg.WSSendBufferSize,
 		TickRateHz:         cfg.TickRateHz,
+		DataDir:            cfg.DataDir,
 		ProgressionCatalog: progCatalog,
 		Logger:             log.WithModule("network"),
 	}, bus, authSvc, charSvc)

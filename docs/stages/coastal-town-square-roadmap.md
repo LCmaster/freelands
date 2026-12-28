@@ -359,24 +359,24 @@ flowchart TD
 - `[MODIFY]` `docs/NETWORK_PROTOCOL.md`, `docs/protocol-fixtures/valid.json`
 
 ### Tasks
-- [ ] **6.1** Update `server/internal/protocol/payloads.go`:
+- [x] **6.1** Update `server/internal/protocol/payloads.go`:
   - Add `Y *float64` (`json:"y,omitempty"`) to `MoveRequestPayload`; validate finite (`!IsNaN && !IsInf`) when non-nil.
   - Add `StageBoundsPayload { MinX, MaxX, MinZ, MaxZ float64 }` (`json:"min_x"` .. `"max_z"`).
   - Add optional `omitempty` `StageSlug string`, `Bounds *StageBoundsPayload`, `VisualAsset string` to `LoadStagePayload`.
-- [ ] **6.2** Thread events & adapter:
+- [x] **6.2** Thread events & adapter:
   - Add `Y *float64` to `gameevents.MoveRequested`, decode in `game_adapter.go`, pass `evt.Y` into `r.movement.Move(...)` in `router.go`.
   - Add `StageSlug string`, `Bounds *StageBoundsView`, `VisualAsset string` to `gameevents.StageLoadAssigned`.
   - Add shared helper `buildStageLoadAssigned(sessionID uuid.UUID, s *stage.Stage) gameevents.StageLoadAssigned` and use it in both `lifecycle.go` and `transitions.go`.
   - Encode optional fields in `game_adapter.go` (omit when empty/nil so legacy `stage.load` wire payloads remain byte-compatible).
-- [ ] **6.3** Create `server/internal/network/stage_assets_handler.go` and register route in `network.go`:
+- [x] **6.3** Create `server/internal/network/stage_assets_handler.go` and register route in `network.go`:
   - Add `DataDir string` to `network.Options`; pass `cfg.DataDir` from `server/cmd/server/main.go`.
   - Register `GET {apiPrefix}/stages/{slug}/visual.glb` wrapped with `loggingMiddleware` (inside existing `corsMiddleware` so Vite `:5173` fetches from Go `:4321` cleanly).
   - Validate `slug` against `^[a-z0-9_-]+$` (reject dots, slashes, encoded traversal).
   - Resolve `stage.ResolveDataDir(dataDir)` → `filepath.Join(resolved, "stages", slug, "visual.glb")`. Verify file exists and is a regular file (not a directory/symlink escape).
   - Respond with `Content-Type: model/gltf-binary` and `Cache-Control: public, max-age=3600` via `http.ServeFile`. Return `404` if missing, `400` on invalid slug.
   - **Strict allowlist:** only `/visual.glb` is routed; `collision.glb`, `traversal.glb`, and `stage.json` are never exposed over HTTP.
-- [ ] **6.4** Update `docs/NETWORK_PROTOCOL.md` (document optional `stage.load` fields, optional `player.move.y`, and `GET /api/stages/{slug}/visual.glb`). Add optional-metadata example fixture to `docs/protocol-fixtures/valid.json` (keeping legacy `stage_load` fixture intact).
-- [ ] **6.5** Write `server/internal/network/stage_assets_test.go`:
+- [x] **6.4** Update `docs/NETWORK_PROTOCOL.md` (document optional `stage.load` fields, optional `player.move.y`, and `GET /api/stages/{slug}/visual.glb`). Add optional-metadata example fixture to `docs/protocol-fixtures/valid.json` (keeping legacy `stage_load` fixture intact).
+- [x] **6.5** Write `server/internal/network/stage_assets_test.go`:
   - `GET /api/stages/coastal_town_square/visual.glb` returns `200`, `model/gltf-binary`, exact `6,053,412` bytes, and `glTF` v2 magic header.
   - `GET /api/stages/unknown_stage/visual.glb` returns `404`.
   - `GET /api/stages/../town_square/visual.glb`, `collision.glb`, `traversal.glb`, and `stage.json` return `400`/`404`.

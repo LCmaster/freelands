@@ -72,6 +72,7 @@ type Options struct {
 	WSSendBufferSize  int
 	MaxConnections     int
 	TickRateHz         int
+	DataDir            string
 	ProgressionCatalog *progression.Catalog
 	Logger             *logger.Logger
 }
@@ -171,6 +172,7 @@ func New(opts Options, bus *events.Bus, authSvc AuthService, charSvc CharacterSe
 	mux.Handle("GET "+apiPrefix+"/characters", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleGetCharacters))))
 	mux.Handle("POST "+apiPrefix+"/characters", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleCreateCharacter))))
 	mux.Handle("GET "+apiPrefix+"/progression/catalog", loggingMiddleware(log, newProgressionCatalogHandler(opts.ProgressionCatalog)))
+	mux.Handle("GET "+apiPrefix+"/stages/{slug}/visual.glb", loggingMiddleware(log, newStageVisualAssetHandler(opts.DataDir)))
 	mux.Handle("GET "+wsEndpoint, wsH)
 
 	n := &Network{

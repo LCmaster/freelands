@@ -63,6 +63,7 @@ func (p *StageLoadedPayload) Validate() error {
 type MoveRequestPayload struct {
 	X *float64 `json:"x"`
 	Z *float64 `json:"z"`
+	Y *float64 `json:"y,omitempty"`
 }
 
 type MoveResponsePayload struct {
@@ -75,6 +76,9 @@ func (p *MoveRequestPayload) Validate() error {
 	}
 	if math.IsNaN(*p.X) || math.IsInf(*p.X, 0) || math.IsNaN(*p.Z) || math.IsInf(*p.Z, 0) {
 		return &ProtocolError{Code: ErrInvalidPayload, Message: "x and z must be finite numbers."}
+	}
+	if p.Y != nil && (math.IsNaN(*p.Y) || math.IsInf(*p.Y, 0)) {
+		return &ProtocolError{Code: ErrInvalidPayload, Message: "y must be a finite number."}
 	}
 	return nil
 }
@@ -168,9 +172,19 @@ type HandshakeResponsePayload struct {
 	TickRateHz      int    `json:"tick_rate_hz"`
 }
 
+type StageBoundsPayload struct {
+	MinX float64 `json:"min_x"`
+	MaxX float64 `json:"max_x"`
+	MinZ float64 `json:"min_z"`
+	MaxZ float64 `json:"max_z"`
+}
+
 type LoadStagePayload struct {
-	StageID   string `json:"stage_id"`
-	StageName string `json:"stage_name"`
+	StageID     string              `json:"stage_id"`
+	StageName   string              `json:"stage_name"`
+	StageSlug   string              `json:"stage_slug,omitempty"`
+	Bounds      *StageBoundsPayload `json:"bounds,omitempty"`
+	VisualAsset string              `json:"visual_asset,omitempty"`
 }
 
 type Vec3Payload struct {

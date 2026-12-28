@@ -114,6 +114,7 @@ type MoveRequested struct {
 	CorrelationID string
 	X             float64
 	Z             float64
+	Y             *float64
 }
 
 type ChatRequested struct {
@@ -248,10 +249,20 @@ type MerchantSellRequested struct {
 
 // Outbound gameplay facts.
 
+type StageBoundsView struct {
+	MinX float64
+	MaxX float64
+	MinZ float64
+	MaxZ float64
+}
+
 type StageLoadAssigned struct {
-	SessionID uuid.UUID
-	StageID   uuid.UUID
-	StageName string
+	SessionID   uuid.UUID
+	StageID     uuid.UUID
+	StageName   string
+	StageSlug   string
+	Bounds      *StageBoundsView
+	VisualAsset string
 }
 
 type StageSnapshotUpdated struct {

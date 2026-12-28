@@ -46,6 +46,7 @@ Both the Go server ([server/internal/protocol](../server/internal/protocol/proto
 | `GET /api/characters` | `Authorization: Bearer <token>` | `200 OK` `[ { id, owner, name, attributes, wait_period, last_respecialized_at, created_at }, ... ]`; `401` missing/invalid token |
 | `POST /api/characters` | `Authorization: Bearer <token>` | Body `{ name, attributes: { vigor, might, quickness, acuity, resolve } }` → `201 Created` character object; `400` validation error; `401` missing/invalid token; `409` name taken |
 | `GET /api/progression/catalog` | None | `200 OK` (`Cache-Control: no-store`) `{ disciplines[], seams[], techniques[] }` sorted deterministically by canonical technique ID |
+| `GET /api/stages/{slug}/visual.glb` | None | `200 OK` (`Content-Type: model/gltf-binary`, `Cache-Control: public, max-age=3600`) visual-only GLB for authored folder stages (`collision.glb`, `traversal.glb`, and `stage.json` are never served); `400` invalid slug; `404` missing |
 
 ---
 
@@ -104,7 +105,7 @@ Client                             Server
 |---|---|---|
 | `session.handshake` | `{ protocol_version, client_version, token, character_id }` | Negotiates protocol `"1.0"`, authenticates with login `token`, and selects the account's `character_id` to play (must be a valid UUID; the server validates ownership) |
 | `stage.loaded` | `{ stage_id }` | Confirms client finished loading `stage_id` and is ready to spawn |
-| `player.move` | `{ x, z }` | Authoritative destination on the XZ plane (finite floats, clamped to stage bounds) |
+| `player.move` | `{ x, z, y? }` | Authoritative destination in world space (finite floats, clamped to stage bounds; optional `y` hints target elevation on multi-level stages) |
 | `chat.message` | `{ text }` | Sends a chat message (`1..256` chars) to the player's **current stage only** |
 | `door.open` | `{ target_id }` | Requests opening (or entering, for portal doors) an interactable door entity within range |
 | `door.close` | `{ target_id }` | Requests closing an open in-stage door entity within range |
@@ -137,7 +138,7 @@ Client                             Server
 | `response` | `inventory.use` | Reliable | `{ slot, item_id, health_restored?, stamina_restored?, cooldown_ms? }` |
 | `response` | `inventory.drop` | Reliable | `{ slot, item_id, quantity, bag_id }` |
 | `response` | `door.open` / `door.close` / `npc.talk` / `target.attack` / `item.pickup` | Reliable | `{ target_id, success, message? }` |
-| `event` | `stage.load` | Reliable | `{ stage_id, stage_name }` |
+| `event` | `stage.load` | Reliable | `{ stage_id, stage_name, stage_slug?, bounds?: { min_x, max_x, min_z, max_z }, visual_asset? }` |
 | `event` | `snapshot` | Reliable (initial) / Latest-wins (tick) | `{ stage_id, tick, entities[], local_entity_id? }` |
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |
