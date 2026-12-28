@@ -162,11 +162,16 @@ func (l *Loot) GenerateForCreature(s *stage.Stage, entityID stage.EntityID) stag
 	bagPos := tr.Position
 	bagPos.X += 0.65
 	bagPos.Z += 0.45
-	if s.Width > 1 {
-		bagPos.X = min(max(bagPos.X, 0.5), float64(s.Width)-0.5)
-	}
-	if s.Height > 1 {
-		bagPos.Z = min(max(bagPos.Z, 0.5), float64(s.Height)-0.5)
+	if s.Bounds.IsValid() {
+		inset := s.Bounds.Inset(0.5)
+		bagPos = inset.Clamp(bagPos)
+	} else {
+		if s.Width > 1 {
+			bagPos.X = min(max(bagPos.X, 0.5), float64(s.Width)-0.5)
+		}
+		if s.Height > 1 {
+			bagPos.Z = min(max(bagPos.Z, 0.5), float64(s.Height)-0.5)
+		}
 	}
 
 	return l.spawnLootBag(s, bagName, bagPos, rolled)

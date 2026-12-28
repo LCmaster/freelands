@@ -118,10 +118,10 @@ flowchart TD
 - `[MODIFY]` `server/internal/game/stage/coastal_stage_contract_test.go`
 
 ### Tasks
-- [ ] **1.1** Add `StageBounds` in `server/internal/game/stage/stage.go`:
+- [x] **1.1** Add `StageBounds` in `server/internal/game/stage/stage.go`:
   - Fields: `MinX, MaxX, MinZ, MaxZ float64`.
   - Methods: `IsValid() bool` (`MinX < MaxX && MinZ < MaxZ`), `Clamp(pos Vec3) Vec3`, `Contains(pos Vec3) bool`, `Inset(margin float64) StageBounds` (clamps margin cleanly if narrower than half-span).
-- [ ] **1.2** Extend `Stage` struct with:
+- [x] **1.2** Extend `Stage` struct with:
   - `Bounds StageBounds`
   - `VisualAsset string`
   - `AssetDir string`
@@ -130,15 +130,15 @@ flowchart TD
   - `NavGrid *NavGrid` (nil for legacy stages)
   - In `New(...)`: default `Bounds = StageBounds{MinX: 0, MaxX: float64(width), MinZ: 0, MaxZ: float64(height)}`.
   - Update `ClampPosition` and `IsInBounds` to delegate to `s.Bounds`.
-- [ ] **1.3** Update `server/internal/game/stage/loader.go`:
+- [x] **1.3** Update `server/internal/game/stage/loader.go`:
   - Add `StageBoundsData { MinX, MaxX, MinZ, MaxZ float64 }` and `TraversalSeamDef { Source, Destination string }` types.
   - Extend `StageFile` with optional `Bounds *StageBoundsData`, `VisualAsset string`, `CollisionAsset string`, `TraversalAsset string`, `TraversalSeams []TraversalSeamDef`.
   - Discover stage manifests from **both** `filepath.Join(dataDir, "stages", "*", "stage.json")` and `filepath.Join(dataDir, "stages", "*.json")`, sorted deterministically; continue rejecting duplicate `slug` or `id`.
   - Validation rule in `loadStageFile`: require **either** valid `sf.Bounds` (`MinX < MaxX && MinZ < MaxZ`) **or** `sf.Width > 0 && sf.Height > 0`. When `sf.Bounds != nil`, set `stage.Bounds` directly and derive `Width = float32(MaxX - MinX)`, `Height = float32(MaxZ - MinZ)`.
   - Store `stage.AssetDir = filepath.Dir(path)` and `stage.VisualAsset = sf.VisualAsset`.
   - Resolve `CollisionAsset` and `TraversalAsset` relative to `stage.AssetDir` (rejecting path traversal escaping `stage.AssetDir`).
-- [ ] **1.4** Update `systems/loot.go:165-169` to clamp `bagPos` against `s.Bounds.Inset(0.5)` instead of `[0.5, s.Width-0.5]`. Update `systems/ai.go:369-375` (`randomDestination`) to sample `X ∈ [s.Bounds.MinX, s.Bounds.MaxX]` and `Z ∈ [s.Bounds.MinZ, s.Bounds.MaxZ]`.
-- [ ] **1.5** Update `coastal_stage_contract_test.go`:
+- [x] **1.4** Update `systems/loot.go:165-169` to clamp `bagPos` against `s.Bounds.Inset(0.5)` instead of `[0.5, s.Width-0.5]`. Update `systems/ai.go:369-375` (`randomDestination`) to sample `X ∈ [s.Bounds.MinX, s.Bounds.MaxX]` and `Z ∈ [s.Bounds.MinZ, s.Bounds.MaxZ]`.
+- [x] **1.5** Update `coastal_stage_contract_test.go`:
   - Assert `stage.LoadCatalog` discovers `coastal_town_square` alongside legacy stages.
   - Assert `WorldTransform` for `Inn Door`, `Outfitter Door`, and `Hall of Contemplation Door` matches `gameplay-markers.json` within `1e-3 m`.
   - Implement `TestCoastalStage_S1_ExplicitMinMaxBounds` (negative spawns `(-14.6, 3, -7.6)` and `(8.8, 6, -24.5)` satisfy `IsInBounds == true` and survive `ClampPosition` unchanged; out-of-bounds clamps to `[-51.3, 86.4] × [-75.6, 47.86]`).

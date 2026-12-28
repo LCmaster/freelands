@@ -100,16 +100,42 @@ type StageEntityDef struct {
 	Components  map[string]json.RawMessage `json:"components,omitempty"`
 }
 
+type StageBoundsData struct {
+	MinX float64 `json:"min_x"`
+	MaxX float64 `json:"max_x"`
+	MinZ float64 `json:"min_z"`
+	MaxZ float64 `json:"max_z"`
+}
+
+func (b StageBoundsData) toBounds() StageBounds {
+	return StageBounds{
+		MinX: b.MinX,
+		MaxX: b.MaxX,
+		MinZ: b.MinZ,
+		MaxZ: b.MaxZ,
+	}
+}
+
+type TraversalSeamDef struct {
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+}
+
 type StageFile struct {
-	Version      int                             `json:"version"`
-	ID           string                          `json:"id"`
-	Slug         string                          `json:"slug"`
-	Name         string                          `json:"name"`
-	Width        float32                         `json:"width"`
-	Height       float32                         `json:"height"`
-	SpawnPoints  map[SpawnPointID]SpawnPointData `json:"spawn_points,omitempty"`
-	SpawnSources []SpawnSourceDefinition         `json:"spawn_sources,omitempty"`
-	Entities     []StageEntityDef                `json:"entities,omitempty"`
+	Version        int                             `json:"version"`
+	ID             string                          `json:"id"`
+	Slug           string                          `json:"slug"`
+	Name           string                          `json:"name"`
+	Width          float32                         `json:"width,omitempty"`
+	Height         float32                         `json:"height,omitempty"`
+	Bounds         *StageBoundsData                `json:"bounds,omitempty"`
+	VisualAsset    string                          `json:"visual_asset,omitempty"`
+	CollisionAsset string                          `json:"collision_asset,omitempty"`
+	TraversalAsset string                          `json:"traversal_asset,omitempty"`
+	TraversalSeams []TraversalSeamDef              `json:"traversal_seams,omitempty"`
+	SpawnPoints    map[SpawnPointID]SpawnPointData `json:"spawn_points,omitempty"`
+	SpawnSources   []SpawnSourceDefinition         `json:"spawn_sources,omitempty"`
+	Entities       []StageEntityDef                `json:"entities,omitempty"`
 }
 
 type Catalog struct {
@@ -196,11 +222,17 @@ func LoadCatalog(configuredDir string, items *item.Catalog) (*Catalog, error) {
 		return nil, err
 	}
 
-	stagePattern := filepath.Join(dataDir, "stages", "*.json")
-	stagePaths, err := filepath.Glob(stagePattern)
+	legacyPattern := filepath.Join(dataDir, "stages", "*.json")
+	legacyPaths, err := filepath.Glob(legacyPattern)
 	if err != nil {
-		return nil, fmt.Errorf("glob stages %q: %w", stagePattern, err)
+		return nil, fmt.Errorf("glob stages %q: %w", legacyPattern, err)
 	}
+	folderPattern := filepath.Join(dataDir, "stages", "*", "stage.json")
+	folderPaths, err := filepath.Glob(folderPattern)
+	if err != nil {
+		return nil, fmt.Errorf("glob folder stages %q: %w", folderPattern, err)
+	}
+	stagePaths := append(legacyPaths, folderPaths...)
 	sort.Strings(stagePaths)
 	if len(stagePaths) == 0 {
 		return nil, fmt.Errorf("no stage files found in %q", filepath.Join(dataDir, "stages"))
@@ -374,11 +406,32 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 	if sf.Name == "" {
 		return nil, errors.New("stage name cannot be empty")
 	}
-	if sf.Width <= 0 || sf.Height <= 0 {
-		return nil, fmt.Errorf("stage dimensions must be > 0 (got %.2fx%.2f)", sf.Width, sf.Height)
+	var bounds StageBounds
+	width := sf.Width
+	height := sf.Height
+	if sf.Bounds != nil {
+		bounds = sf.Bounds.toBounds()
+		if !bounds.IsValid() {
+			return nil, fmt.Errorf("stage bounds must satisfy min_x < max_x and min_z < max_z (got %+v)", *sf.Bounds)
+		}
+		width = float32(bounds.MaxX - bounds.MinX)
+		height = float32(bounds.MaxZ - bounds.MinZ)
+	} else {
+		if sf.Width <= 0 || sf.Height <= 0 {
+			return nil, fmt.Errorf("stage dimensions must be > 0 (got %.2fx%.2f)", sf.Width, sf.Height)
+		}
+		bounds = StageBounds{
+			MinX: 0,
+			MaxX: float64(sf.Width),
+			MinZ: 0,
+			MaxZ: float64(sf.Height),
+		}
 	}
 
-	stage := New(StageID(parsedID), sf.Slug, sf.Name, sf.Width, sf.Height, archetypes, reg)
+	stage := New(StageID(parsedID), sf.Slug, sf.Name, width, height, archetypes, reg)
+	stage.Bounds = bounds
+	stage.VisualAsset = sf.VisualAsset
+	stage.AssetDir = filepath.Dir(path)
 	stage.ItemCatalog = items
 	for spID, sp := range sf.SpawnPoints {
 		if spID == "" {

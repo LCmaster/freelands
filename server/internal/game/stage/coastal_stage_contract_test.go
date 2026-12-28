@@ -2,12 +2,14 @@ package stage_test
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
+	"github.com/google/uuid"
 )
 
 type coastalMarkersDoc struct {
@@ -127,7 +129,66 @@ func TestCurrentStageBoundsClampExposesNegativeCoordinateGap(t *testing.T) {
 }
 
 func TestCoastalStage_S1_ExplicitMinMaxBounds(t *testing.T) {
-	t.Skip("Blocked on server-side implementation S1: Stage needs explicit MinX/MaxX/MinZ/MaxZ bounds")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	stageCatalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
+	if err != nil {
+		t.Fatalf("stage.LoadCatalog failed: %v", err)
+	}
+
+	coastal, err := stageCatalog.ResolveStage("coastal_town_square")
+	if err != nil {
+		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
+	}
+
+	wantBounds := stage.StageBounds{MinX: -51.3, MaxX: 86.4, MinZ: -75.6, MaxZ: 47.86}
+	if coastal.Bounds != wantBounds {
+		t.Fatalf("expected bounds %+v, got %+v", wantBounds, coastal.Bounds)
+	}
+	if coastal.VisualAsset != "/api/stages/coastal_town_square/visual.glb" {
+		t.Fatalf("unexpected visual_asset %q", coastal.VisualAsset)
+	}
+
+	// Verify all 5 spawns are strictly inside bounds and survive ClampPosition unchanged.
+	for spID, tr := range coastal.SpawnPoints {
+		if !coastal.IsInBounds(tr.Position) {
+			t.Errorf("spawn %q at %+v is out of bounds %+v", spID, tr.Position, coastal.Bounds)
+		}
+		if got := coastal.ClampPosition(tr.Position); got != tr.Position {
+			t.Errorf("spawn %q clamped from %+v to %+v", spID, tr.Position, got)
+		}
+	}
+
+	// Clamp out-of-bounds points to explicit min/max (not 0).
+	farNeg := stage.Vec3{X: -120, Y: 3, Z: -140}
+	if got := coastal.ClampPosition(farNeg); got.X != wantBounds.MinX || got.Z != wantBounds.MinZ || got.Y != 3 {
+		t.Fatalf("unexpected clamp for %+v: got %+v", farNeg, got)
+	}
+	farPos := stage.Vec3{X: 200, Y: 0, Z: 100}
+	if got := coastal.ClampPosition(farPos); got.X != wantBounds.MaxX || got.Z != wantBounds.MaxZ {
+		t.Fatalf("unexpected clamp for %+v: got %+v", farPos, got)
+	}
+
+	// Verify parented door WorldTransforms match gameplay-markers.json within 1mm.
+	wantDoors := map[string]stage.Vec3{
+		"11111111-0000-4000-8000-000000000003": {X: -16.3742, Y: 3.0, Z: -10.8843},
+		"11111111-0000-4000-8000-000000000007": {X: 15.6222, Y: 3.0, Z: -7.6471},
+		"11111111-0000-4000-8000-000000000009": {X: 8.8, Y: 6.0, Z: -27.73},
+	}
+	for idStr, want := range wantDoors {
+		eid := uuid.MustParse(idStr)
+		got, ok := coastal.WorldTransform(eid)
+		if !ok {
+			t.Fatalf("missing WorldTransform for door %s", idStr)
+		}
+		if math.Abs(got.Position.X-want.X) > 1e-3 ||
+			math.Abs(got.Position.Y-want.Y) > 1e-3 ||
+			math.Abs(got.Position.Z-want.Z) > 1e-3 {
+			t.Errorf("door %s world pos mismatch: got %+v, want %+v", idStr, got.Position, want)
+		}
+	}
 }
 
 func TestCoastalStage_S2_CollisionBlocksWallsAndWater(t *testing.T) {

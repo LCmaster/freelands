@@ -105,12 +105,58 @@ type NPC struct {
 	Name        string
 }
 
+type StageBounds struct {
+	MinX float64
+	MaxX float64
+	MinZ float64
+	MaxZ float64
+}
+
+func (b StageBounds) IsValid() bool {
+	return b.MinX < b.MaxX && b.MinZ < b.MaxZ
+}
+
+func (b StageBounds) Clamp(pos Vec3) Vec3 {
+	if !b.IsValid() {
+		return pos
+	}
+	pos.X = math.Max(b.MinX, math.Min(pos.X, b.MaxX))
+	pos.Z = math.Max(b.MinZ, math.Min(pos.Z, b.MaxZ))
+	return pos
+}
+
+func (b StageBounds) Contains(pos Vec3) bool {
+	if !b.IsValid() {
+		return true
+	}
+	return pos.X >= b.MinX && pos.X <= b.MaxX && pos.Z >= b.MinZ && pos.Z <= b.MaxZ
+}
+
+func (b StageBounds) Inset(margin float64) StageBounds {
+	if margin <= 0 || !b.IsValid() {
+		return b
+	}
+	halfX := (b.MaxX - b.MinX) * 0.5
+	halfZ := (b.MaxZ - b.MinZ) * 0.5
+	mx := math.Min(margin, halfX)
+	mz := math.Min(margin, halfZ)
+	return StageBounds{
+		MinX: b.MinX + mx,
+		MaxX: b.MaxX - mx,
+		MinZ: b.MinZ + mz,
+		MaxZ: b.MaxZ - mz,
+	}
+}
+
 type Stage struct {
 	ID           StageID
 	Slug         string
 	Name         string
 	Width        float32
 	Height       float32
+	Bounds       StageBounds
+	VisualAsset  string
+	AssetDir     string
 	NPCs         map[NPCID]*NPC
 	Players      map[character.CharacterID]*Player
 	SpawnPoints  map[SpawnPointID]Transform
@@ -127,12 +173,22 @@ func New(id StageID, slug, name string, width, height float32, archetypes map[st
 	if id.IsNil() {
 		id = NewStageID()
 	}
+	var bounds StageBounds
+	if width > 0 && height > 0 {
+		bounds = StageBounds{
+			MinX: 0,
+			MaxX: float64(width),
+			MinZ: 0,
+			MaxZ: float64(height),
+		}
+	}
 	return &Stage{
 		ID:           id,
 		Slug:         slug,
 		Name:         name,
 		Width:        width,
 		Height:       height,
+		Bounds:       bounds,
 		NPCs:         make(map[NPCID]*NPC),
 		Players:      make(map[character.CharacterID]*Player),
 		SpawnPoints:  make(map[SpawnPointID]Transform),
@@ -153,6 +209,9 @@ func (s *Stage) PlayerCount() int {
 }
 
 func (s *Stage) ClampPosition(pos Vec3) Vec3 {
+	if s.Bounds.IsValid() {
+		return s.Bounds.Clamp(pos)
+	}
 	if s.Width > 0 {
 		pos.X = math.Max(0, math.Min(pos.X, float64(s.Width)))
 	}
@@ -163,6 +222,9 @@ func (s *Stage) ClampPosition(pos Vec3) Vec3 {
 }
 
 func (s *Stage) IsInBounds(pos Vec3) bool {
+	if s.Bounds.IsValid() {
+		return s.Bounds.Contains(pos)
+	}
 	if s.Width > 0 && (pos.X < 0 || pos.X > float64(s.Width)) {
 		return false
 	}

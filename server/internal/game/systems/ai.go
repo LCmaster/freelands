@@ -367,6 +367,13 @@ func (ai *AI) OnCombatEnded(s *stage.Stage, id stage.EntityID) {
 }
 
 func randomDestination(s *stage.Stage) stage.Vec3 {
+	if s.Bounds.IsValid() {
+		return stage.Vec3{
+			X: s.Bounds.MinX + rand.Float64()*(s.Bounds.MaxX-s.Bounds.MinX),
+			Y: 0,
+			Z: s.Bounds.MinZ + rand.Float64()*(s.Bounds.MaxZ-s.Bounds.MinZ),
+		}
+	}
 	return stage.Vec3{
 		X: rand.Float64() * float64(s.Width),
 		Y: 0,
