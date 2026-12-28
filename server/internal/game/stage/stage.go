@@ -157,6 +157,7 @@ type Stage struct {
 	Bounds       StageBounds
 	VisualAsset  string
 	AssetDir     string
+	Collision    *CollisionWorld
 	NPCs         map[NPCID]*NPC
 	Players      map[character.CharacterID]*Player
 	SpawnPoints  map[SpawnPointID]Transform

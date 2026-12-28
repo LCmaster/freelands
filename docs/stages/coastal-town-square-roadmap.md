@@ -163,24 +163,24 @@ flowchart TD
 - `[MODIFY]` `server/internal/game/stage/loader.go` (wire `LoadCollisionGLB`)
 
 ### Tasks
-- [ ] **2.1** Create `server/internal/game/stage/collision.go` with:
+- [x] **2.1** Create `server/internal/game/stage/collision.go` with:
   - `CollisionShape` enum (`ShapeBox`, `ShapeCylinder`).
   - `StaticCollider` struct: `Name`, `Kind`, `Shape`, `WorldPos Vec3`, `Rotation Quat`, `InvRotation Quat`, `LocalCenter Vec3`, `HalfExtents Vec3` (box), `Radius`, `MinY`, `MaxY` (cylinder), and world XZ AABB (`MinX, MaxX, MinZ, MaxZ`).
   - `CollisionWorld` struct: `Colliders []StaticCollider` (and optional `4.0 m` XZ spatial hash bucket map if helpful; with `390` primitives, AABB broadphase or simple grid is both `< 5 µs`).
-- [ ] **2.2** Implement `LoadCollisionGLB(path string) (*CollisionWorld, error)`:
+- [x] **2.2** Implement `LoadCollisionGLB(path string) (*CollisionWorld, error)`:
   - Call `gltf.Open(path)` and iterate `doc.Nodes` with `node.Mesh != nil`.
   - Read `extras := node.Extras.(map[string]any)`: require `freelands_shape` (`"box"` or `"cylinder"`), read `freelands_collision_kind`. Fail load on missing/unknown shape.
   - Extract TRS (`node.TranslationOrDefault()`, `node.RotationOrDefault()`, `node.ScaleOrDefault()`).
   - Read local `POSITION` accessor via `modeler.ReadPosition(doc, doc.Accessors[posIdx], nil)` (or accessor `Min`/`Max` fallback validated against positions) to compute exact local bounds × scale.
   - For `box`: compute `LocalCenter`, `HalfExtents`, `InvRotation`, and rotated world XZ AABB from the 8 corners (note: `174` of `390` nodes are rotated!).
   - For `cylinder`: compute world `Center`, `Radius = 0.5 * max(sizeX, sizeZ)`, `MinY`, `MaxY`, and world XZ AABB.
-- [ ] **2.3** Implement `(*CollisionWorld) CheckCylinder(pos Vec3, radius, height float64) (blocked bool, pushNormal Vec3)`:
+- [x] **2.3** Implement `(*CollisionWorld) CheckCylinder(pos Vec3, radius, height float64) (blocked bool, pushNormal Vec3)`:
   - Vertical overlap uses foot clearance: collider overlaps iff `colMaxY > pos.Y + 0.15 && colMinY < pos.Y + height`. This prevents actors standing on Tier 2 (`Y = 3.0`) or Tier 3 (`Y = 6.0`) from self-colliding against retaining walls whose top sits at `3.0` or `6.0`.
   - Skip collider immediately if world XZ AABB expanded by `radius` misses `(pos.X, pos.Z)`.
   - For `box` (OBB): transform `(pos - worldOrigin)` by `InvRotation`, subtract `LocalCenter`, clamp local `(x, z)` to `[-HalfExtents.X, +HalfExtents.X] × [-HalfExtents.Z, +HalfExtents.Z]`, test squared distance `< radius*radius`; rotate separation vector back via `Rotation`.
   - For `cylinder`: test `(dx*dx + dz*dz) < (radius + col.Radius)^2`, return normalized horizontal vector `(dx, 0, dz)`.
-- [ ] **2.4** Implement `(*CollisionWorld) SegmentClear(a, b Vec3, radius, height float64) bool` by substepping `<= 0.25 m` along segment `a → b` (including endpoints).
-- [ ] **2.5** Wire `LoadCollisionGLB` into `loadStageFile` when `sf.CollisionAsset != ""` and write `collision_test.go`:
+- [x] **2.4** Implement `(*CollisionWorld) SegmentClear(a, b Vec3, radius, height float64) bool` by substepping `<= 0.25 m` along segment `a → b` (including endpoints).
+- [x] **2.5** Wire `LoadCollisionGLB` into `loadStageFile` when `sf.CollisionAsset != ""` and write `collision_test.go`:
   - Assert `201` boxes + `189` cylinders (`390` total).
   - Assert blocked: Inn main wall, Outfitter main wall, Hall Nave, Plaza Well, retaining walls, outer city walls, tree trunks, water boundaries.
   - Assert open: all `5` spawn points, `MKR_Door_Inn`, `MKR_Door_Outfitter`, `MKR_Door_HallOfContemplation`, `MKR_NPC_TownGuard`, `MKR_NPC_TownInformant`, Harbor Gate archway, East Forest Gate archway, Inn porch, Stables floor, Blacksmith floor.

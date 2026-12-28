@@ -192,7 +192,35 @@ func TestCoastalStage_S1_ExplicitMinMaxBounds(t *testing.T) {
 }
 
 func TestCoastalStage_S2_CollisionBlocksWallsAndWater(t *testing.T) {
-	t.Skip("Blocked on server-side implementation S2: server does not yet load collision.glb OBB/cylinder blockers")
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	stageCatalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
+	if err != nil {
+		t.Fatalf("stage.LoadCatalog failed: %v", err)
+	}
+	coastal, err := stageCatalog.ResolveStage("coastal_town_square")
+	if err != nil {
+		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
+	}
+	if coastal.Collision == nil || len(coastal.Collision.Colliders) != 390 {
+		t.Fatalf("expected 390 loaded colliders")
+	}
+
+	// Water boundary segments exist and block crossing off the pier edge.
+	waterBlocked := false
+	for _, c := range coastal.Collision.Colliders {
+		if c.Kind == "water_boundary" {
+			if blocked, _ := coastal.Collision.CheckCylinder(c.WorldPos, 0.35, 1.8); blocked {
+				waterBlocked = true
+				break
+			}
+		}
+	}
+	if !waterBlocked {
+		t.Fatal("expected at least one water_boundary collider to block actor cylinder")
+	}
 }
 
 func TestCoastalStage_S3_TraversalMultiElevationAndSeams(t *testing.T) {

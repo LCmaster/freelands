@@ -433,6 +433,18 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 	stage.VisualAsset = sf.VisualAsset
 	stage.AssetDir = filepath.Dir(path)
 	stage.ItemCatalog = items
+
+	if sf.CollisionAsset != "" {
+		colPath, err := resolveStageAssetPath(stage.AssetDir, sf.CollisionAsset)
+		if err != nil {
+			return nil, fmt.Errorf("collision_asset: %w", err)
+		}
+		colWorld, err := LoadCollisionGLB(colPath)
+		if err != nil {
+			return nil, err
+		}
+		stage.Collision = colWorld
+	}
 	for spID, sp := range sf.SpawnPoints {
 		if spID == "" {
 			return nil, errors.New("spawn point id cannot be empty")
@@ -628,6 +640,22 @@ func isValidEntityKind(kind EntityKind) bool {
 	default:
 		return false
 	}
+}
+
+func resolveStageAssetPath(stageDir, relPath string) (string, error) {
+	if filepath.IsAbs(relPath) {
+		return "", fmt.Errorf("asset path %q must be relative to stage directory", relPath)
+	}
+	absDir, err := filepath.Abs(stageDir)
+	if err != nil {
+		return "", err
+	}
+	candidate := filepath.Clean(filepath.Join(absDir, relPath))
+	rel, err := filepath.Rel(absDir, candidate)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("asset path %q escapes stage directory", relPath)
+	}
+	return candidate, nil
 }
 
 func decodeStrictJSON(data []byte, dst any) error {
