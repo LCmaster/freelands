@@ -60,7 +60,7 @@ type ServerConfig struct {
 type GameConfig struct {
 	TickRateHz         int     `arg:"--tick-rate,env:GAME_TICK_RATE_HZ" default:"20" help:"game world simulation tick rate in Hz"`
 	DataDir            string  `arg:"--data-dir,env:GAME_DATA_DIR" default:"data" help:"path to game data directory"`
-	DefaultStage       string  `arg:"--default-stage,env:GAME_DEFAULT_STAGE" default:"town_square" help:"default stage slug or UUID"`
+	DefaultStage       string  `arg:"--default-stage,env:GAME_DEFAULT_STAGE" default:"coastal_town_square" help:"default stage slug or UUID"`
 	InboxBufferSize    int     `arg:"--game-inbox-buffer,env:GAME_INBOX_BUFFER_SIZE" default:"256" help:"game simulation inbox channel capacity"`
 	TickLagWarnPercent float64 `arg:"--tick-lag-warn-percent,env:GAME_TICK_LAG_WARN_PERCENT" default:"0.5" help:"fraction of tick duration before logging a lag warning (0 < x <= 1)"`
 	UnarmedNoviceBase  float64 `arg:"--unarmed-novice-base,env:GAME_UNARMED_NOVICE_BASE" default:"0" help:"optional finalized Unarmed Novice base damage endpoint (0 uses built-in fallback)"`

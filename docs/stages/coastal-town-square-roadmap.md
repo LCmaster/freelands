@@ -69,8 +69,8 @@ flowchart TD
 - `[DELETE]` `client/static/stages/coastal_town_square/visual.glb`
 
 ### Tasks
-- [ ] **0.1** Create `data/stages/coastal_town_square/` and copy verbatim `visual.glb` (`6,053,412 B`), `collision.glb` (`649,796 B`), and `traversal.glb` (`199,912 B`) from `coastal-town-square-gameplay/exports/`. Verify identical SHA-256 checksums against the source exports and leave `coastal-town-square-gameplay/` and `data/stages/coastal_town_square.blend` untouched.
-- [ ] **0.2** Author `data/stages/coastal_town_square/stage.json`:
+- [x] **0.1** Create `data/stages/coastal_town_square/` and copy verbatim `visual.glb` (`6,053,412 B`), `collision.glb` (`649,796 B`), and `traversal.glb` (`199,912 B`) from `coastal-town-square-gameplay/exports/`. Verify identical SHA-256 checksums against the source exports and leave `coastal-town-square-gameplay/` and `data/stages/coastal_town_square.blend` untouched.
+- [x] **0.2** Author `data/stages/coastal_town_square/stage.json`:
   - `version: 1`, `id: "11111111-1111-4111-8111-111111111112"`, `slug: "coastal_town_square"`, `name: "Coastal Town Square"`.
   - `bounds`: `{ "min_x": -51.3, "max_x": 86.4, "min_z": -75.6, "max_z": 47.86 }`.
   - `visual_asset`: `"/api/stages/coastal_town_square/visual.glb"`.
@@ -90,9 +90,9 @@ flowchart TD
     - `Town Guard` (`...0004`, `/characters/humanoids/guards/town_guard`, pos `(-4.8, 0.0, 19.0)`, rotY `-180`, `dialogue: { dialogue_id: "town_guard" }`).
     - `Town Informant` (`...0010`, `/characters/humanoids/informant/town_informant`, pos `(3.8, 3.0, -3.2)`, rotY `-90`).
   - Explicitly omit `MKR_Landmark_PlazaWell` and `MKR_Landmark_HarborGate`.
-- [ ] **0.3** Run `cd server && go get github.com/qmuntal/gltf` to add the glTF 2.0 dependency and update `go.mod` / `go.sum`.
-- [ ] **0.4** Update default stage from `town_square` to `coastal_town_square` in `server/internal/config/config.go`, `server/internal/config/config_test.go`, `server/.env`, and `server/.env.example`.
-- [ ] **0.5** Remove the duplicate copy `client/static/stages/coastal_town_square/visual.glb` (and empty parent dirs if any).
+- [x] **0.3** Run `cd server && go get github.com/qmuntal/gltf` to add the glTF 2.0 dependency and update `go.mod` / `go.sum`.
+- [x] **0.4** Update default stage from `town_square` to `coastal_town_square` in `server/internal/config/config.go`, `server/internal/config/config_test.go`, `server/.env`, and `server/.env.example`.
+- [x] **0.5** Remove the duplicate copy `client/static/stages/coastal_town_square/visual.glb` (and empty parent dirs if any).
 
 ### Edge Cases / Pitfalls
 - Verify parented door local offsets match `blender (x, y, z) -> freelands (x, z, -y)` sign flip on `Z` — after loading in Phase 1, assert `WorldTransform(doorID)` matches `gameplay-markers.json` within `1e-3 m`.

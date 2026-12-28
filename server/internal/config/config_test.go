@@ -42,7 +42,7 @@ func validConfig() config.Config {
 		GameConfig: config.GameConfig{
 			TickRateHz:         20,
 			DataDir:            "data",
-			DefaultStage:       "town_square",
+			DefaultStage:       "coastal_town_square",
 			InboxBufferSize:    256,
 			TickLagWarnPercent: 0.5,
 		},
