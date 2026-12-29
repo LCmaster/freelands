@@ -98,4 +98,45 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 	if _, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, -45, 45, nil); err == nil {
 		t.Fatal("expected ocean click to return ErrCannotMove")
 	}
+
+	// Regression: West Wagon Ramp underbody and west retaining walls must prevent escaping to the west shore.
+	rampID, _ := coastal.Traversal.SurfaceID("TRV_West_Wagon_Ramp")
+	westShoreTargets := []struct {
+		name string
+		x, z float64
+	}{
+		{"west shore mid", -36.0, 5.0},
+		{"west shore ramp top gap", -35.0, -2.25},
+		{"west shore south", -36.0, 15.0},
+		{"west shore north", -35.0, -12.0},
+	}
+	for _, tgt := range westShoreTargets {
+		if path, err := ng.FindPath(stage.Vec3{X: -10, Y: 0, Z: 18}, t1ID, tgt.x, tgt.z, nil); err == nil {
+			t.Errorf("expected T1 -> %s (%v,%v) to be blocked, got path len=%d end=%+v", tgt.name, tgt.x, tgt.z, len(path), path[len(path)-1])
+		}
+		if path, err := ng.FindPath(stage.Vec3{X: -4.8, Y: 0, Z: 19}, t1ID, tgt.x, tgt.z, nil); err == nil {
+			t.Errorf("expected Town Guard -> %s (%v,%v) to be blocked, got path len=%d end=%+v", tgt.name, tgt.x, tgt.z, len(path), path[len(path)-1])
+		}
+		if path, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, tgt.x, tgt.z, nil); err == nil {
+			t.Errorf("expected T2 -> %s (%v,%v) to be blocked, got path len=%d end=%+v", tgt.name, tgt.x, tgt.z, len(path), path[len(path)-1])
+		}
+	}
+
+	// Regression: West Wagon Ramp itself must remain fully traversable from bottom to Tier 2 with zero collider clips.
+	rampPath, err := ng.FindPath(stage.Vec3{X: -22.5, Y: 0, Z: 17.5}, t1ID, -18.0, -2.0, &y2)
+	if err != nil || len(rampPath) == 0 {
+		t.Fatalf("expected walkable path up West Wagon Ramp T1->T2, err=%v len=%d", err, len(rampPath))
+	}
+	sawRamp := false
+	for _, wp := range rampPath {
+		if wp.SurfaceID == rampID {
+			sawRamp = true
+		}
+		if blocked, _ := coastal.Collision.CheckCylinder(wp.Pos, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
+			t.Errorf("ramp waypoint %+v clips static collider", wp)
+		}
+	}
+	if !sawRamp {
+		t.Fatalf("expected ramp foot -> T2 path to traverse TRV_West_Wagon_Ramp, got %+v", rampPath)
+	}
 }

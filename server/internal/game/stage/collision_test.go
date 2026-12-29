@@ -23,11 +23,11 @@ func TestCollisionWorldCoastalTownSquare(t *testing.T) {
 	if coastal.Collision == nil {
 		t.Fatal("expected coastal.Collision to be loaded")
 	}
-	if len(coastal.Collision.Colliders) != 390 {
-		t.Fatalf("expected 390 colliders, got %d", len(coastal.Collision.Colliders))
+	if len(coastal.Collision.Colliders) != 399 {
+		t.Fatalf("expected 399 colliders, got %d", len(coastal.Collision.Colliders))
 	}
-	if coastal.Collision.BoxCount != 201 || coastal.Collision.CylCount != 189 {
-		t.Fatalf("expected 201 boxes / 189 cylinders, got %d / %d", coastal.Collision.BoxCount, coastal.Collision.CylCount)
+	if coastal.Collision.BoxCount != 210 || coastal.Collision.CylCount != 189 {
+		t.Fatalf("expected 210 boxes / 189 cylinders, got %d / %d", coastal.Collision.BoxCount, coastal.Collision.CylCount)
 	}
 
 	const actorR = 0.35

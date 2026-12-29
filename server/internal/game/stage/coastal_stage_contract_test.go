@@ -192,8 +192,8 @@ func TestCoastalStage_S2_CollisionBlocksWallsAndWater(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
-	if coastal.Collision == nil || len(coastal.Collision.Colliders) != 390 {
-		t.Fatalf("expected 390 loaded colliders")
+	if coastal.Collision == nil || len(coastal.Collision.Colliders) != 399 {
+		t.Fatalf("expected 399 loaded colliders")
 	}
 
 	// Water boundary segments exist and block crossing off the pier edge.
