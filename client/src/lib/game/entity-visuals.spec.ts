@@ -204,4 +204,58 @@ describe('getEntityVisualMeta', () => {
 			false
 		);
 	});
+
+	it('assigns distinct role colors for living town NPC archetypes', () => {
+		const guard = getEntityVisualMeta(
+			makeEntity({ kind: 'npc', archetype_id: '/characters/humanoids/guards/town_guard' }),
+			false
+		);
+		const merchant = getEntityVisualMeta(
+			makeEntity({ kind: 'npc', archetype_id: '/characters/humanoids/townsfolk/market_merchant' }),
+			false
+		);
+		const scholar = getEntityVisualMeta(
+			makeEntity({ kind: 'npc', archetype_id: '/characters/humanoids/townsfolk/town_scholar' }),
+			false
+		);
+		const craftsman = getEntityVisualMeta(
+			makeEntity({ kind: 'npc', archetype_id: '/characters/humanoids/townsfolk/town_craftsman' }),
+			false
+		);
+		const traveler = getEntityVisualMeta(
+			makeEntity({ kind: 'npc', archetype_id: '/characters/humanoids/townsfolk/town_traveler' }),
+			false
+		);
+		const civilian = getEntityVisualMeta(
+			makeEntity({ kind: 'npc', archetype_id: '/characters/humanoids/townsfolk/town_civilian' }),
+			false
+		);
+		const fallback = getEntityVisualMeta(makeEntity({ kind: 'npc' }), false);
+
+		expect(guard.bodyColor).toBe('#1d4ed8');
+		expect(guard.headColor).toBe('#93c5fd');
+		expect(merchant.isMerchant).toBe(true);
+		expect(merchant.bodyColor).toBe('#0f766e');
+		expect(scholar.isScholar).toBe(true);
+		expect(scholar.bodyColor).toBe('#312e81');
+		expect(craftsman.bodyColor).toBe('#9a3412');
+		expect(craftsman.headColor).toBe('#fdba74');
+		expect(traveler.bodyColor).toBe('#15803d');
+		expect(traveler.headColor).toBe('#86efac');
+		expect(civilian.bodyColor).toBe('#b45309');
+		expect(civilian.headColor).toBe('#fde68a');
+		expect(fallback.bodyColor).toBe('#d97706');
+		expect(fallback.headColor).toBe('#fbbf24');
+
+		const colors = [
+			guard.bodyColor,
+			merchant.bodyColor,
+			scholar.bodyColor,
+			craftsman.bodyColor,
+			traveler.bodyColor,
+			civilian.bodyColor,
+			fallback.bodyColor
+		];
+		expect(new Set(colors).size).toBe(colors.length);
+	});
 });

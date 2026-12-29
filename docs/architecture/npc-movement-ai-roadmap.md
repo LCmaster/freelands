@@ -95,9 +95,29 @@ This roadmap tracks the end-to-end implementation of Freelands' **NPC Movement A
 
 ## Phase 5 — Minimal Client Role Colors & Final Verification
 
-- [ ] Update `client/src/lib/game/entity-visuals.ts` with distinct role colors for Guard, Merchant, Scholar, Craftsman, Traveler, and Civilian (preserving fallback `#d97706` / `#fbbf24`).
-- [ ] Update `client/src/lib/game/entity-visuals.spec.ts` with unit tests for all new roles.
-- [ ] Verify client tests: `cd client && pnpm test:unit -- entity-visuals.spec.ts`
-- [ ] Verify full server suite: `cd server && go test -race ./...`
-- [ ] Finalize this roadmap with commit list and verification results.
-- [ ] Commit: `feat(client): add role-distinct NPC colors and finalize NPC AI roadmap`
+- [x] Update `client/src/lib/game/entity-visuals.ts` with distinct role colors for Guard, Merchant, Scholar, Craftsman, Traveler, and Civilian (preserving fallback `#d97706` / `#fbbf24`).
+- [x] Update `client/src/lib/game/entity-visuals.spec.ts` with unit tests for all new roles.
+- [x] Verify client tests: `cd client && pnpm exec vitest run src/lib/game/entity-visuals.spec.ts`
+- [x] Verify server tests: `cd server && go test -race ./internal/game/...`
+- [x] Finalize this roadmap with commit list and verification results.
+- [x] Commit: `feat(client): add role-distinct NPC colors and finalize NPC AI roadmap`
+
+---
+
+## Implementation Summary & Verification Results
+
+### Commits
+
+1. `0243ac9` — `docs(ai): add NPC movement AI system roadmap`
+2. `6ef3441` — `feat(stage): add stage.json POI/patrol AIWorld, auto-snap, and NPCRoutineComponent`
+3. `2a4bf28` — `feat(ai): implement dedicated NPCRoutine system with POI slots and interaction pausing`
+4. `c32e7fb` — `feat(game): wire NPCRoutine ticks and dialogue/merchant interaction locks`
+5. `94873a8` — `feat(stage): populate coastal_town_square with POIs, patrol routes, and living NPC cast`
+6. *(this commit)* — `feat(client): add role-distinct NPC colors and finalize NPC AI roadmap`
+
+### Verification Results
+
+- `cd server && go test -race ./internal/game/...` — **PASS** (`internal/game` 50.407s, `internal/game/stage` 19.718s, `internal/game/systems` 11.684s).
+  - Covers `AIWorld` auto-snap, validation errors, slot reservation, all 4 `NPCRoutine` modes, ref-counted dialogue locks, merchant timed locks + out-of-range early clear, stall recovery, disconnect lock release, empty-stage sleep, and Coastal Town reachability across all 16 POIs, 4 multi-tier patrol routes, and all 12 NPC spawns.
+- `cd client && pnpm exec vitest run src/lib/game/entity-visuals.spec.ts` — **PASS** (`7/7` tests in 204ms).
+- `cd server && go test -race ./...` — all packages passed except pre-existing unrelated failure in `server/internal/network/stage_assets_test.go:34` (`expected 6053412 bytes, got 5853788` for untouched `visual.glb`). Left untouched intentionally as outside NPC AI scope.

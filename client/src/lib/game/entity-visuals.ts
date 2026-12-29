@@ -43,8 +43,16 @@ export function getEntityVisualMeta(
 	const isContemplationHall =
 		entity.archetype_id === '/structures/buildings/contemplation_hall/contemplation_hall_building';
 	const isLootBag = entity.archetype_id === '/objects/containers/loot_bag';
-	const isMerchant = entity.interactable?.action === Action.MerchantOpen;
-	const isScholar = entity.archetype_id === '/characters/humanoids/scholars/archive_keeper';
+	const isMerchant =
+		entity.interactable?.action === Action.MerchantOpen ||
+		entity.archetype_id === '/characters/humanoids/townsfolk/market_merchant';
+	const isScholar =
+		entity.archetype_id === '/characters/humanoids/scholars/archive_keeper' ||
+		entity.archetype_id === '/characters/humanoids/townsfolk/town_scholar';
+	const isGuard = entity.archetype_id === '/characters/humanoids/guards/town_guard';
+	const isCraftsman = entity.archetype_id === '/characters/humanoids/townsfolk/town_craftsman';
+	const isTraveler = entity.archetype_id === '/characters/humanoids/townsfolk/town_traveler';
+	const isCivilian = entity.archetype_id === '/characters/humanoids/townsfolk/town_civilian';
 	const isEntityDead = Boolean(entity.health && entity.health.current <= 0);
 	const isAttackable = entity.interactable?.action === Action.TargetAttack;
 	const isDoor = Boolean(
@@ -73,22 +81,38 @@ export function getEntityVisualMeta(
 			? isLocalPlayer
 				? '#4f46e5'
 				: '#059669'
-			: isMerchant
-				? '#0f766e'
-				: isScholar
-					? '#312e81'
-					: '#d97706';
+			: isGuard
+				? '#1d4ed8'
+				: isMerchant
+					? '#0f766e'
+					: isScholar
+						? '#312e81'
+						: isCraftsman
+							? '#9a3412'
+							: isTraveler
+								? '#15803d'
+								: isCivilian
+									? '#b45309'
+									: '#d97706';
 
 	const headColor =
 		entity.kind === 'player'
 			? isLocalPlayer
 				? '#818cf8'
 				: '#34d399'
-			: isMerchant
-				? '#5eead4'
-				: isScholar
-					? '#e0c078'
-					: '#fbbf24';
+			: isGuard
+				? '#93c5fd'
+				: isMerchant
+					? '#5eead4'
+					: isScholar
+						? '#e0c078'
+						: isCraftsman
+							? '#fdba74'
+							: isTraveler
+								? '#86efac'
+								: isCivilian
+									? '#fde68a'
+									: '#fbbf24';
 
 	const showBaseNameplate =
 		entity.kind === 'player' ||
