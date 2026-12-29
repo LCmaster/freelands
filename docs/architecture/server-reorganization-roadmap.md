@@ -106,28 +106,28 @@ Extract 3D math, transforms, bounds, collision, traversal, and navgrid into `ser
 
 Break up the remaining `stage/` god files (`components.go`, `stage.go`, `loader.go`, `stage_test.go`) into cohesive domain files.
 
-- [ ] Split `components.go` (370 LoC) into:
-  - [ ] `components_core.go`
-  - [ ] `components_combat.go`
-  - [ ] `components_progression.go`
-  - [ ] `components_world.go`
-  - [ ] `components_ai.go`
-  - [ ] `components_items.go`
-  - [ ] `components_registry.go` (`newComponentRegistry`, `registerDataComponent`, `applyComponents`)
-- [ ] Split `stage.go` (888 LoC) into:
-  - [ ] `stage.go` (struct, `StageID`, `New`, `IsActive`, bounds delegation)
-  - [ ] `stage_spawns.go` (`SpawnSource`, spawn points, `Populate`)
-  - [ ] `stage_entities.go` (entity/item/NPC spawning, hierarchy, `WorldTransform`)
-  - [ ] `stage_players.go` (player add/remove/sync)
-  - [ ] `stage_interactables.go` (`ResolveInteractable`, door/elevation checks)
-- [ ] Split `loader.go` (729 LoC) into:
-  - [ ] `loader.go` (`Catalog`, `LoadCatalog`, `ResolveDataDir`, `Duration`, `decodeStrictJSON`)
-  - [ ] `loader_archetypes.go` (`loadArchetypes`, `ArchetypeDef`)
-  - [ ] `loader_stage.go` (`loadStageFile`, `StageFile`)
-  - [ ] `loader_validation.go` (`ValidateDialogueReferences`, `validateNPCRoutines`, hierarchy cycle checks)
-- [ ] Split `stage_test.go` (925 LoC) into domain-aligned test files.
-- [ ] Verify: `cd server && go test -race ./internal/game/stage/...`
-- [ ] Commit: `refactor(stage): split components, stage runtime, loader, and stage tests by domain`
+- [x] Split `components.go` (370 LoC) into:
+  - [x] `components_core.go`
+  - [x] `components_combat.go`
+  - [x] `components_progression.go`
+  - [x] `components_world.go`
+  - [x] `components_ai.go`
+  - [x] `components_items.go`
+  - [x] `components_registry.go` (`newComponentRegistry`, `registerDataComponent`, `applyComponents`)
+- [x] Split `stage.go` (888 LoC) into:
+  - [x] `stage.go` (struct, `StageID`, `New`, `IsActive`, bounds delegation)
+  - [x] `stage_spawns.go` (`SpawnSource`, spawn points, `Populate`)
+  - [x] `stage_entities.go` (entity/item/NPC spawning, hierarchy, `WorldTransform`)
+  - [x] `stage_players.go` (player add/remove/sync)
+  - [x] `stage_interactables.go` (`ResolveInteractable`, door/elevation checks)
+- [x] Split `loader.go` (729 LoC) into:
+  - [x] `loader.go` (`Catalog`, `LoadCatalog`, `ResolveDataDir`, `Duration`, `decodeStrictJSON`)
+  - [x] `loader_archetypes.go` (`loadArchetypes`, `ArchetypeDef`)
+  - [x] `loader_stage.go` (`loadStageFile`, `StageFile`)
+  - [x] `loader_validation.go` (`ValidateDialogueReferences`, `validateNPCRoutines`, hierarchy cycle checks)
+- [x] Split `stage_test.go` (925 LoC) into domain-aligned test files (`stage_entities_test.go`, `stage_players_test.go`, `stage_loader_test.go`).
+- [x] Verify: `cd server && go test -race ./internal/game/stage/...`
+- [x] Commit: `refactor(stage): split components, stage runtime, loader, and stage tests by domain`
 
 ---
 

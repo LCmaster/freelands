@@ -1,0 +1,52 @@
+package stage
+
+type InteractableComponent struct {
+	Action string  `json:"action"`
+	Label  string  `json:"label"`
+	Range  float64 `json:"range"`
+}
+
+func (InteractableComponent) ComponentName() string { return "interactable" }
+
+type DoorComponent struct {
+	IsOpen     bool   `json:"is_open"`
+	OpenLabel  string `json:"open_label,omitempty"`
+	CloseLabel string `json:"close_label,omitempty"`
+}
+
+func (DoorComponent) ComponentName() string { return "door" }
+
+func (d *DoorComponent) ResolveOpenLabel() string {
+	if d.OpenLabel != "" {
+		return d.OpenLabel
+	}
+	return "Open Door"
+}
+
+func (d *DoorComponent) ResolveCloseLabel() string {
+	if d.CloseLabel != "" {
+		return d.CloseLabel
+	}
+	return "Close Door"
+}
+
+type LockComponent struct {
+	Locked        bool   `json:"locked"`
+	KeyID         string `json:"key_id,omitempty"`
+	LockedMessage string `json:"locked_message,omitempty"`
+}
+
+func (LockComponent) ComponentName() string { return "lock" }
+
+type PortalComponent struct {
+	TargetStageID StageID      `json:"target_stage_id"`
+	TargetSpawn   SpawnPointID `json:"target_spawn,omitempty"`
+}
+
+func (PortalComponent) ComponentName() string { return "portal" }
+
+type DialogueComponent struct {
+	DialogueID string `json:"dialogue_id"`
+}
+
+func (DialogueComponent) ComponentName() string { return "dialogue" }
