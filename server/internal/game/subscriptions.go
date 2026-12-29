@@ -112,7 +112,7 @@ func (g *Game) subscribeLocked() {
 	if g.bus == nil {
 		return
 	}
-	g.unsubs = append(g.unsubs,
+	g.rt.unsubs = append(g.rt.unsubs,
 		events.On(g.bus, func(evt netevents.SessionConnected) {
 			g.enqueueLifecycle(inboxKindConnect, "session.connected", evt.SessionID, func() {
 				g.handleConnect(evt)

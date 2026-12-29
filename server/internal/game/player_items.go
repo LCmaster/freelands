@@ -130,11 +130,11 @@ func (g *Game) syncAndPersistPlayerState(s *stage.Stage, p *stage.Player) error 
 		return nil
 	}
 	syncPlayerStateFromECS(s, p)
-	if g.itemStore == nil {
+	if g.stores.items == nil {
 		return nil
 	}
 	records := encodePlayerItemRecords(p.Inventory, p.Equipment)
-	return g.itemStore.SaveCharacterState(context.Background(), p.ID, records)
+	return g.stores.items.SaveCharacterState(context.Background(), p.ID, records)
 }
 
 func (g *Game) bestEffortSavePlayer(s *stage.Stage, p *stage.Player) {

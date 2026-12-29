@@ -73,7 +73,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 		(prev.state == sessionStateStageLoaded || prev.state == sessionStateStageLoading)
 
 	if !canCarry {
-		loadedInv, loadedEq, err := loadPlayerItemState(g.itemStore, g.items, evt.Character)
+		loadedInv, loadedEq, err := loadPlayerItemState(g.stores.items, g.catalogs.items, evt.Character)
 		if err != nil {
 			g.logger.Error("Failed to load character items on session connect",
 				logger.String("session_id", evt.SessionID.String()),
@@ -87,7 +87,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			})
 			return
 		}
-		loadedProg, err := loadPlayerProgressionState(g.progressionStore, g.progressionCatalog, g.logger, evt.Character)
+		loadedProg, err := loadPlayerProgressionState(g.stores.progression, g.catalogs.progression, g.logger, evt.Character)
 		if err != nil {
 			g.logger.Error("Failed to load character progression on session connect",
 				logger.String("session_id", evt.SessionID.String()),
@@ -101,7 +101,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 			})
 			return
 		}
-		loadedQuests, err := loadPlayerQuestState(g.questStore, g.questCatalog, g.logger, evt.Character)
+		loadedQuests, err := loadPlayerQuestState(g.stores.quests, g.catalogs.quests, g.logger, evt.Character)
 		if err != nil {
 			g.logger.Error("Failed to load character quests on session connect",
 				logger.String("session_id", evt.SessionID.String()),
@@ -226,7 +226,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 }
 
 func (g *Game) handleDisconnect(sessionID netevents.SessionID) {
-	if g.isStopRequested() || g.faulted.Load() {
+	if g.isStopRequested() || g.rt.faulted.Load() {
 		sess := g.sessions.removeBySession(sessionID)
 		if sess != nil {
 			sess.activeDialogue = nil
@@ -296,16 +296,16 @@ func (g *Game) cleanupCombatForDepartedPlayer(s *stage.Stage, departedID ecs.Ent
 	if s == nil || departedID == uuid.Nil {
 		return
 	}
-	if g.npcRoutineSys != nil {
-		g.npcRoutineSys.ReleaseAllForPlayer(s, departedID)
+	if g.sys.npcRoutine != nil {
+		g.sys.npcRoutine.ReleaseAllForPlayer(s, departedID)
 	}
-	if g.attackSys == nil {
+	if g.sys.attack == nil {
 		return
 	}
-	stopped := g.attackSys.ClearTarget(s, departedID)
+	stopped := g.sys.attack.ClearTarget(s, departedID)
 	for _, attackerID := range stopped {
-		if g.aiSys != nil {
-			g.aiSys.OnCombatEnded(s, attackerID)
+		if g.sys.ai != nil {
+			g.sys.ai.OnCombatEnded(s, attackerID)
 		}
 		if len(recipients) > 0 && g.bus != nil {
 			g.bus.Publish(gameevents.AttackStopped{

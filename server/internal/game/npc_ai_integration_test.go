@@ -15,7 +15,7 @@ import (
 func TestNPCRoutine_DialoguePausesAndResumesIntegration(t *testing.T) {
 	g, _, rec, sessID, _, s := setupDialogueGame(t, 0)
 	now := time.Unix(2000, 0)
-	g.npcRoutineSys.SetClock(func() time.Time { return now })
+	g.sys.npcRoutine.SetClock(func() time.Time { return now })
 
 	informantID := uuid.MustParse("11111111-0000-4000-8000-000000000010")
 	infTr, ok := ecs.Get[spatial.Transform](s.ECS, informantID)
@@ -44,14 +44,14 @@ func TestNPCRoutine_DialoguePausesAndResumesIntegration(t *testing.T) {
 		PauseGrace: stage.Duration(2 * time.Second),
 	})
 
-	// Advance until the NPC starts walking away from its start point.
+	// Advance until the NPC is clearly mid-walk (at least 1m away, well before the 8m destination).
 	startPos := infTr.Position
-	for i := 0; i < 40; i++ {
+	for i := 0; i < 40 && infTr.Position.Sub(startPos).Length() < 1.0; i++ {
 		now = now.Add(100 * time.Millisecond)
 		g.step(0.1)
 	}
 	movingPos := infTr.Position
-	if movingPos.Sub(startPos).Length() <= 0.1 {
+	if movingPos.Sub(startPos).Length() < 1.0 {
 		t.Fatalf("expected NPC to begin patrolling, start=%+v now=%+v", startPos, movingPos)
 	}
 
@@ -107,7 +107,7 @@ func TestNPCRoutine_DialoguePausesAndResumesIntegration(t *testing.T) {
 func TestNPCRoutine_DisconnectReleasesLocksAndEmptyStageSleeps(t *testing.T) {
 	g, _, _, sessID, _, s := setupDialogueGame(t, 0)
 	now := time.Unix(2000, 0)
-	g.npcRoutineSys.SetClock(func() time.Time { return now })
+	g.sys.npcRoutine.SetClock(func() time.Time { return now })
 
 	npcID := uuid.New()
 	npcStart := spatial.Vec3{X: 10, Y: 0, Z: 10}
@@ -120,7 +120,7 @@ func TestNPCRoutine_DisconnectReleasesLocksAndEmptyStageSleeps(t *testing.T) {
 	})
 
 	sess, _ := g.sessions.getBySession(sessID)
-	g.npcRoutineSys.RefreshTimedLock(s, npcID, sess.player.EntityID, npc.MerchantPauseDuration)
+	g.sys.npcRoutine.RefreshTimedLock(s, npcID, sess.player.EntityID, npc.MerchantPauseDuration)
 	g.cleanupCombatForDepartedPlayer(s, sess.player.EntityID, nil)
 
 	lock, ok := ecs.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)

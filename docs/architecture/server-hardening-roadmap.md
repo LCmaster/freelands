@@ -53,10 +53,11 @@ Architecture reference: [server-codebase-organization.md](./server-codebase-orga
 
 ## Phase 4 — Group `Game` Struct into Explicit Named Sub-Structs
 
-- [ ] Group `Game`'s flat fields into `catalogs` (`gameCatalogs`), `stores` (`gameStores`), `sys` (`gameSystems`), and `rt` (`gameRuntime`).
-- [ ] Update all references across `server/internal/game/*.go`.
-- [ ] Verify: `cd server && go test -race ./internal/game/... ./internal/app/...`
-- [ ] Commit: `refactor(game): group Game struct fields into catalogs, stores, sys, and rt sub-structs`
+- [x] Group `Game`'s flat fields into `catalogs` (`gameCatalogs`), `stores` (`gameStores`), `sys` (`gameSystems`), and `rt` (`gameRuntime`).
+- [x] Update all references across `server/internal/game/*.go`.
+- [x] Fix flaky fixed-loop wait in `npc_ai_integration_test.go` (stop as soon as NPC is mid-walk `>= 1.0m`).
+- [x] Verify: `cd server && go test -race ./internal/game/... ./internal/app/...`
+- [x] Commit: `refactor(game): group Game struct fields into catalogs, stores, sys, and rt sub-structs`
 
 ---
 

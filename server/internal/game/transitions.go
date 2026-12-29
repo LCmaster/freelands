@@ -27,8 +27,8 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 		return
 	}
 
-	if g.lootSys != nil {
-		g.lootSys.GenerateForCreature(stg, evt.EntityID)
+	if g.sys.loot != nil {
+		g.sys.loot.GenerateForCreature(stg, evt.EntityID)
 	}
 	for _, p := range stg.Players {
 		if p != nil && p.EntityID == evt.EntityID {

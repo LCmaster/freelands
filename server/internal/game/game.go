@@ -77,46 +77,38 @@ type tickSystem interface {
 	Tick(s *stage.Stage, dt float64)
 }
 
-type Game struct {
-	dataDir            string
-	defaultStage       string
-	tickRateHz         int
-	tickLagWarnPercent float64
-	tick               uint64
-	logger             *logger.Logger
-	bus                *events.Bus
+type gameCatalogs struct {
+	items             *item.Catalog
+	progression       *progression.Catalog
+	quests            *quest.Catalog
+	awardTable        progression.AwardTable
+	unarmedNoviceBase float64
+	unarmedEliteBase  float64
+}
 
-	stages             map[stage.StageID]*stage.Stage
-	defaultStageID     stage.StageID
-	respawnStageID     stage.StageID
-	items              *item.Catalog
-	itemStore          character.ItemStore
-	characterRepo      character.CharacterRepository
-	progressionStore   character.ProgressionStore
-	progressionCatalog *progression.Catalog
-	questStore         character.QuestStore
-	questCatalog       *quest.Catalog
-	awardTable         progression.AwardTable
-	unarmedNoviceBase  float64
-	unarmedEliteBase   float64
-	awardedActions     map[proficiencyAwardKey]struct{}
-	sessions           *sessionRegistry
-	events             *stage.EventBus
-	router             *router
-	tickSystems        []tickSystem
-	attackSys          *combat.Attack
-	aiSys              *combat.AI
-	npcRoutineSys      *npc.NPCRoutine
-	damageSys          *combat.Damage
-	dialogueSys        *npc.Dialogue
-	questSys           *npc.Quest
-	lootSys            *items.Loot
-	merchantSys        *npc.Merchant
-	consumableSys      *items.Consumable
-	techniqueSys       *combat.Technique
-	resourceRegen      *combat.ResourceRegen
-	inbox              *gameInbox
+type gameStores struct {
+	items       character.ItemStore
+	characters  character.CharacterRepository
+	progression character.ProgressionStore
+	quests      character.QuestStore
+}
 
+type gameSystems struct {
+	tick          []tickSystem
+	attack        *combat.Attack
+	ai            *combat.AI
+	npcRoutine    *npc.NPCRoutine
+	damage        *combat.Damage
+	dialogue      *npc.Dialogue
+	quest         *npc.Quest
+	loot          *items.Loot
+	merchant      *npc.Merchant
+	consumable    *items.Consumable
+	technique     *combat.Technique
+	resourceRegen *combat.ResourceRegen
+}
+
+type gameRuntime struct {
 	mu                   sync.Mutex
 	state                gameState
 	runCalled            bool
@@ -134,6 +126,30 @@ type Game struct {
 	fatalOnce            sync.Once
 	emergencyStop        atomic.Bool
 	faulted              atomic.Bool
+}
+
+type Game struct {
+	dataDir            string
+	defaultStage       string
+	tickRateHz         int
+	tickLagWarnPercent float64
+	tick               uint64
+	logger             *logger.Logger
+	bus                *events.Bus
+
+	stages         map[stage.StageID]*stage.Stage
+	defaultStageID stage.StageID
+	respawnStageID stage.StageID
+	awardedActions map[proficiencyAwardKey]struct{}
+	sessions       *sessionRegistry
+	events         *stage.EventBus
+	router         *router
+	inbox          *gameInbox
+
+	catalogs gameCatalogs
+	stores   gameStores
+	sys      gameSystems
+	rt       gameRuntime
 }
 
 func New(opts Options, bus *events.Bus) *Game {
@@ -188,37 +204,44 @@ func New(opts Options, bus *events.Bus) *Game {
 		logger:             log,
 		bus:                bus,
 		stages:             stages,
-		items:              nil,
-		itemStore:          opts.ItemStore,
-		characterRepo:      opts.CharacterRepo,
-		progressionStore:   opts.ProgressionStore,
-		progressionCatalog: progCatalog,
-		questStore:         opts.QuestStore,
-		questCatalog:       opts.QuestCatalog,
-		awardTable:         opts.AwardTable,
-		unarmedNoviceBase:  opts.UnarmedNoviceBase,
-		unarmedEliteBase:   opts.UnarmedEliteBase,
 		awardedActions:     make(map[proficiencyAwardKey]struct{}),
 		sessions:           sessions,
 		events:             gameEvents,
-		tickSystems: []tickSystem{
-			aiSys, npcRoutineSys, movementSys, attackSys, techniqueSys, resourceRegen, respawnSys, lootSys,
+		inbox:              newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
+		catalogs: gameCatalogs{
+			progression:       progCatalog,
+			quests:            opts.QuestCatalog,
+			awardTable:        opts.AwardTable,
+			unarmedNoviceBase: opts.UnarmedNoviceBase,
+			unarmedEliteBase:  opts.UnarmedEliteBase,
 		},
-		attackSys:     attackSys,
-		aiSys:         aiSys,
-		npcRoutineSys: npcRoutineSys,
-		damageSys:     damageSys,
-		dialogueSys:   dialogueSys,
-		lootSys:       lootSys,
-		consumableSys: consumableSys,
-		techniqueSys:  techniqueSys,
-		resourceRegen: resourceRegen,
-		inbox:         newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
-		stopCh:        make(chan struct{}),
-		runningCh:     make(chan struct{}),
-		stoppedCh:     make(chan struct{}),
-		fatalCh:       make(chan struct{}),
-		faultedWakeCh: make(chan struct{}, 1),
+		stores: gameStores{
+			items:       opts.ItemStore,
+			characters:  opts.CharacterRepo,
+			progression: opts.ProgressionStore,
+			quests:      opts.QuestStore,
+		},
+		sys: gameSystems{
+			tick: []tickSystem{
+				aiSys, npcRoutineSys, movementSys, attackSys, techniqueSys, resourceRegen, respawnSys, lootSys,
+			},
+			attack:        attackSys,
+			ai:            aiSys,
+			npcRoutine:    npcRoutineSys,
+			damage:        damageSys,
+			dialogue:      dialogueSys,
+			loot:          lootSys,
+			consumable:    consumableSys,
+			technique:     techniqueSys,
+			resourceRegen: resourceRegen,
+		},
+		rt: gameRuntime{
+			stopCh:        make(chan struct{}),
+			runningCh:     make(chan struct{}),
+			stoppedCh:     make(chan struct{}),
+			fatalCh:       make(chan struct{}),
+			faultedWakeCh: make(chan struct{}, 1),
+		},
 	}
 	techniqueSys.OnProgressionChanged = g.publishProgressionForEntity
 	resourceRegen.OnSustainedDeactivated = func(s *stage.Stage, entityID ecs.EntityID, _ progression.TechniqueID) {
@@ -266,11 +289,11 @@ func New(opts Options, bus *events.Bus) *Game {
 }
 
 func (g *Game) Start(_ context.Context) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	g.rt.mu.Lock()
+	defer g.rt.mu.Unlock()
 
-	if g.state != gameStateIdle {
-		if g.state == gameStateStopped {
+	if g.rt.state != gameStateIdle {
+		if g.rt.state == gameStateStopped {
 			return errors.New("game: already stopped")
 		}
 		return errors.New("game: already started")
@@ -295,7 +318,7 @@ func (g *Game) Start(_ context.Context) error {
 	if err := stage.ValidateDialogueReferences(catalog, dialogueCatalog); err != nil {
 		return fmt.Errorf("validate dialogue references: %w", err)
 	}
-	questCatalog := g.questCatalog
+	questCatalog := g.catalogs.quests
 	if questCatalog == nil {
 		archExists := func(archID string) bool {
 			_, ok := catalog.Archetypes[archID]
@@ -317,13 +340,13 @@ func (g *Game) Start(_ context.Context) error {
 		return fmt.Errorf("resolve default stage %q: %w", g.defaultStage, err)
 	}
 
-	g.items = itemCatalog
-	g.questCatalog = questCatalog
-	g.questSys = npc.NewQuest(questCatalog)
-	g.dialogueSys = npc.NewDialogue(dialogueCatalog)
-	g.dialogueSys.QuestSys = g.questSys
-	g.merchantSys = npc.NewMerchant(merchantCatalog)
-	g.router.setCatalogSystems(g.questSys, questCatalog, g.dialogueSys, g.merchantSys)
+	g.catalogs.items = itemCatalog
+	g.catalogs.quests = questCatalog
+	g.sys.quest = npc.NewQuest(questCatalog)
+	g.sys.dialogue = npc.NewDialogue(dialogueCatalog)
+	g.sys.dialogue.QuestSys = g.sys.quest
+	g.sys.merchant = npc.NewMerchant(merchantCatalog)
+	g.router.setCatalogSystems(g.sys.quest, questCatalog, g.sys.dialogue, g.sys.merchant)
 	for _, s := range catalog.Stages {
 		s.Events = g.events
 		g.stages[s.ID] = s
@@ -334,10 +357,10 @@ func (g *Game) Start(_ context.Context) error {
 	} else {
 		g.respawnStageID = defStage.ID
 	}
-	g.damageSys.RespawnStageID = g.respawnStageID
+	g.sys.damage.RespawnStageID = g.respawnStageID
 	g.events.Seal()
 	g.subscribeLocked()
-	g.state = gameStateStarted
+	g.rt.state = gameStateStarted
 
 	g.logger.Info("Game data loaded",
 		logger.Int("items", len(itemCatalog.ItemDefinitions)),

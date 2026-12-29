@@ -96,8 +96,8 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	if !hasProg {
 		t.Fatal("expected initial PlayerProgressionUpdated on stage load")
 	}
-	if len(g.progressionCatalog.Techniques) != 6 {
-		t.Fatalf("expected 6 starter techniques, got %d", len(g.progressionCatalog.Techniques))
+	if len(g.catalogs.progression.Techniques) != 6 {
+		t.Fatalf("expected 6 starter techniques, got %d", len(g.catalogs.progression.Techniques))
 	}
 	if lastRes.Focus == nil || lastRes.Stamina == nil {
 		t.Fatalf("expected initial player.resources to include both Stamina and Focus, got %+v", lastRes)
@@ -265,7 +265,7 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 
 	// Equipping an axe (heavy_arms) leaves /blades/quick_slash equipped but marks it unusable.
 	inv, _ := ecs.Get[stage.InventoryComponent](hall.ECS, sess.player.EntityID)
-	axeDef, _ := g.items.Get(item.ItemDefinitionID("/weapons/woodcutters_axe"))
+	axeDef, _ := g.catalogs.items.Get(item.ItemDefinitionID("/weapons/woodcutters_axe"))
 	if _, _, err := inv.AddStack(axeDef, 1); err != nil {
 		t.Fatalf("AddStack axe: %v", err)
 	}
@@ -389,7 +389,7 @@ func TestCreatureKillProficiencyAwards(t *testing.T) {
 		{archID: "/creatures/wildlife/wolf", want: 6},
 	} {
 		victimID := spawnCreature(tc.archID)
-		g.damageSys.Apply(s, stage.DamageEvent{
+		g.sys.damage.Apply(s, stage.DamageEvent{
 			StageID:          s.ID,
 			Target:           victimID,
 			Source:           sess.player.EntityID,
@@ -415,7 +415,7 @@ func TestCreatureKillProficiencyAwards(t *testing.T) {
 	}
 
 	rabbitID := spawnCreature("/creatures/wildlife/rabbit")
-	g.damageSys.Apply(s, stage.DamageEvent{
+	g.sys.damage.Apply(s, stage.DamageEvent{
 		StageID:          s.ID,
 		Target:           victimIDOrNew(rabbitID),
 		Source:           sess.player.EntityID,
@@ -430,7 +430,7 @@ func TestCreatureKillProficiencyAwards(t *testing.T) {
 
 	otherCreature := spawnCreature("/creatures/wildlife/wolf")
 	victimWolf := spawnCreature("/creatures/wildlife/wolf")
-	g.damageSys.Apply(s, stage.DamageEvent{
+	g.sys.damage.Apply(s, stage.DamageEvent{
 		StageID:          s.ID,
 		Target:           victimWolf,
 		Source:           otherCreature,
@@ -504,7 +504,7 @@ func TestAwardDeduplicationLethalAndFullHealth(t *testing.T) {
 	ecs.Set(s.ECS, wolfID, stage.IdentityComponent{Kind: stage.EntityCreature, ArchetypeID: "/creatures/wildlife/wolf", Name: "Wolf"})
 	ecs.Set(s.ECS, wolfID, spatial.Transform{Position: spatial.Vec3{X: 1, Z: 1}})
 	ecs.Set(s.ECS, wolfID, stage.HealthComponent{Current: 10, Maximum: 10})
-	g.damageSys.Apply(s, stage.DamageEvent{
+	g.sys.damage.Apply(s, stage.DamageEvent{
 		ActionID:         uuid.New(),
 		StageID:          s.ID,
 		Target:           wolfID,
@@ -525,7 +525,7 @@ func TestAwardDeduplicationLethalAndFullHealth(t *testing.T) {
 		ecs.Set(s.ECS, targetID, stage.IdentityComponent{Kind: stage.EntityCreature, ArchetypeID: "/creatures/wildlife/rabbit", Name: "Rabbit"})
 		ecs.Set(s.ECS, targetID, spatial.Transform{Position: spatial.Vec3{X: 1, Z: 1}})
 		ecs.Set(s.ECS, targetID, stage.HealthComponent{Current: 100, Maximum: 100})
-		g.damageSys.Apply(s, stage.DamageEvent{
+		g.sys.damage.Apply(s, stage.DamageEvent{
 			ActionID:         sharedAction,
 			StageID:          s.ID,
 			Target:           targetID,
@@ -550,7 +550,7 @@ func TestAwardDeduplicationLethalAndFullHealth(t *testing.T) {
 	progCmp, _ := ecs.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
 	progCmp.State.ActiveSustained["/unarmed/steadfast_breath"] = true
 	progCmp.State.QueuedTechnique = &progression.QueuedTechnique{TechniqueID: "/blades/quick_slash", ExpiresAt: time.Now().Add(time.Minute)}
-	g.damageSys.Apply(s, stage.DamageEvent{StageID: s.ID, Target: sess.player.EntityID, RawAmount: 9999})
+	g.sys.damage.Apply(s, stage.DamageEvent{StageID: s.ID, Target: sess.player.EntityID, RawAmount: 9999})
 	g.events.Flush()
 	if len(progCmp.State.ActiveSustained) != 0 || progCmp.State.QueuedTechnique != nil {
 		t.Fatalf("expected player death to clear sustained/queued state, got %+v", progCmp.State)
@@ -670,7 +670,7 @@ func TestM4ProgressionEndToEndSQLiteLifecycle(t *testing.T) {
 	ecs.Set(s.ECS, wolfID, stage.IdentityComponent{Kind: stage.EntityCreature, ArchetypeID: "/creatures/wildlife/wolf", Name: "Wolf"})
 	ecs.Set(s.ECS, wolfID, spatial.Transform{Position: spatial.Vec3{X: 1, Z: 1}})
 	ecs.Set(s.ECS, wolfID, stage.HealthComponent{Current: 10, Maximum: 10})
-	g.damageSys.Apply(s, stage.DamageEvent{
+	g.sys.damage.Apply(s, stage.DamageEvent{
 		ActionID:         uuid.New(),
 		StageID:          s.ID,
 		Target:           wolfID,
@@ -726,8 +726,8 @@ func TestM4ProgressionEndToEndSQLiteLifecycle(t *testing.T) {
 
 	// 9-10. Equip sword, execute Mend (spends Focus, starts cooldown, awards Restoration), enforce cooldown on repeat.
 	inv, _ := ecs.Get[stage.InventoryComponent](hall.ECS, sess.player.EntityID)
-	swordDef, _ := g.items.Get("/weapons/worn_shortsword")
-	axeDef, _ := g.items.Get("/weapons/woodcutters_axe")
+	swordDef, _ := g.catalogs.items.Get("/weapons/worn_shortsword")
+	axeDef, _ := g.catalogs.items.Get("/weapons/woodcutters_axe")
 	_, _, _ = inv.AddStack(swordDef, 1)
 	_, _, _ = inv.AddStack(axeDef, 1)
 	g.router.handleInventoryEquip(gameevents.InventoryEquipRequested{SessionID: sessID, CorrelationID: "eq-sword", Slot: 0})
@@ -764,7 +764,7 @@ func TestM4ProgressionEndToEndSQLiteLifecycle(t *testing.T) {
 	if len(progCmp.State.ActiveEffects) != 1 || progCmp.State.ActiveEffects[0].RemainingMs != 100 {
 		t.Fatalf("expected ActiveEffects preserved across loadout change, got %+v", progCmp.State.ActiveEffects)
 	}
-	g.techniqueSys.Tick(hall, 0.15)
+	g.sys.technique.Tick(hall, 0.15)
 	if len(progCmp.State.ActiveEffects) != 0 {
 		t.Fatalf("expected ActiveEffects expired after tick, got %+v", progCmp.State.ActiveEffects)
 	}

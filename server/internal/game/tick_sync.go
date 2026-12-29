@@ -23,7 +23,7 @@ func (g *Game) sessionByEntity(s *stage.Stage, entityID ecs.EntityID) *playerSes
 
 func (g *Game) publishProgressionForEntity(s *stage.Stage, entityID ecs.EntityID) {
 	if sess := g.sessionByEntity(s, entityID); sess != nil {
-		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false, g.unarmedNoviceBase, g.unarmedEliteBase)
+		publishPlayerProgression(g.bus, s, sess, g.catalogs.progression, false, g.catalogs.unarmedNoviceBase, g.catalogs.unarmedEliteBase)
 	}
 }
 
@@ -34,7 +34,7 @@ func (g *Game) publishResourcesForEntity(s *stage.Stage, entityID ecs.EntityID, 
 }
 
 func (g *Game) validateActiveDialogues() {
-	if g.dialogueSys == nil {
+	if g.sys.dialogue == nil {
 		return
 	}
 	for _, sess := range g.sessions.bySession {
@@ -50,7 +50,7 @@ func (g *Game) validateActiveDialogues() {
 			g.router.closeActiveDialogue(sess, npc.DialogueEndInvalidTarget)
 			continue
 		}
-		if reason, valid := g.dialogueSys.ValidateActive(s, sess.player.EntityID, sess.activeDialogue); !valid {
+		if reason, valid := g.sys.dialogue.ValidateActive(s, sess.player.EntityID, sess.activeDialogue); !valid {
 			g.router.closeActiveDialogue(sess, reason)
 		}
 	}
@@ -71,7 +71,7 @@ func (g *Game) syncContemplationZones() {
 			}
 			atSpot := stage.IsAtPlaceOfContemplation(s, p.EntityID)
 			if !sess.hasSentContemplation || sess.lastAtPlaceOfContemplation != atSpot {
-				publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false, g.unarmedNoviceBase, g.unarmedEliteBase)
+				publishPlayerProgression(g.bus, s, sess, g.catalogs.progression, false, g.catalogs.unarmedNoviceBase, g.catalogs.unarmedEliteBase)
 			}
 		}
 	}

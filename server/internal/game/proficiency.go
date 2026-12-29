@@ -11,14 +11,14 @@ import (
 )
 
 func (g *Game) awardPlayerHealProficiency(s *stage.Stage, player *stage.Player, restoredHealth int32) {
-	if g.awardTable.HealRestored == 0 || restoredHealth <= 0 || player == nil {
+	if g.catalogs.awardTable.HealRestored == 0 || restoredHealth <= 0 || player == nil {
 		return
 	}
 	discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, player.EntityID)
 	if !ok {
 		return
 	}
-	res, err := progression.AwardEffectiveHealing(&discCmp.Disciplines, restoredHealth, g.awardTable)
+	res, err := progression.AwardEffectiveHealing(&discCmp.Disciplines, restoredHealth, g.catalogs.awardTable)
 	if err != nil || res.Gained == 0 {
 		return
 	}
@@ -57,11 +57,11 @@ func (g *Game) hasCreatureKillReward(s *stage.Stage, entityID ecs.EntityID) bool
 
 func (g *Game) applyPlayerDisciplineAward(s *stage.Stage, player *stage.Player, discCmp *stage.DisciplinesComponent) {
 	player.Character.Disciplines = discCmp.Disciplines
-	if g.attackSys != nil {
-		g.attackSys.RefreshActiveAttackStats(s, player.EntityID)
+	if g.sys.attack != nil {
+		g.sys.attack.RefreshActiveAttackStats(s, player.EntityID)
 	}
-	if g.characterRepo != nil {
-		if err := g.characterRepo.UpdateDisciplines(context.Background(), player.ID, discCmp.Disciplines); err != nil {
+	if g.stores.characters != nil {
+		if err := g.stores.characters.UpdateDisciplines(context.Background(), player.ID, discCmp.Disciplines); err != nil {
 			g.logger.Error("Failed to persist awarded discipline proficiency",
 				logger.String("character_id", player.ID.String()),
 				logger.Err(err),
@@ -69,12 +69,12 @@ func (g *Game) applyPlayerDisciplineAward(s *stage.Stage, player *stage.Player, 
 		}
 	}
 	if sess, ok := g.sessions.getByPlayer(player.ID); ok {
-		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false, g.unarmedNoviceBase, g.unarmedEliteBase)
+		publishPlayerProgression(g.bus, s, sess, g.catalogs.progression, false, g.catalogs.unarmedNoviceBase, g.catalogs.unarmedEliteBase)
 	}
 }
 
 func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID ecs.EntityID, weaponDisc progression.DisciplineID, dealtDamage int32, actionID uuid.UUID) {
-	if g.awardTable.WeaponHit == 0 && g.awardTable.UnarmedHit == 0 {
+	if g.catalogs.awardTable.WeaponHit == 0 && g.catalogs.awardTable.UnarmedHit == 0 {
 		return
 	}
 	var player *stage.Player
@@ -94,7 +94,7 @@ func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID ecs.Entit
 	if !g.markActionAwarded(attackerID, weaponDisc, actionID) {
 		return
 	}
-	res, err := progression.AwardWeaponAttack(&discCmp.Disciplines, weaponDisc, dealtDamage, g.awardTable)
+	res, err := progression.AwardWeaponAttack(&discCmp.Disciplines, weaponDisc, dealtDamage, g.catalogs.awardTable)
 	if err != nil || res.Gained == 0 {
 		return
 	}

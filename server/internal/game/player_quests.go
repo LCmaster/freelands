@@ -243,7 +243,7 @@ func publishQuestUpdated(bus *events.Bus, s *stage.Stage, sess *playerSession, c
 }
 
 func (g *Game) onEntityKilledForQuests(s *stage.Stage, evt stage.EntityDiedEvent) {
-	if g.questSys == nil || evt.KillerEntityID == (ecs.EntityID{}) {
+	if g.sys.quest == nil || evt.KillerEntityID == (ecs.EntityID{}) {
 		return
 	}
 	var killer *stage.Player
@@ -266,15 +266,15 @@ func (g *Game) onEntityKilledForQuests(s *stage.Stage, evt stage.EntityDiedEvent
 		return
 	}
 
-	updated := g.questSys.OnCreatureKilled(s, killer, archID, time.Now().UTC())
+	updated := g.sys.quest.OnCreatureKilled(s, killer, archID, time.Now().UTC())
 	if len(updated) == 0 {
 		return
 	}
 
 	sess, hasSess := g.sessions.getByPlayer(killer.ID)
 	for _, nextProg := range updated {
-		if g.questStore != nil {
-			if err := g.questStore.SaveCharacterQuest(context.Background(), killer.ID, toQuestRecord(nextProg)); err != nil {
+		if g.stores.quests != nil {
+			if err := g.stores.quests.SaveCharacterQuest(context.Background(), killer.ID, toQuestRecord(nextProg)); err != nil {
 				g.logger.Error("Failed to persist quest kill progress",
 					logger.String("character_id", killer.ID.String()),
 					logger.String("quest_id", string(nextProg.QuestID)),
@@ -283,9 +283,9 @@ func (g *Game) onEntityKilledForQuests(s *stage.Stage, evt stage.EntityDiedEvent
 				continue
 			}
 		}
-		g.questSys.CommitProgress(s, killer, nextProg)
+		g.sys.quest.CommitProgress(s, killer, nextProg)
 		if hasSess && sess.disconnectedAt.IsZero() {
-			publishQuestUpdated(g.bus, s, sess, g.questCatalog, g.items, nextProg.QuestID)
+			publishQuestUpdated(g.bus, s, sess, g.catalogs.quests, g.catalogs.items, nextProg.QuestID)
 		}
 	}
 }

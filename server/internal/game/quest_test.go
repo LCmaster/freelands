@@ -518,10 +518,10 @@ func TestQuestTurnInTargetContextEnforcement(t *testing.T) {
 	if len(rec.rejects) != 1 || len(rec.completed) != 0 {
 		t.Fatalf("expected unrestricted turn-in rejected, got rejects=%+v completed=%+v", rec.rejects, rec.completed)
 	}
-	if _, err := g.questSys.PrepareTurnIn(s, p, "inn_delivery", npc.TurnInContext{TargetArchetypeID: "/characters/humanoids/guards/town_guard"}, time.Now().UTC()); !errors.Is(err, quest.ErrTurnInTargetRequired) {
+	if _, err := g.sys.quest.PrepareTurnIn(s, p, "inn_delivery", npc.TurnInContext{TargetArchetypeID: "/characters/humanoids/guards/town_guard"}, time.Now().UTC()); !errors.Is(err, quest.ErrTurnInTargetRequired) {
 		t.Fatalf("expected ErrTurnInTargetRequired for wrong turn-in target, got %v", err)
 	}
-	if _, err := g.questSys.PrepareTurnIn(s, p, "inn_delivery", npc.TurnInContext{TargetArchetypeID: innkeeperArchID}, time.Now().UTC()); err != nil {
+	if _, err := g.sys.quest.PrepareTurnIn(s, p, "inn_delivery", npc.TurnInContext{TargetArchetypeID: innkeeperArchID}, time.Now().UTC()); err != nil {
 		t.Fatalf("expected PrepareTurnIn to succeed with matching TurnInContext, got %v", err)
 	}
 }

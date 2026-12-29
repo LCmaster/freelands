@@ -128,7 +128,7 @@ func TestGameSameStageRespawnAndHealthResetRegression(t *testing.T) {
 	g, bus, rec := newStartedTestGame(t)
 	town := g.findStageBySlug("town_square")
 	// Configure same-stage respawn.
-	g.damageSys.RespawnStageID = town.ID
+	g.sys.damage.RespawnStageID = town.ID
 
 	ch := makeTestCharacter(t, "Aldric", 15) // 125 max HP
 	sid := connectAndEnterStage(t, g, bus, rec, ch)
@@ -316,7 +316,7 @@ func TestGameLivingRelocationPreservesHealthAndComponents(t *testing.T) {
 func TestGameFailedRespawnResetsRequestedAndRecovers(t *testing.T) {
 	g, bus, rec := newStartedTestGame(t)
 	town := g.findStageBySlug("town_square")
-	g.damageSys.RespawnStageID = town.ID
+	g.sys.damage.RespawnStageID = town.ID
 
 	ch := makeTestCharacter(t, "Aldric", 15)
 	sid := connectAndEnterStage(t, g, bus, rec, ch)

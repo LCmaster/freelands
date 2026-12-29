@@ -286,7 +286,7 @@ func TestDialogueQuestFullInnkeeperLifecycleAndRepeatablePolicy(t *testing.T) {
 	if hasDialogueResponse(rec.dlgStates[0].Responses, "ask_cellar") {
 		t.Fatalf("completed non-repeatable quest must not offer ask_cellar again")
 	}
-	if g.questSys.IsAvailable(inn, p, "inn_cellar_rats") {
+	if g.sys.quest.IsAvailable(inn, p, "inn_cellar_rats") {
 		t.Fatal("expected IsAvailable=false for completed repeatable:false quest")
 	}
 
@@ -350,8 +350,8 @@ func TestDialogueQuestWrongNPCTurnInRejected(t *testing.T) {
 		},
 	}
 	dlgSys := npc.NewDialogue(wrongDlgCat)
-	dlgSys.QuestSys = g.questSys
-	g.dialogueSys = dlgSys
+	dlgSys.QuestSys = g.sys.quest
+	g.sys.dialogue = dlgSys
 	g.router.dialogue.dialogue = dlgSys
 
 	// Make quest ready to turn in.
@@ -544,7 +544,7 @@ func TestDialogueQuestPersistenceFailuresPreserveStateAndDialogue(t *testing.T) 
 		t.Fatalf("expected failed accept to reject without advancing dialogue or mutating quest, rejects=%+v qUpdated=%+v dlgStates=%+v active=%+v",
 			rec1.rejects, rec1.qUpdated, rec1.dlgStates, sess1.activeDialogue)
 	}
-	if g1.questSys.IsActive(inn1, sess1.player, "inn_cellar_rats") {
+	if g1.sys.quest.IsActive(inn1, sess1.player, "inn_cellar_rats") {
 		t.Fatal("expected quest not active after failed SaveCharacterQuest")
 	}
 
@@ -580,7 +580,7 @@ func TestDialogueQuestPersistenceFailuresPreserveStateAndDialogue(t *testing.T) 
 		t.Fatalf("expected unchanged inventory after failed turn-in persistence, tails=%d gold=%d",
 			inv2.TotalQuantity("/materials/rat_tail"), inv2.TotalQuantity("/currency/gold_coin"))
 	}
-	if !g2.questSys.IsActive(inn2, sess2.player, "inn_cellar_rats") {
+	if !g2.sys.quest.IsActive(inn2, sess2.player, "inn_cellar_rats") {
 		t.Fatal("expected quest to remain active after failed CompleteQuestTurnIn")
 	}
 }

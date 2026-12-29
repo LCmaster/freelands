@@ -72,8 +72,8 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	}
 
 	// Deterministic 100% loot drops for test reliability.
-	g.lootSys.RandFloat = func() float64 { return 0.0 }
-	g.lootSys.RandIntN = func(int) int { return 0 }
+	g.sys.loot.RandFloat = func() float64 { return 0.0 }
+	g.sys.loot.RandIntN = func(int) int { return 0 }
 
 	sid := connectAndEnterStage(t, g, bus, rec, ch)
 	sess, _ := g.sessions.getBySession(sid)
@@ -315,7 +315,7 @@ func TestInnkeeperConsumablesBuyUseCooldownAndPersistence(t *testing.T) {
 		t.Fatalf("Game.Start failed: %v", err)
 	}
 	now := time.Unix(5000, 0).UTC()
-	g.consumableSys.Now = func() time.Time { return now }
+	g.sys.consumable.Now = func() time.Time { return now }
 
 	sid := connectAndEnterStage(t, g, bus, rec, ch)
 	sess, _ := g.sessions.getBySession(sid)

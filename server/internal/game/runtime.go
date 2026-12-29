@@ -11,28 +11,28 @@ import (
 )
 
 func (g *Game) Run(ctx context.Context) error {
-	g.mu.Lock()
-	state := g.state
+	g.rt.mu.Lock()
+	state := g.rt.state
 	switch state {
 	case gameStateIdle:
-		g.mu.Unlock()
+		g.rt.mu.Unlock()
 		return errors.New("game: must be started before Run")
 	case gameStateStarted:
-		g.state = gameStateRunning
-		g.runCalled = true
-		close(g.runningCh)
-		g.mu.Unlock()
+		g.rt.state = gameStateRunning
+		g.rt.runCalled = true
+		close(g.rt.runningCh)
+		g.rt.mu.Unlock()
 	case gameStateStopped:
-		if !g.runCalled {
-			g.runCalled = true
-			err := g.fatalErr
-			g.mu.Unlock()
+		if !g.rt.runCalled {
+			g.rt.runCalled = true
+			err := g.rt.fatalErr
+			g.rt.mu.Unlock()
 			return err
 		}
-		g.mu.Unlock()
+		g.rt.mu.Unlock()
 		return errors.New("game: already running or stopped")
 	default:
-		g.mu.Unlock()
+		g.rt.mu.Unlock()
 		return errors.New("game: already running or stopped")
 	}
 
@@ -50,8 +50,8 @@ func (g *Game) Run(ctx context.Context) error {
 		logger.Int("stages", len(g.stages)),
 	)
 
-	faultedCh := g.fatalCh
-	if g.faulted.Load() {
+	faultedCh := g.rt.fatalCh
+	if g.rt.faulted.Load() {
 		faultedCh = nil
 		g.drainDisconnectsOnly()
 	}
@@ -61,19 +61,19 @@ func (g *Game) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			g.logger.Info("Game simulation stopping")
 			return g.FatalErr()
-		case <-g.stopCh:
+		case <-g.rt.stopCh:
 			g.logger.Info("Game simulation stopping")
 			return g.FatalErr()
 		case <-faultedCh:
 			faultedCh = nil
 			g.logger.Warn("Game entered faulted state; halting gameplay and draining disconnects until coordinator stops")
 			g.drainDisconnectsOnly()
-		case <-g.faultedWakeCh:
-			if g.faulted.Load() {
+		case <-g.rt.faultedWakeCh:
+			if g.rt.faulted.Load() {
 				g.drainDisconnectsOnly()
 			}
 		case <-ticker.C:
-			if g.faulted.Load() {
+			if g.rt.faulted.Load() {
 				g.drainDisconnectsOnly()
 				continue
 			}
@@ -105,27 +105,27 @@ func (g *Game) EmergencyStop(ctx context.Context) error {
 func (g *Game) stop(ctx context.Context, emergency bool) error {
 	g.inbox.enterStopping(emergency)
 	if emergency {
-		g.emergencyStop.Store(true)
+		g.rt.emergencyStop.Store(true)
 	}
 	g.requestStop()
 
-	g.mu.Lock()
-	if g.state == gameStateIdle || g.state == gameStateStarted {
-		g.state = gameStateStopped
-		g.mu.Unlock()
+	g.rt.mu.Lock()
+	if g.rt.state == gameStateIdle || g.rt.state == gameStateStarted {
+		g.rt.state = gameStateStopped
+		g.rt.mu.Unlock()
 		g.finishShutdownOnce()
 		return nil
 	}
-	g.mu.Unlock()
+	g.rt.mu.Unlock()
 
 	select {
-	case <-g.stoppedCh:
+	case <-g.rt.stoppedCh:
 		return nil
 	default:
 	}
 
 	select {
-	case <-g.stoppedCh:
+	case <-g.rt.stoppedCh:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -136,43 +136,43 @@ func (g *Game) stop(ctx context.Context, emergency bool) error {
 // faulted state. The coordinator (App) must stop Network before stopping Game
 // so in-flight disconnects are published before inbox closure.
 func (g *Game) Fatal() <-chan struct{} {
-	return g.fatalCh
+	return g.rt.fatalCh
 }
 
 // FatalErr returns the first fatal runtime error recorded by Game, if any.
 func (g *Game) FatalErr() error {
-	g.mu.Lock()
-	err := g.fatalErr
-	g.mu.Unlock()
+	g.rt.mu.Lock()
+	err := g.rt.fatalErr
+	g.rt.mu.Unlock()
 	return err
 }
 
 // IsFaulted reports whether Game has entered a non-operational faulted state.
 func (g *Game) IsFaulted() bool {
-	return g.faulted.Load()
+	return g.rt.faulted.Load()
 }
 
 // failFatal transitions Game to faulted mode: gameplay/connect admissions halt
 // and gameplay ticking stops, while inbox stays open for Disconnects until
 // the coordinator calls Stop or EmergencyStop after Network quiesces.
 func (g *Game) failFatal(err error) {
-	g.mu.Lock()
-	if g.fatalErr == nil {
-		g.fatalErr = err
+	g.rt.mu.Lock()
+	if g.rt.fatalErr == nil {
+		g.rt.fatalErr = err
 	}
-	g.mu.Unlock()
+	g.rt.mu.Unlock()
 
 	g.inbox.enterFaulted()
-	g.faulted.Store(true)
-	g.fatalOnce.Do(func() {
-		close(g.fatalCh)
+	g.rt.faulted.Store(true)
+	g.rt.fatalOnce.Do(func() {
+		close(g.rt.fatalCh)
 	})
 	g.nudgeFaultedWake()
 }
 
 func (g *Game) nudgeFaultedWake() {
 	select {
-	case g.faultedWakeCh <- struct{}{}:
+	case g.rt.faultedWakeCh <- struct{}{}:
 	default:
 	}
 }
@@ -186,7 +186,7 @@ func (g *Game) enqueueLifecycle(kind inboxItemKind, name string, sessionID uuid.
 	})
 	switch out.result {
 	case enqueueOK:
-		if kind == inboxKindDisconnect && g.faulted.Load() {
+		if kind == inboxKindDisconnect && g.rt.faulted.Load() {
 			g.nudgeFaultedWake()
 		}
 	case enqueueClosed:
@@ -329,8 +329,8 @@ func (g *Game) enqueueGameplay(name string, sessionID uuid.UUID, correlationID s
 }
 
 func (g *Game) requestStop() {
-	g.stopOnce.Do(func() {
-		close(g.stopCh)
+	g.rt.stopOnce.Do(func() {
+		close(g.rt.stopCh)
 	})
 }
 
@@ -340,12 +340,12 @@ func (g *Game) finalizeRun() {
 }
 
 func (g *Game) finishShutdownOnce() {
-	g.finalizeOnce.Do(func() {
-		g.finalizeShutdown(g.emergencyStop.Load())
-		g.mu.Lock()
-		g.state = gameStateStopped
-		close(g.stoppedCh)
-		g.mu.Unlock()
+	g.rt.finalizeOnce.Do(func() {
+		g.finalizeShutdown(g.rt.emergencyStop.Load())
+		g.rt.mu.Lock()
+		g.rt.state = gameStateStopped
+		close(g.rt.stoppedCh)
+		g.rt.mu.Unlock()
 	})
 }
 
@@ -360,9 +360,9 @@ func (g *Game) finalizeShutdown(emergency bool) {
 				discarded++
 			}
 		}
-		g.mu.Lock()
-		g.discardedDisconnects += discarded
-		g.mu.Unlock()
+		g.rt.mu.Lock()
+		g.rt.discardedDisconnects += discarded
+		g.rt.mu.Unlock()
 		g.logger.Warn("Game emergency shutdown discarding pending inbox without disconnect drain",
 			logger.Int("pending_items", len(pending)),
 			logger.Int("discarded_disconnects", discarded),
@@ -377,9 +377,9 @@ func (g *Game) finalizeShutdown(emergency bool) {
 				drained++
 			}
 		}
-		g.mu.Lock()
-		g.drainedDisconnects += drained
-		g.mu.Unlock()
+		g.rt.mu.Lock()
+		g.rt.drainedDisconnects += drained
+		g.rt.mu.Unlock()
 	}
 
 	clear(pending)
@@ -395,10 +395,10 @@ func (g *Game) finalizeShutdown(emergency bool) {
 }
 
 func (g *Game) unsubscribe() {
-	g.mu.Lock()
-	unsubs := g.unsubs
-	g.unsubs = nil
-	g.mu.Unlock()
+	g.rt.mu.Lock()
+	unsubs := g.rt.unsubs
+	g.rt.unsubs = nil
+	g.rt.mu.Unlock()
 	for _, unsub := range unsubs {
 		unsub()
 	}
@@ -406,7 +406,7 @@ func (g *Game) unsubscribe() {
 
 func (g *Game) isStopRequested() bool {
 	select {
-	case <-g.stopCh:
+	case <-g.rt.stopCh:
 		return true
 	default:
 		return false
@@ -433,7 +433,7 @@ func (g *Game) drainTickBatch() {
 		if item.kind == 0 || item.run == nil {
 			continue
 		}
-		if g.emergencyStop.Load() {
+		if g.rt.emergencyStop.Load() {
 			for _, rem := range batch[i:] {
 				if rem.kind == inboxKindDisconnect {
 					discardedEmergency++
@@ -441,7 +441,7 @@ func (g *Game) drainTickBatch() {
 			}
 			break
 		}
-		if g.faulted.Load() || g.isStopRequested() {
+		if g.rt.faulted.Load() || g.isStopRequested() {
 			if item.kind != inboxKindDisconnect {
 				continue
 			}
@@ -452,10 +452,10 @@ func (g *Game) drainTickBatch() {
 		item.run()
 	}
 	if drainedWhileDegraded > 0 || discardedEmergency > 0 {
-		g.mu.Lock()
-		g.drainedDisconnects += drainedWhileDegraded
-		g.discardedDisconnects += discardedEmergency
-		g.mu.Unlock()
+		g.rt.mu.Lock()
+		g.rt.drainedDisconnects += drainedWhileDegraded
+		g.rt.discardedDisconnects += discardedEmergency
+		g.rt.mu.Unlock()
 	}
 }
 
@@ -474,30 +474,30 @@ func (g *Game) drainDisconnectsOnly() {
 		}
 	}
 	if drained > 0 {
-		g.mu.Lock()
-		g.drainedDisconnects += drained
-		g.mu.Unlock()
+		g.rt.mu.Lock()
+		g.rt.drainedDisconnects += drained
+		g.rt.mu.Unlock()
 	}
 }
 
 func (g *Game) step(dt float64) {
 	select {
-	case <-g.stopCh:
+	case <-g.rt.stopCh:
 		return
 	default:
 	}
 
-	if g.faulted.Load() {
+	if g.rt.faulted.Load() {
 		g.drainDisconnectsOnly()
 		return
 	}
 
 	g.drainTickBatch()
-	if g.faulted.Load() {
+	if g.rt.faulted.Load() {
 		return
 	}
 	select {
-	case <-g.stopCh:
+	case <-g.rt.stopCh:
 		return
 	default:
 	}
@@ -508,7 +508,7 @@ func (g *Game) step(dt float64) {
 		if !s.IsActive() {
 			continue
 		}
-		for _, sys := range g.tickSystems {
+		for _, sys := range g.sys.tick {
 			sys.Tick(s, dt)
 		}
 	}

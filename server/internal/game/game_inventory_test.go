@@ -35,7 +35,7 @@ func TestWorldItemsAppearInStageSnapshot(t *testing.T) {
 		unsub()
 		bus.Close()
 	})
-	if g.items == nil {
+	if g.catalogs.items == nil {
 		t.Fatal("expected Game.items catalog to be loaded")
 	}
 
