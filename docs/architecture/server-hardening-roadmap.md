@@ -44,10 +44,10 @@ Architecture reference: [server-codebase-organization.md](./server-codebase-orga
 
 ## Phase 3 — Direct Unit Tests for `systems/npc` (`dialogue.go` & `quest.go`)
 
-- [ ] Add `server/internal/game/systems/npc/dialogue_test.go` (`Start`, `ValidateChoice`, `AdvanceChoice`, `ValidateActive`, `RefreshView`).
-- [ ] Add `server/internal/game/systems/npc/quest_test.go` (`Accept`, `Abandon`, objective tracking, `Complete` + rollback undo).
-- [ ] Verify: `cd server && go test -race ./internal/game/systems/npc/...`
-- [ ] Commit: `test(npc): add direct unit tests for dialogue and quest systems`
+- [x] Add `server/internal/game/systems/npc/dialogue_test.go` (`Start`, `ValidateChoice`, `AdvanceChoice`, `ValidateActive`, `RefreshView`).
+- [x] Add `server/internal/game/systems/npc/quest_test.go` (`Accept`, `Abandon`, objective tracking, `Complete` + rollback undo).
+- [x] Verify: `cd server && go test -race ./internal/game/systems/npc/...`
+- [x] Commit: `test(npc): add direct unit tests for dialogue and quest systems`
 
 ---
 
