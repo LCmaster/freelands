@@ -1,0 +1,203 @@
+# Freelands Server Reorganization Roadmap
+
+## Overview
+
+This roadmap breaks the reorganization of `server/internal/` (26,031 non-test LoC) into 8 strictly behavior-preserving phases. Each phase leaves the repository compiling and green under `go test -race`, and ends with its own focused commit.
+
+Architecture reference: [server-codebase-organization.md](./server-codebase-organization.md)
+
+### Baseline Snapshot (Biggest Files Before Refactor)
+
+| File | Non-Test LoC | Target After Refactor |
+|---|---:|---|
+| `internal/game/router.go` | 1,274 | Thin facade + `router_context.go` + 7 `handler_*.go` |
+| `internal/game/game.go` | 1,222 | `game.go` + `runtime.go` + `subscriptions.go` + `proficiency.go` + `tick_sync.go` |
+| `internal/network/game_adapter.go` | 1,031 | `adapter.go` + 7 `adapter_*.go` |
+| `internal/game/stage/stage.go` | 888 | `stage.go` + `stage_spawns.go` + `stage_entities.go` + `stage_players.go` + `stage_interactables.go` |
+| `internal/game/stage/loader.go` | 729 | `loader.go` + `loader_archetypes.go` + `loader_stage.go` + `loader_validation.go` |
+| `internal/protocol/payloads.go` | 723 | 7 `payloads_*.go` |
+| `internal/game/events/events.go` | 717 | `events.go` + 7 `<domain>.go` |
+| `internal/game/stage/components.go` | 370 | 6 `components_*.go` + `components_registry.go` |
+| `internal/network/network.go` | 497 | `network.go` + `routes.go` + `lifecycle.go` |
+| `internal/game/game_test.go` | 2,561 | 6 domain-aligned test files |
+| `internal/network/adapter_test.go` | 932 | Domain-aligned `adapter_*_test.go` |
+| `internal/game/stage/stage_test.go` | 925 | Domain-aligned stage test files |
+
+> **Pre-existing baseline note:** `server/internal/network/stage_assets_test.go:34` currently fails on an unrelated `visual.glb` byte-size mismatch (`expected 6053412 bytes, got 5853788`). Do not modify that test during reorganization unless requested separately.
+
+### Refactoring Rules
+
+- Strictly behavior-preserving: zero gameplay, protocol, or wire-format changes.
+- Direct package imports: no permanent alias shims in `stage/` after extracting `ecs/` and `spatial/`.
+- Commit after every green phase; never stage unrelated untracked files (e.g. `docs/kitbash/`).
+
+---
+
+## Phase 0 — Documentation & Baseline
+
+- [x] Audit `server/` file sizes, package graph, cross-system dependencies, and `stage.*` call sites (~1,360 refs).
+- [x] Write `docs/architecture/server-codebase-organization.md`.
+- [x] Write `docs/architecture/server-reorganization-roadmap.md`.
+- [x] User sign-off before starting Phase 1.
+- [x] Commit: `docs(server): add codebase organization guide and reorganization roadmap`
+
+---
+
+## Phase 1 — Mirror Boundary Splits (`protocol/` & `game/events/`)
+
+Pure same-package file splits with zero import churn, establishing the uniform domain naming across the wire and internal event boundaries.
+
+- [ ] Split `server/internal/protocol/payloads.go` (723 LoC) into:
+  - [ ] `payloads_stage.go`
+  - [ ] `payloads_combat.go`
+  - [ ] `payloads_dialogue.go`
+  - [ ] `payloads_inventory.go`
+  - [ ] `payloads_merchant.go`
+  - [ ] `payloads_progression.go`
+  - [ ] `payloads_quest.go`
+- [ ] Split `server/internal/game/events/events.go` (717 LoC) into:
+  - [ ] `events.go` (shared types, rejection codes)
+  - [ ] `stage.go`
+  - [ ] `combat.go`
+  - [ ] `dialogue.go`
+  - [ ] `inventory.go`
+  - [ ] `merchant.go`
+  - [ ] `progression.go`
+  - [ ] `quest.go`
+- [ ] Verify: `cd server && go test -race ./internal/protocol/... ./internal/game/events/...`
+- [ ] Commit: `refactor(protocol,events): split payloads and game events by feature domain`
+
+---
+
+## Phase 2 — Extract `internal/game/ecs` + Direct Migration
+
+Extract the pure, zero-dependency ECS foundation into `server/internal/game/ecs` and migrate all callers directly (no permanent alias shims in `stage/`).
+
+- [ ] Create `server/internal/game/ecs/ecs.go` (`EntityID`, `Component`, `Store`, typed pools, `Set`/`Get`/`Has`/`Remove`, `Comp`, `Query`).
+- [ ] Move ECS unit tests into `server/internal/game/ecs/ecs_test.go`.
+- [ ] Remove `server/internal/game/stage/ecs.go`.
+- [ ] Update all references across `server/internal/game/stage/`, `server/internal/game/systems/`, and `server/internal/game/` from `stage.{EntityID,Component,Store,NewStore,Set,Get,Has,Remove,Comp,Query,NewQuery}` to `ecs.*`.
+- [ ] Verify zero remaining `stage.Get/Set/Has/Remove/NewQuery/Comp/Store/EntityID` references.
+- [ ] Verify: `cd server && go test -race ./internal/game/...`
+- [ ] Commit: `refactor(ecs): extract internal/game/ecs and migrate callers directly`
+
+---
+
+## Phase 3 — Extract `internal/game/spatial` + Direct Migration
+
+Extract 3D math, transforms, bounds, collision, traversal, and navgrid into `server/internal/game/spatial` (depends only on `ecs` + `gltf`).
+
+- [ ] Create `server/internal/game/spatial/`:
+  - [ ] `vec3.go` (`Vec3` + vector math)
+  - [ ] `transform.go` (`Quat`, `Transform`, `NewTransform`)
+  - [ ] `bounds.go` (`Bounds` extracted from `StageBounds`)
+  - [ ] `collision.go` (moved from `stage/collision.go`)
+  - [ ] `traversal.go` (moved from `stage/traversal.go`)
+  - [ ] `navgrid.go` (moved from `stage/navgrid.go`)
+- [ ] Move `collision_test.go`, `traversal_test.go`, and `navgrid_test.go` into `server/internal/game/spatial/`.
+- [ ] Migrate all callers across `server/internal/game/stage/`, `server/internal/game/systems/`, and `server/internal/game/` from `stage.{Vec3,Quat,Transform,NewTransform,StageBounds,CollisionWorld,TraversalWorld,NavGrid,...}` to `spatial.*`.
+- [ ] Verify: `cd server && go test -race ./internal/game/...`
+- [ ] Commit: `refactor(spatial): extract internal/game/spatial and migrate callers directly`
+
+---
+
+## Phase 4 — Decompose `internal/game/stage/`
+
+Break up the remaining `stage/` god files (`components.go`, `stage.go`, `loader.go`, `stage_test.go`) into cohesive domain files.
+
+- [ ] Split `components.go` (370 LoC) into:
+  - [ ] `components_core.go`
+  - [ ] `components_combat.go`
+  - [ ] `components_progression.go`
+  - [ ] `components_world.go`
+  - [ ] `components_ai.go`
+  - [ ] `components_items.go`
+  - [ ] `components_registry.go` (`newComponentRegistry`, `registerDataComponent`, `applyComponents`)
+- [ ] Split `stage.go` (888 LoC) into:
+  - [ ] `stage.go` (struct, `StageID`, `New`, `IsActive`, bounds delegation)
+  - [ ] `stage_spawns.go` (`SpawnSource`, spawn points, `Populate`)
+  - [ ] `stage_entities.go` (entity/item/NPC spawning, hierarchy, `WorldTransform`)
+  - [ ] `stage_players.go` (player add/remove/sync)
+  - [ ] `stage_interactables.go` (`ResolveInteractable`, door/elevation checks)
+- [ ] Split `loader.go` (729 LoC) into:
+  - [ ] `loader.go` (`Catalog`, `LoadCatalog`, `ResolveDataDir`, `Duration`, `decodeStrictJSON`)
+  - [ ] `loader_archetypes.go` (`loadArchetypes`, `ArchetypeDef`)
+  - [ ] `loader_stage.go` (`loadStageFile`, `StageFile`)
+  - [ ] `loader_validation.go` (`ValidateDialogueReferences`, `validateNPCRoutines`, hierarchy cycle checks)
+- [ ] Split `stage_test.go` (925 LoC) into domain-aligned test files.
+- [ ] Verify: `cd server && go test -race ./internal/game/stage/...`
+- [ ] Commit: `refactor(stage): split components, stage runtime, loader, and stage tests by domain`
+
+---
+
+## Phase 5 — Partition `internal/game/systems/` into 4 Acyclic Sub-Packages
+
+Organize the 15 simulation systems cleanly with zero circular dependencies (`npc -> world` is the only cross-sub-package edge).
+
+- [ ] `server/internal/game/systems/world/`:
+  - [ ] `movement.go`, `door.go`, `respawn.go` (+ `movement_coastal_test.go`, `respawn_test.go`, `elevation_test.go`)
+- [ ] `server/internal/game/systems/combat/`:
+  - [ ] `attack.go`, `damage.go`, `technique.go`, `weapon.go`, `resource_regen.go`, `ai.go` (+ `attack_test.go`, `technique_test.go`, `ai_test.go`, `equipment_combat_test.go`, `progression_combat_test.go`)
+- [ ] `server/internal/game/systems/npc/`:
+  - [ ] `npc_ai.go`, `dialogue.go`, `quest.go`, `merchant.go` (+ `npc_ai_test.go`, `merchant_test.go`)
+- [ ] `server/internal/game/systems/items/`:
+  - [ ] `loot.go`, `pickup.go`, `consumable.go` (+ `loot_test.go`, `pickup_test.go`, `consumable_test.go`)
+- [ ] Update imports in `internal/game/` (and any test callers).
+- [ ] Verify: `cd server && go test -race ./internal/game/...`
+- [ ] Commit: `refactor(systems): partition systems into world, combat, npc, and items packages`
+
+---
+
+## Phase 6 — Decompose `internal/game/` (`router`, `Game`, `game_test.go`)
+
+Replace the monolithic `router` and `Game` files with focused domain handlers and runtime modules.
+
+- [ ] Decompose `router.go` (1,274 LoC):
+  - [ ] `router_context.go` (`routerContext` + shared helpers: `requireActiveStage`, `stageRecipients`, `reject`, `rejectDomainErr`, `persistOrRollback`)
+  - [ ] `handler_stage.go` (`stageLoaded`, `chat`, `move`, `door.open`/`door.close`)
+  - [ ] `handler_combat.go` (`target.attack`)
+  - [ ] `handler_dialogue.go` (`npc.talk`, `dialogue.choose`, `dialogue.close`, lock helpers)
+  - [ ] `handler_inventory.go` (`item.pickup`, `equip`/`unequip`, `use`, `drop`, `container.open`/`take`)
+  - [ ] `handler_merchant.go` (`merchant.open`/`buy`/`sell`)
+  - [ ] `handler_progression.go` (`contemplation.open`, `technique.discover`/`toggle`/`use`, `loadout.update`)
+  - [ ] `handler_quest.go` (`quest.accept`/`abandon`/`complete`, quest notification helpers)
+  - [ ] `router.go` (thin facade delegating to domain handlers so existing tests remain intact)
+- [ ] Decompose `game.go` (1,222 LoC):
+  - [ ] `game.go` (`Game` struct, `Options`, `New`, `Start`)
+  - [ ] `runtime.go` (`Run`, `step`, `Stop`/`EmergencyStop`, `failFatal`, `finalizeShutdown`, `enqueue*`, `drain*`)
+  - [ ] `subscriptions.go` (`subscribeLocked` + stage event wiring)
+  - [ ] `proficiency.go` (attack, kill, and heal proficiency award logic)
+  - [ ] `tick_sync.go` (`validateActiveDialogues`, `syncContemplationZones`, `broadcastSnapshots`)
+- [ ] Split `game_test.go` (2,561 LoC) into:
+  - [ ] `game_test_helpers_test.go`
+  - [ ] `game_lifecycle_test.go`
+  - [ ] `game_combat_test.go`
+  - [ ] `game_inventory_test.go`
+  - [ ] `game_merchant_test.go`
+  - [ ] `game_movement_test.go`
+- [ ] Verify: `cd server && go test -race ./internal/game/...`
+- [ ] Commit: `refactor(game): split router into domain handlers and decompose Game runtime`
+
+---
+
+## Phase 7 — Decompose `internal/network/` & Refresh Architecture Docs
+
+Finish the full sweep across the transport boundary and update existing package documentation.
+
+- [ ] Split `server/internal/network/game_adapter.go` (1,031 LoC) into:
+  - [ ] `adapter.go` (struct, `Register`, dispatch map/switch)
+  - [ ] `adapter_stage.go`
+  - [ ] `adapter_combat.go`
+  - [ ] `adapter_dialogue.go`
+  - [ ] `adapter_inventory.go`
+  - [ ] `adapter_merchant.go`
+  - [ ] `adapter_progression.go`
+  - [ ] `adapter_quest.go`
+- [ ] Split `server/internal/network/network.go` (497 LoC) into:
+  - [ ] `network.go` (struct, `Options`, `New`)
+  - [ ] `routes.go` (HTTP mux / middleware wiring)
+  - [ ] `lifecycle.go` (`Start`, `Stop`, graceful shutdown)
+- [ ] Split `server/internal/network/adapter_test.go` (932 LoC) into domain-aligned `adapter_*_test.go` files.
+- [ ] Update `docs/architecture/package-responsibilities.md` to match the final package tree.
+- [ ] Verify: `cd server && go test -race ./...` (expect all packages green except the noted pre-existing `stage_assets_test.go:34` drift).
+- [ ] Commit: `refactor(network): split game adapter and network server by domain and update docs`
