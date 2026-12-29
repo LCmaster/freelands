@@ -292,7 +292,13 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 }
 
 func (g *Game) cleanupCombatForDepartedPlayer(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID) {
-	if s == nil || departedID == uuid.Nil || g.attackSys == nil {
+	if s == nil || departedID == uuid.Nil {
+		return
+	}
+	if g.npcRoutineSys != nil {
+		g.npcRoutineSys.ReleaseAllForPlayer(s, departedID)
+	}
+	if g.attackSys == nil {
 		return
 	}
 	stopped := g.attackSys.ClearTarget(s, departedID)

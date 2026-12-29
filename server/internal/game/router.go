@@ -25,6 +25,7 @@ type router struct {
 	tick            *uint64
 	attack          *systems.Attack
 	movement        *systems.Movement
+	npcRoutine      *systems.NPCRoutine
 	door            *systems.Door
 	dialogue        *systems.Dialogue
 	pickup          *systems.Pickup
@@ -219,12 +220,27 @@ func (r *router) handleDoorClose(evt gameevents.DoorCloseRequested) {
 	r.notifyInteractionResolved(s, sess, entityArchetypeID(s, evt.TargetID))
 }
 
+func (r *router) releaseDialogueLock(sess *playerSession, npcEntityIDStr string) {
+	if r.npcRoutine == nil || sess == nil || sess.player == nil || npcEntityIDStr == "" {
+		return
+	}
+	npcID, err := uuid.Parse(npcEntityIDStr)
+	if err != nil || npcID == uuid.Nil {
+		return
+	}
+	if s, ok := r.stages[sess.stageID]; ok && s != nil {
+		r.npcRoutine.ReleaseDialogueLock(s, npcID, sess.player.EntityID)
+	}
+}
+
 func (r *router) closeActiveDialogue(sess *playerSession, reason string) {
 	if sess == nil || sess.activeDialogue == nil {
 		return
 	}
 	dlgSessID := sess.activeDialogue.SessionID
+	npcIDStr := sess.activeDialogue.NPCEntityID
 	sess.activeDialogue = nil
+	r.releaseDialogueLock(sess, npcIDStr)
 	if sess.disconnectedAt.IsZero() && r.bus != nil {
 		r.bus.Publish(gameevents.DialogueEnded{
 			SessionID:         sess.sessionID,
@@ -270,6 +286,13 @@ func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
 	}
 	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
 	sess.activeDialogue = active
+	if r.npcRoutine != nil {
+		if active != nil {
+			r.npcRoutine.AcquireDialogueLock(s, evt.TargetID, sess.player.EntityID)
+		} else if view.IsTerminal {
+			r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, systems.TerminalDialoguePauseDuration)
+		}
+	}
 
 	r.bus.Publish(gameevents.InteractionResolved{
 		SessionID:     sess.sessionID,
@@ -300,7 +323,9 @@ func (r *router) refreshActiveDialogue(s *stage.Stage, sess *playerSession) {
 	r.publishDialogueState(sess, view)
 	if view.IsTerminal {
 		dlgID := sess.activeDialogue.SessionID
+		npcIDStr := sess.activeDialogue.NPCEntityID
 		sess.activeDialogue = nil
+		r.releaseDialogueLock(sess, npcIDStr)
 		if sess.disconnectedAt.IsZero() && r.bus != nil {
 			r.bus.Publish(gameevents.DialogueEnded{
 				SessionID:         sess.sessionID,
@@ -384,9 +409,16 @@ func (r *router) handleDialogueChoose(evt gameevents.DialogueChooseRequested) {
 	}
 
 	prevSessionID := evt.DialogueSessionID
+	prevNPCID := ""
+	if sess.activeDialogue != nil {
+		prevNPCID = sess.activeDialogue.NPCEntityID
+	}
 	sess.activeDialogue = res.NextSession
 	if res.View != nil {
 		r.publishDialogueState(sess, *res.View)
+	}
+	if res.EndedReason != "" || res.NextSession == nil {
+		r.releaseDialogueLock(sess, prevNPCID)
 	}
 	if res.EndedReason != "" {
 		r.bus.Publish(gameevents.DialogueEnded{
@@ -869,6 +901,9 @@ func (r *router) openMerchantForSession(sess *playerSession, s *stage.Stage, cor
 		r.rejectDomainErr(sess.sessionID, correlationID, "merchant.open", err)
 		return
 	}
+	if r.npcRoutine != nil {
+		r.npcRoutine.RefreshTimedLock(s, targetID, sess.player.EntityID, systems.MerchantPauseDuration)
+	}
 	r.publishMerchantResolved(sess.sessionID, correlationID, gameevents.MerchantActionOpen, targetID, name, greeting, offers)
 	r.notifyInteractionResolved(s, sess, entityArchetypeID(s, targetID))
 }
@@ -904,6 +939,9 @@ func (r *router) handleMerchantBuy(evt gameevents.MerchantBuyRequested) {
 
 	publishPlayerInventory(r.bus, s, sess)
 	r.notifyInventoryChanged(s, sess)
+	if r.npcRoutine != nil {
+		r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, systems.MerchantPauseDuration)
+	}
 	if name, greeting, offers, openErr := r.merchant.Open(s, sess.player.EntityID, evt.TargetID); openErr == nil {
 		r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionBuy, evt.TargetID, name, greeting, offers)
 	}
@@ -931,6 +969,9 @@ func (r *router) handleMerchantSell(evt gameevents.MerchantSellRequested) {
 
 	publishPlayerInventory(r.bus, s, sess)
 	r.notifyInventoryChanged(s, sess)
+	if r.npcRoutine != nil {
+		r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, systems.MerchantPauseDuration)
+	}
 }
 
 func entityArchetypeID(s *stage.Stage, entityID stage.EntityID) string {

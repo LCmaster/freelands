@@ -63,17 +63,17 @@ This roadmap tracks the end-to-end implementation of Freelands' **NPC Movement A
 
 ## Phase 3 — Wire `NPCRoutine` & Interaction Locks into `game.go` / `router.go`
 
-- [ ] Wire `npcRoutineSys` in `server/internal/game/game.go` right before `movementSys` in `g.tickSystems`.
-- [ ] Call `g.npcRoutineSys.ReleaseAllForPlayer(s, departedID)` in `cleanupCombatForDepartedPlayer`.
-- [ ] Hook interaction locks in `server/internal/game/router.go`:
-  - [ ] Dialogue start (`AcquireDialogueLock`, or `RefreshTimedLock` for terminal one-shot dialogues).
-  - [ ] Dialogue close/interrupt/out-of-range/invalid (`ReleaseDialogueLock` in `closeActiveDialogue`).
-  - [ ] Dialogue refresh terminal (`ReleaseDialogueLock` in `refreshActiveDialogue`).
-  - [ ] Dialogue choice ended (`ReleaseDialogueLock` in `handleDialogueChoose`).
-  - [ ] Merchant `Open` / `Buy` / `Sell` (`RefreshTimedLock(..., 12*time.Second)`).
-- [ ] Add `server/internal/game/npc_ai_integration_test.go`.
-- [ ] Verify: `cd server && go test -race ./...`
-- [ ] Commit: `feat(game): wire NPCRoutine ticks and dialogue/merchant interaction locks`
+- [x] Wire `npcRoutineSys` in `server/internal/game/game.go` right before `movementSys` in `g.tickSystems`.
+- [x] Call `g.npcRoutineSys.ReleaseAllForPlayer(s, departedID)` in `cleanupCombatForDepartedPlayer`.
+- [x] Hook interaction locks in `server/internal/game/router.go`:
+  - [x] Dialogue start (`AcquireDialogueLock`, or `RefreshTimedLock` for terminal one-shot dialogues).
+  - [x] Dialogue close/interrupt/out-of-range/invalid (`ReleaseDialogueLock` in `closeActiveDialogue`).
+  - [x] Dialogue refresh terminal (`ReleaseDialogueLock` in `refreshActiveDialogue`).
+  - [x] Dialogue choice ended (`ReleaseDialogueLock` in `handleDialogueChoose`).
+  - [x] Merchant `Open` / `Buy` / `Sell` (`RefreshTimedLock(..., 12*time.Second)`).
+- [x] Add `server/internal/game/npc_ai_integration_test.go`.
+- [x] Verify: `cd server && go test -race ./...`
+- [x] Commit: `feat(game): wire NPCRoutine ticks and dialogue/merchant interaction locks`
 
 ---
 

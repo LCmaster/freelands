@@ -103,6 +103,7 @@ type Game struct {
 	tickSystems    []tickSystem
 	attackSys      *systems.Attack
 	aiSys          *systems.AI
+	npcRoutineSys  *systems.NPCRoutine
 	damageSys      *systems.Damage
 	dialogueSys    *systems.Dialogue
 	questSys       *systems.Quest
@@ -162,6 +163,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		progCatalog = progression.DefaultCatalog()
 	}
 	movementSys := systems.NewMovement()
+	npcRoutineSys := systems.NewNPCRoutine(movementSys)
 	doorSys := systems.NewDoor()
 	dialogueSys := systems.NewDialogue(nil)
 	pickupSys := systems.NewPickup()
@@ -197,10 +199,11 @@ func New(opts Options, bus *events.Bus) *Game {
 		sessions:           sessions,
 		events:             gameEvents,
 		tickSystems: []tickSystem{
-			aiSys, movementSys, attackSys, techniqueSys, resourceRegen, respawnSys, lootSys,
+			aiSys, npcRoutineSys, movementSys, attackSys, techniqueSys, resourceRegen, respawnSys, lootSys,
 		},
 		attackSys:     attackSys,
 		aiSys:         aiSys,
+		npcRoutineSys: npcRoutineSys,
 		damageSys:     damageSys,
 		dialogueSys:   dialogueSys,
 		lootSys:       lootSys,
@@ -235,6 +238,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		tick:               &g.tick,
 		attack:             attackSys,
 		movement:           movementSys,
+		npcRoutine:         npcRoutineSys,
 		door:               doorSys,
 		dialogue:           dialogueSys,
 		pickup:             pickupSys,
