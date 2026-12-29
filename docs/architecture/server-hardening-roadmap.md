@@ -63,10 +63,10 @@ Architecture reference: [server-codebase-organization.md](./server-codebase-orga
 
 ## Phase 5 — Split Remaining Mega-Test Files (`network_test.go` & `app_test.go`)
 
-- [ ] Split `server/internal/network/network_test.go` (1,597 LoC) by concern (`network_test_helpers_test.go`, `network_http_test.go`, `network_ws_test.go`, `network_shutdown_test.go`).
-- [ ] Split `server/internal/app/app_test.go` (1,116 LoC) by concern (`app_test_helpers_test.go`, `app_lifecycle_test.go`, `app_shutdown_test.go`).
-- [ ] Verify: `cd server && go test -race ./internal/network/... ./internal/app/...`
-- [ ] Commit: `refactor(tests): split mega network_test.go and app_test.go by concern`
+- [x] Split `server/internal/network/network_test.go` (1,597 LoC) by concern (`network_test_helpers_test.go`, `network_http_test.go`, `network_ws_test.go`, `network_shutdown_test.go`).
+- [x] Split `server/internal/app/app_test.go` (1,116 LoC) by concern (`app_test_helpers_test.go`, `app_lifecycle_test.go`, `app_shutdown_test.go`).
+- [x] Verify: `cd server && go test -race ./internal/network/... ./internal/app/...`
+- [x] Commit: `refactor(tests): split mega network_test.go and app_test.go by concern`
 
 ---
 
