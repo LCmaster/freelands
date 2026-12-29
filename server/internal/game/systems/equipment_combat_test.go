@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -19,14 +20,14 @@ func TestEquippedWeaponOverridesUnarmedCombatProfile(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	s.ItemCatalog = cat
 
-	playerID := s.SpawnEntity(uuid.New(), "Fighter", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 10, Z: 10}))
+	playerID := s.SpawnEntity(uuid.New(), "Fighter", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 10, Z: 10}))
 	ecs.Set(s.ECS, playerID, stage.AttributesComponent{Vigor: 15, Might: 20, Quickness: 15, Acuity: 10, Resolve: 15})
 	inv := stage.NewInventory(10)
 	eq := stage.NewEquipment()
 	ecs.Set(s.ECS, playerID, inv)
 	ecs.Set(s.ECS, playerID, eq)
 
-	targetID := s.SpawnEntity(uuid.New(), "Dummy", stage.EntityCreature, "/creatures/wildlife/rat", stage.NewTransform(stage.Vec3{X: 11, Z: 10}))
+	targetID := s.SpawnEntity(uuid.New(), "Dummy", stage.EntityCreature, "/creatures/wildlife/rat", spatial.NewTransform(spatial.Vec3{X: 11, Z: 10}))
 	ecs.Set(s.ECS, targetID, stage.HealthComponent{Current: 100, Maximum: 100})
 	ecs.Set(s.ECS, targetID, stage.AttackableComponent{})
 	ecs.Set(s.ECS, targetID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Range: 3.5})
@@ -88,7 +89,7 @@ func TestEquippedArmorMitigatesIncomingDamage(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	s.ItemCatalog = cat
 
-	defender := s.SpawnEntity(uuid.New(), "Defender", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 10, Z: 10}))
+	defender := s.SpawnEntity(uuid.New(), "Defender", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 10, Z: 10}))
 	ecs.Set(s.ECS, defender, stage.HealthComponent{Current: 100, Maximum: 100})
 	inv := stage.NewInventory(10)
 	eq := stage.NewEquipment()

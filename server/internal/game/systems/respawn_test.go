@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
@@ -69,7 +70,7 @@ func TestCreatureCorpseDespawnsAfterDurationAndRespawnsAfterInterval(t *testing.
 		MinCapacity:     0,
 		Radius:          2,
 		RespawnInterval: stage.Duration(30 * time.Second),
-		Locations:       []stage.Vec3{{X: 10, Z: 10}},
+		Locations:       []spatial.Vec3{{X: 10, Z: 10}},
 		Components: map[string]json.RawMessage{
 			"attackable": json.RawMessage(`{}`),
 		},
@@ -158,7 +159,7 @@ func TestCreatureRespawnPicksCompatibleSpawnSourceAtRandom(t *testing.T) {
 			Capacity:        2,
 			Radius:          2,
 			RespawnInterval: 0,
-			Locations:       []stage.Vec3{{X: 6, Z: 6}},
+			Locations:       []spatial.Vec3{{X: 6, Z: 6}},
 		},
 		stage.SpawnSourceDefinition{
 			ArchetypeID:     "/creatures/wildlife/rat",
@@ -166,7 +167,7 @@ func TestCreatureRespawnPicksCompatibleSpawnSourceAtRandom(t *testing.T) {
 			Capacity:        2,
 			Radius:          2,
 			RespawnInterval: 0,
-			Locations:       []stage.Vec3{{X: 14, Z: 14}},
+			Locations:       []spatial.Vec3{{X: 14, Z: 14}},
 		},
 		stage.SpawnSourceDefinition{
 			ArchetypeID:     "/creatures/wildlife/rabbit",
@@ -174,7 +175,7 @@ func TestCreatureRespawnPicksCompatibleSpawnSourceAtRandom(t *testing.T) {
 			Capacity:        1,
 			Radius:          2,
 			RespawnInterval: 0,
-			Locations:       []stage.Vec3{{X: 10, Z: 10}},
+			Locations:       []spatial.Vec3{{X: 10, Z: 10}},
 		},
 	)
 
@@ -212,7 +213,7 @@ func TestSpawnSourceMinCapacitySpawnsRegardlessOfTimer(t *testing.T) {
 		MinCapacity:     2,
 		Radius:          2,
 		RespawnInterval: stage.Duration(30 * time.Second),
-		Locations:       []stage.Vec3{{X: 10, Z: 10}},
+		Locations:       []spatial.Vec3{{X: 10, Z: 10}},
 	})
 
 	damage := NewDamage()
@@ -375,8 +376,8 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 	}
 
 	// Verify respawned wolf behaves normally: acquires a player within detection range.
-	wolfTr, _ := ecs.Get[stage.Transform](forest.ECS, newWolfID)
-	playerID := forest.SpawnEntity(uuid.New(), "Scout", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{
+	wolfTr, _ := ecs.Get[spatial.Transform](forest.ECS, newWolfID)
+	playerID := forest.SpawnEntity(uuid.New(), "Scout", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{
 		X: wolfTr.Position.X + 4,
 		Y: 0,
 		Z: wolfTr.Position.Z,

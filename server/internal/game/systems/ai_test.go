@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/google/uuid"
 )
 
-func spawnAICreature(s *stage.Stage, pos stage.Vec3, origin *stage.SpawnOriginComponent) ecs.EntityID {
-	id := s.SpawnEntity(uuid.New(), "Creature", stage.EntityCreature, "", stage.NewTransform(pos))
+func spawnAICreature(s *stage.Stage, pos spatial.Vec3, origin *stage.SpawnOriginComponent) ecs.EntityID {
+	id := s.SpawnEntity(uuid.New(), "Creature", stage.EntityCreature, "", spatial.NewTransform(pos))
 	ecs.Set(s.ECS, id, stage.MovementComponent{Speed: 2.5})
 	ecs.Set(s.ECS, id, stage.AIBehaviorComponent{Behavior: stage.AIBehaviorPassive})
 	ecs.Set(s.ECS, id, stage.AIStateComponent{State: stage.AIStateIdle})
@@ -21,7 +22,7 @@ func spawnAICreature(s *stage.Stage, pos stage.Vec3, origin *stage.SpawnOriginCo
 	return id
 }
 
-func distXZ(a, b stage.Vec3) float64 {
+func distXZ(a, b spatial.Vec3) float64 {
 	return math.Hypot(a.X-b.X, a.Z-b.Z)
 }
 
@@ -29,7 +30,7 @@ func TestAIWanderRespectsSpawnOriginRadius(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	ai := NewAI(NewAttack())
 	origin := stage.SpawnOriginComponent{
-		Position: stage.Vec3{X: 15, Y: 0, Z: 15},
+		Position: spatial.Vec3{X: 15, Y: 0, Z: 15},
 		Radius:   3,
 	}
 	id := spawnAICreature(s, origin.Position, &origin)
@@ -62,7 +63,7 @@ func TestAIWanderEdgeOverlappingRadiusStaysInBounds(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	ai := NewAI(NewAttack())
 	origin := stage.SpawnOriginComponent{
-		Position: stage.Vec3{X: 5, Y: 0, Z: 10},
+		Position: spatial.Vec3{X: 5, Y: 0, Z: 10},
 		Radius:   10,
 	}
 	id := spawnAICreature(s, origin.Position, &origin)
@@ -102,7 +103,7 @@ func TestAIWanderFallbackWithoutOriginOrZeroRadius(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	ai := NewAI(NewAttack())
 
-	center := stage.Vec3{X: 20, Y: 0, Z: 20}
+	center := spatial.Vec3{X: 20, Y: 0, Z: 20}
 	noOriginID := spawnAICreature(s, center, nil)
 	zeroRadiusID := spawnAICreature(s, center, &stage.SpawnOriginComponent{
 		Position: center,
@@ -172,16 +173,16 @@ func newCombatTestStage(t *testing.T) (*stage.Stage, *Attack, *AI, *Movement, *[
 	return s, attack, ai, movement, &damaged, &started
 }
 
-func spawnCombatPlayer(s *stage.Stage, pos stage.Vec3, hp int32) ecs.EntityID {
-	id := s.SpawnEntity(uuid.New(), "Player", stage.EntityPlayer, "", stage.NewTransform(pos))
+func spawnCombatPlayer(s *stage.Stage, pos spatial.Vec3, hp int32) ecs.EntityID {
+	id := s.SpawnEntity(uuid.New(), "Player", stage.EntityPlayer, "", spatial.NewTransform(pos))
 	ecs.Set(s.ECS, id, stage.MovementComponent{Speed: 5})
 	ecs.Set(s.ECS, id, stage.HealthComponent{Current: hp, Maximum: hp})
 	ecs.Set(s.ECS, id, stage.AttackableComponent{})
 	return id
 }
 
-func spawnDefensiveCreature(s *stage.Stage, pos stage.Vec3, behavior string, hp int32) ecs.EntityID {
-	id := s.SpawnEntity(uuid.New(), "Rat", stage.EntityCreature, "/creatures/wildlife/rat", stage.NewTransform(pos))
+func spawnDefensiveCreature(s *stage.Stage, pos spatial.Vec3, behavior string, hp int32) ecs.EntityID {
+	id := s.SpawnEntity(uuid.New(), "Rat", stage.EntityCreature, "/creatures/wildlife/rat", spatial.NewTransform(pos))
 	ecs.Set(s.ECS, id, stage.MovementComponent{Speed: 2.5})
 	ecs.Set(s.ECS, id, stage.HealthComponent{Current: hp, Maximum: hp})
 	ecs.Set(s.ECS, id, stage.AttackableComponent{})
@@ -194,8 +195,8 @@ func spawnDefensiveCreature(s *stage.Stage, pos stage.Vec3, behavior string, hp 
 func TestDefensiveAIRetaliatesChasesAndDealsDamage(t *testing.T) {
 	s, attack, _, movement, _, started := newCombatTestStage(t)
 
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 100)
-	ratID := spawnDefensiveCreature(s, stage.Vec3{X: 13.2, Y: 0, Z: 10}, stage.AIBehaviorDefensive, 15)
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 100)
+	ratID := spawnDefensiveCreature(s, spatial.Vec3{X: 13.2, Y: 0, Z: 10}, stage.AIBehaviorDefensive, 15)
 
 	// Player hits rat from 3.2 units away (> rat melee range 2.5, <= player range 3.5).
 	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: ratID, Source: playerID, RawAmount: 5})
@@ -239,9 +240,9 @@ func TestDefensiveAIRetaliatesChasesAndDealsDamage(t *testing.T) {
 func TestDefensiveAISticksToFirstAttacker(t *testing.T) {
 	s, _, _, _, _, _ := newCombatTestStage(t)
 
-	playerA := spawnCombatPlayer(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 100)
-	playerB := spawnCombatPlayer(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 100)
-	ratID := spawnDefensiveCreature(s, stage.Vec3{X: 11, Y: 0, Z: 10}, stage.AIBehaviorDefensive, 30)
+	playerA := spawnCombatPlayer(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 100)
+	playerB := spawnCombatPlayer(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 100)
+	ratID := spawnDefensiveCreature(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, stage.AIBehaviorDefensive, 30)
 
 	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: ratID, Source: playerA, RawAmount: 5})
 	s.Events.Flush()
@@ -256,11 +257,11 @@ func TestDefensiveAISticksToFirstAttacker(t *testing.T) {
 
 func TestNonDefensiveAndLethalHitsDoNotRetaliate(t *testing.T) {
 	s, _, _, _, damaged, _ := newCombatTestStage(t)
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 100)
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 100)
 
-	passiveID := spawnDefensiveCreature(s, stage.Vec3{X: 11, Y: 0, Z: 10}, stage.AIBehaviorPassive, 20)
-	fleeID := spawnDefensiveCreature(s, stage.Vec3{X: 11, Y: 0, Z: 11}, stage.AIBehaviorFlee, 20)
-	lethalDefensiveID := spawnDefensiveCreature(s, stage.Vec3{X: 12, Y: 0, Z: 10}, stage.AIBehaviorDefensive, 5)
+	passiveID := spawnDefensiveCreature(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, stage.AIBehaviorPassive, 20)
+	fleeID := spawnDefensiveCreature(s, spatial.Vec3{X: 11, Y: 0, Z: 11}, stage.AIBehaviorFlee, 20)
+	lethalDefensiveID := spawnDefensiveCreature(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, stage.AIBehaviorDefensive, 5)
 
 	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: passiveID, Source: playerID, RawAmount: 5})
 	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: fleeID, Source: playerID, RawAmount: 5})
@@ -283,8 +284,8 @@ func TestNonDefensiveAndLethalHitsDoNotRetaliate(t *testing.T) {
 func TestDefensiveAIReturnsToIdleWhenTargetEscapesOrDies(t *testing.T) {
 	s, attack, ai, _, _, _ := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 10, Y: 0, Z: 10}, Radius: 3}
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 100)
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 10, Y: 0, Z: 10}, Radius: 3}
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, 100)
 	ratID := spawnDefensiveCreature(s, origin.Position, stage.AIBehaviorDefensive, 20)
 	ecs.Set(s.ECS, ratID, origin)
 
@@ -292,8 +293,8 @@ func TestDefensiveAIReturnsToIdleWhenTargetEscapesOrDies(t *testing.T) {
 	s.Events.Flush()
 
 	// Player escapes past ChaseRadius (10).
-	playerTr, _ := ecs.Get[stage.Transform](s.ECS, playerID)
-	playerTr.Position = stage.Vec3{X: 30, Y: 0, Z: 10}
+	playerTr, _ := ecs.Get[spatial.Transform](s.ECS, playerID)
+	playerTr.Position = spatial.Vec3{X: 30, Y: 0, Z: 10}
 
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
@@ -320,8 +321,8 @@ func TestDefensiveAIReturnsToIdleWhenTargetEscapesOrDies(t *testing.T) {
 func TestFleeAIBoltsAwayFromAttackerAndCalmsDown(t *testing.T) {
 	s, _, ai, movement, _, _ := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 18, Y: 0, Z: 20}, 100)
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 18, Y: 0, Z: 20}, 100)
 	rabbitID := spawnDefensiveCreature(s, origin.Position, stage.AIBehaviorFlee, 20)
 	ecs.Set(s.ECS, rabbitID, origin)
 	ecs.Set(s.ECS, rabbitID, stage.MovementComponent{Speed: 2.0})
@@ -368,9 +369,9 @@ func TestFleeAIBoltsAwayFromAttackerAndCalmsDown(t *testing.T) {
 func TestFleeAIRefreshesBurstWhenHitAgain(t *testing.T) {
 	s, _, _, _, _, _ := newCombatTestStage(t)
 
-	attackerWest := spawnCombatPlayer(s, stage.Vec3{X: 18, Y: 0, Z: 20}, 100)
-	attackerNorth := spawnCombatPlayer(s, stage.Vec3{X: 20, Y: 0, Z: 18}, 100)
-	rabbitID := spawnDefensiveCreature(s, stage.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorFlee, 30)
+	attackerWest := spawnCombatPlayer(s, spatial.Vec3{X: 18, Y: 0, Z: 20}, 100)
+	attackerNorth := spawnCombatPlayer(s, spatial.Vec3{X: 20, Y: 0, Z: 18}, 100)
+	rabbitID := spawnDefensiveCreature(s, spatial.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorFlee, 30)
 	ecs.Set(s.ECS, rabbitID, stage.MovementComponent{Speed: 2.0})
 
 	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: rabbitID, Source: attackerWest, RawAmount: 5})
@@ -392,8 +393,8 @@ func TestFleeAIDeflectsAlongWallsWhenCornered(t *testing.T) {
 	s, _, _, _, _, _ := newCombatTestStage(t)
 
 	// Rabbit cornered near (0.5, 0.5); attacker at (2.5, 2.5) pushes straight into the corner (0, 0).
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 2.5, Y: 0, Z: 2.5}, 100)
-	rabbitPos := stage.Vec3{X: 0.5, Y: 0, Z: 0.5}
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 2.5, Y: 0, Z: 2.5}, 100)
+	rabbitPos := spatial.Vec3{X: 0.5, Y: 0, Z: 0.5}
 	rabbitID := spawnDefensiveCreature(s, rabbitPos, stage.AIBehaviorFlee, 20)
 	ecs.Set(s.ECS, rabbitID, stage.MovementComponent{Speed: 2.0})
 
@@ -416,8 +417,8 @@ func TestFleeAIDeflectsAlongWallsWhenCornered(t *testing.T) {
 func TestFleeAILethalHitDoesNotFlee(t *testing.T) {
 	s, _, _, _, _, _ := newCombatTestStage(t)
 
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 18, Y: 0, Z: 20}, 100)
-	rabbitID := spawnDefensiveCreature(s, stage.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorFlee, 5)
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 18, Y: 0, Z: 20}, 100)
+	rabbitID := spawnDefensiveCreature(s, spatial.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorFlee, 5)
 	ecs.Set(s.ECS, rabbitID, stage.MovementComponent{Speed: 2.0})
 
 	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: rabbitID, Source: playerID, RawAmount: 5})
@@ -438,12 +439,12 @@ func TestFleeAILethalHitDoesNotFlee(t *testing.T) {
 
 func spawnAggressiveCreature(
 	s *stage.Stage,
-	pos stage.Vec3,
+	pos spatial.Vec3,
 	archID string,
 	origin *stage.SpawnOriginComponent,
 	detectionRange, leashRange float64,
 ) ecs.EntityID {
-	id := s.SpawnEntity(uuid.New(), "AggressiveCreature", stage.EntityCreature, archID, stage.NewTransform(pos))
+	id := s.SpawnEntity(uuid.New(), "AggressiveCreature", stage.EntityCreature, archID, spatial.NewTransform(pos))
 	ecs.Set(s.ECS, id, stage.MovementComponent{Speed: 3.5})
 	ecs.Set(s.ECS, id, stage.HealthComponent{Current: 40, Maximum: 40})
 	ecs.Set(s.ECS, id, stage.AttackableComponent{})
@@ -468,9 +469,9 @@ func spawnAggressiveCreature(
 func TestAggressiveAIDoesNotAcquireOutsideDetectionRange(t *testing.T) {
 	s, _, ai, _, _, started := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
 	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
-	spawnCombatPlayer(s, stage.Vec3{X: 28.5, Y: 0, Z: 20}, 100) // 8.5 > detection range 8
+	spawnCombatPlayer(s, spatial.Vec3{X: 28.5, Y: 0, Z: 20}, 100) // 8.5 > detection range 8
 
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
@@ -490,13 +491,13 @@ func TestAggressiveAIDoesNotAcquireOutsideDetectionRange(t *testing.T) {
 func TestAggressiveAIAcquiresPursuesAndAttacksWithConfiguredStats(t *testing.T) {
 	s, attack, ai, movement, _, started := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
 	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 25, Y: 0, Z: 20}, 100) // dist 5 <= detection 8, > attack range 2.2
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 25, Y: 0, Z: 20}, 100) // dist 5 <= detection 8, > attack range 2.2
 
 	// Start in AIStateWander with an active wander path to verify wandering stops on aggro.
 	mc, _ := ecs.Get[stage.MovementComponent](s.ECS, wolfID)
-	mc.Path = []stage.Vec3{{X: 16, Y: 0, Z: 20}}
+	mc.Path = []spatial.Vec3{{X: 16, Y: 0, Z: 20}}
 	mc.NextWaypoint = 0
 	stateCmp, _ := ecs.Get[stage.AIStateComponent](s.ECS, wolfID)
 	stateCmp.State = stage.AIStateWander
@@ -546,23 +547,23 @@ func TestAggressiveAIAcquiresPursuesAndAttacksWithConfiguredStats(t *testing.T) 
 func TestAggressiveAIIgnoresInvalidAndDeadTargets(t *testing.T) {
 	s, _, ai, _, _, started := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
 	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
 
 	// Dead player inside detection range.
-	deadPlayer := spawnCombatPlayer(s, stage.Vec3{X: 21, Y: 0, Z: 20}, 0)
+	deadPlayer := spawnCombatPlayer(s, spatial.Vec3{X: 21, Y: 0, Z: 20}, 0)
 	ecs.Set(s.ECS, deadPlayer, stage.DeathComponent{})
 
 	// Non-attackable player inside detection range.
-	unattackablePlayer := s.SpawnEntity(uuid.New(), "InvulnPlayer", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 22, Y: 0, Z: 20}))
+	unattackablePlayer := s.SpawnEntity(uuid.New(), "InvulnPlayer", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 22, Y: 0, Z: 20}))
 	ecs.Set(s.ECS, unattackablePlayer, stage.HealthComponent{Current: 100, Maximum: 100})
 
 	// NPC inside detection range.
-	npcID := s.SpawnEntity(uuid.New(), "Guard", stage.EntityNPC, "/characters/humanoids/guards/town_guard", stage.NewTransform(stage.Vec3{X: 19, Y: 0, Z: 20}))
+	npcID := s.SpawnEntity(uuid.New(), "Guard", stage.EntityNPC, "/characters/humanoids/guards/town_guard", spatial.NewTransform(spatial.Vec3{X: 19, Y: 0, Z: 20}))
 	ecs.Set(s.ECS, npcID, stage.AttackableComponent{})
 
 	// Another attackable creature inside detection range.
-	spawnDefensiveCreature(s, stage.Vec3{X: 20, Y: 0, Z: 22}, stage.AIBehaviorPassive, 20)
+	spawnDefensiveCreature(s, spatial.Vec3{X: 20, Y: 0, Z: 22}, stage.AIBehaviorPassive, 20)
 
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
@@ -578,9 +579,9 @@ func TestAggressiveAIIgnoresInvalidAndDeadTargets(t *testing.T) {
 func TestAggressiveAIDoesNotJuggleTargets(t *testing.T) {
 	s, _, ai, _, _, _ := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
 	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
-	playerA := spawnCombatPlayer(s, stage.Vec3{X: 25, Y: 0, Z: 20}, 100)
+	playerA := spawnCombatPlayer(s, spatial.Vec3{X: 25, Y: 0, Z: 20}, 100)
 
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
@@ -591,7 +592,7 @@ func TestAggressiveAIDoesNotJuggleTargets(t *testing.T) {
 	}
 
 	// Closer player B enters detection range and even damages the wolf; wolf keeps player A.
-	playerB := spawnCombatPlayer(s, stage.Vec3{X: 21, Y: 0, Z: 20}, 100)
+	playerB := spawnCombatPlayer(s, spatial.Vec3{X: 21, Y: 0, Z: 20}, 100)
 	ai.Tick(s, 0.05)
 	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: wolfID, Source: playerB, RawAmount: 5})
 	s.Events.Flush()
@@ -621,9 +622,9 @@ func TestAggressiveAIDisengagesOnLeashReturnsHomeAndResumesWandering(t *testing.
 	s2.Events.Seal()
 	_ = s
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
 	wolfID := spawnAggressiveCreature(s2, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 12)
-	playerID := spawnCombatPlayer(s2, stage.Vec3{X: 26, Y: 0, Z: 20}, 100)
+	playerID := spawnCombatPlayer(s2, spatial.Vec3{X: 26, Y: 0, Z: 20}, 100)
 
 	ai.Tick(s2, 0.05)
 	s2.Events.Flush()
@@ -636,14 +637,14 @@ func TestAggressiveAIDisengagesOnLeashReturnsHomeAndResumesWandering(t *testing.
 	}
 	s2.Events.Flush()
 
-	wolfTr, _ := ecs.Get[stage.Transform](s2.ECS, wolfID)
+	wolfTr, _ := ecs.Get[spatial.Transform](s2.ECS, wolfID)
 	if wolfTr.Position.X <= origin.Position.X+1 {
 		t.Fatalf("expected wolf to have chased east away from origin, got pos=%v", wolfTr.Position)
 	}
 
 	// Player moves beyond leash distance (12) from origin (20, 20) -> X=33.
-	playerTr, _ := ecs.Get[stage.Transform](s2.ECS, playerID)
-	playerTr.Position = stage.Vec3{X: 33, Y: 0, Z: 20}
+	playerTr, _ := ecs.Get[spatial.Transform](s2.ECS, playerID)
+	playerTr.Position = spatial.Vec3{X: 33, Y: 0, Z: 20}
 
 	ai.Tick(s2, 0.05)
 	s2.Events.Flush()
@@ -664,7 +665,7 @@ func TestAggressiveAIDisengagesOnLeashReturnsHomeAndResumesWandering(t *testing.
 	}
 
 	// Moving player back near returning wolf must not re-engage mid-return.
-	playerTr.Position = stage.Vec3{X: wolfTr.Position.X + 1, Y: 0, Z: 20}
+	playerTr.Position = spatial.Vec3{X: wolfTr.Position.X + 1, Y: 0, Z: 20}
 	ai.Tick(s2, 0.05)
 	s2.Events.Flush()
 	if stateCmp.State != stage.AIStateReturn || ecs.Has[stage.AttackComponent](s2.ECS, wolfID) {
@@ -672,7 +673,7 @@ func TestAggressiveAIDisengagesOnLeashReturnsHomeAndResumesWandering(t *testing.
 	}
 
 	// Move player out of detection range and step wolf back home.
-	playerTr.Position = stage.Vec3{X: 39, Y: 0, Z: 39}
+	playerTr.Position = spatial.Vec3{X: 39, Y: 0, Z: 39}
 	for range 80 {
 		movement.Tick(s2, 0.05)
 		ai.Tick(s2, 0.05)
@@ -702,9 +703,9 @@ func TestAggressiveAIDisengagesOnLeashReturnsHomeAndResumesWandering(t *testing.
 func TestAggressiveAIIsArchetypeAgnostic(t *testing.T) {
 	s, _, ai, _, _, _ := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
 	boarID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/boar", &origin, 7, 14)
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 24, Y: 0, Z: 20}, 100)
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 24, Y: 0, Z: 20}, 100)
 
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
@@ -718,13 +719,13 @@ func TestAggressiveAIIsArchetypeAgnostic(t *testing.T) {
 func TestPassiveCreatureDoesNotAggroWithinDetectionRange(t *testing.T) {
 	s, _, ai, _, _, started := newCombatTestStage(t)
 
-	passiveID := spawnDefensiveCreature(s, stage.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorPassive, 20)
+	passiveID := spawnDefensiveCreature(s, spatial.Vec3{X: 20, Y: 0, Z: 20}, stage.AIBehaviorPassive, 20)
 	ecs.Set(s.ECS, passiveID, stage.AIBehaviorComponent{
 		Behavior:       stage.AIBehaviorPassive,
 		DetectionRange: 8,
 		LeashRange:     16,
 	})
-	spawnCombatPlayer(s, stage.Vec3{X: 22, Y: 0, Z: 20}, 100)
+	spawnCombatPlayer(s, spatial.Vec3{X: 22, Y: 0, Z: 20}, 100)
 
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
@@ -737,9 +738,9 @@ func TestPassiveCreatureDoesNotAggroWithinDetectionRange(t *testing.T) {
 func TestAggressiveAIAttackedWhileReturningStaysInReturnUntilHome(t *testing.T) {
 	s, attack, ai, movement, _, _ := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
 	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 12)
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 26, Y: 0, Z: 20}, 100)
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 26, Y: 0, Z: 20}, 100)
 
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
@@ -751,8 +752,8 @@ func TestAggressiveAIAttackedWhileReturningStaysInReturnUntilHome(t *testing.T) 
 	s.Events.Flush()
 
 	// Break leash to enter AIStateReturn.
-	playerTr, _ := ecs.Get[stage.Transform](s.ECS, playerID)
-	playerTr.Position = stage.Vec3{X: 33, Y: 0, Z: 20}
+	playerTr, _ := ecs.Get[spatial.Transform](s.ECS, playerID)
+	playerTr.Position = spatial.Vec3{X: 33, Y: 0, Z: 20}
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
 
@@ -762,7 +763,7 @@ func TestAggressiveAIAttackedWhileReturningStaysInReturnUntilHome(t *testing.T) 
 	}
 
 	// Non-lethal hit while returning reduces HP, does not re-engage, and preserves return path.
-	playerTr.Position = stage.Vec3{X: 21, Y: 0, Z: 20}
+	playerTr.Position = spatial.Vec3{X: 21, Y: 0, Z: 20}
 	s.Events.Emit(stage.DamageEvent{StageID: s.ID, Target: wolfID, Source: playerID, RawAmount: 10})
 	s.Events.Flush()
 
@@ -795,9 +796,9 @@ func TestAggressiveAIAttackedWhileReturningStaysInReturnUntilHome(t *testing.T) 
 func TestAggressiveAITargetDiesWhilePursuingReturnsHome(t *testing.T) {
 	s, attack, ai, movement, _, _ := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
 	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 26, Y: 0, Z: 20}, 100)
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 26, Y: 0, Z: 20}, 100)
 
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
@@ -837,7 +838,7 @@ func TestAggressiveAITargetDiesWhilePursuingReturnsHome(t *testing.T) {
 	if stateCmp.State != stage.AIStateIdle {
 		t.Fatalf("expected wolf to reach AIStateIdle at home, got %q", stateCmp.State)
 	}
-	wolfTr, _ := ecs.Get[stage.Transform](s.ECS, wolfID)
+	wolfTr, _ := ecs.Get[spatial.Transform](s.ECS, wolfID)
 	if d := distXZ(wolfTr.Position, origin.Position); d > 0.1 {
 		t.Fatalf("expected wolf returned to SpawnOrigin %v, got %v (dist=%.4f)", origin.Position, wolfTr.Position, d)
 	}
@@ -854,9 +855,9 @@ func TestAggressiveAITargetDiesWhilePursuingReturnsHome(t *testing.T) {
 func TestAggressiveAITargetRemovedReturnsHome(t *testing.T) {
 	s, attack, ai, movement, _, _ := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 4}
 	wolfID := spawnAggressiveCreature(s, origin.Position, "/creatures/wildlife/wolf", &origin, 8, 16)
-	playerID := spawnCombatPlayer(s, stage.Vec3{X: 26, Y: 0, Z: 20}, 100)
+	playerID := spawnCombatPlayer(s, spatial.Vec3{X: 26, Y: 0, Z: 20}, 100)
 
 	ai.Tick(s, 0.05)
 	s.Events.Flush()
@@ -896,13 +897,13 @@ func TestAggressiveAITargetRemovedReturnsHome(t *testing.T) {
 func TestAIOnCombatEndedTransitionsAggressiveAndDefensive(t *testing.T) {
 	s, _, ai, _, _, _ := newCombatTestStage(t)
 
-	origin := stage.SpawnOriginComponent{Position: stage.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
-	wolfID := spawnAggressiveCreature(s, stage.Vec3{X: 24, Y: 0, Z: 20}, "/creatures/wildlife/wolf", &origin, 8, 16)
+	origin := stage.SpawnOriginComponent{Position: spatial.Vec3{X: 20, Y: 0, Z: 20}, Radius: 5}
+	wolfID := spawnAggressiveCreature(s, spatial.Vec3{X: 24, Y: 0, Z: 20}, "/creatures/wildlife/wolf", &origin, 8, 16)
 	ecs.Set(s.ECS, wolfID, stage.AIStateComponent{State: stage.AIStateCombat})
 
-	ratID := spawnDefensiveCreature(s, stage.Vec3{X: 12, Y: 0, Z: 10}, stage.AIBehaviorDefensive, 15)
+	ratID := spawnDefensiveCreature(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, stage.AIBehaviorDefensive, 15)
 	ecs.Set(s.ECS, ratID, stage.AIStateComponent{State: stage.AIStateCombat})
-	ecs.Set(s.ECS, ratID, stage.MovementComponent{Speed: 2.5, Path: []stage.Vec3{{X: 15, Y: 0, Z: 10}}})
+	ecs.Set(s.ECS, ratID, stage.MovementComponent{Speed: 2.5, Path: []spatial.Vec3{{X: 15, Y: 0, Z: 10}}})
 
 	ai.OnCombatEnded(s, wolfID)
 	ai.OnCombatEnded(s, ratID)

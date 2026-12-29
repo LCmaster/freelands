@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
 
@@ -11,7 +12,7 @@ const moveSubstepLen = 0.25
 
 var movingQuery = ecs.NewQuery(
 	ecs.Comp[stage.MovementComponent](),
-	ecs.Comp[stage.Transform](),
+	ecs.Comp[spatial.Transform](),
 ).Without(
 	ecs.Comp[stage.DeathComponent](),
 )
@@ -37,7 +38,7 @@ func (m *Movement) Move(s *stage.Stage, entityID ecs.EntityID, x, z float64, tar
 		return stage.ErrCannotMove
 	}
 
-	tr, hasTr := ecs.Get[stage.Transform](s.ECS, entityID)
+	tr, hasTr := ecs.Get[spatial.Transform](s.ECS, entityID)
 	mc, hasMove := ecs.Get[stage.MovementComponent](s.ECS, entityID)
 	if !hasTr || !hasMove || mc.Speed <= 0 {
 		return stage.ErrCannotMove
@@ -45,7 +46,7 @@ func (m *Movement) Move(s *stage.Stage, entityID ecs.EntityID, x, z float64, tar
 
 	if s.NavGrid != nil {
 		surfID := resolveEntitySurface(s, entityID, tr.Position)
-		clamped := s.ClampPosition(stage.Vec3{X: x, Y: tr.Position.Y, Z: z})
+		clamped := s.ClampPosition(spatial.Vec3{X: x, Y: tr.Position.Y, Z: z})
 		waypoints, err := s.NavGrid.FindPath(tr.Position, surfID, clamped.X, clamped.Z, targetY)
 		if err != nil {
 			return err
@@ -57,7 +58,7 @@ func (m *Movement) Move(s *stage.Stage, entityID ecs.EntityID, x, z float64, tar
 	}
 
 	// Legacy flat stages preserve straight-line clamped movement.
-	dest := s.ClampPosition(stage.Vec3{
+	dest := s.ClampPosition(spatial.Vec3{
 		X: x,
 		Y: tr.Position.Y,
 		Z: z,
@@ -66,12 +67,12 @@ func (m *Movement) Move(s *stage.Stage, entityID ecs.EntityID, x, z float64, tar
 		return stage.ErrCannotMove
 	}
 	mc.Waypoints = nil
-	mc.Path = []stage.Vec3{dest}
+	mc.Path = []spatial.Vec3{dest}
 	mc.NextWaypoint = 0
 	return nil
 }
 
-func resolveEntitySurface(s *stage.Stage, entityID ecs.EntityID, pos stage.Vec3) int {
+func resolveEntitySurface(s *stage.Stage, entityID ecs.EntityID, pos spatial.Vec3) int {
 	if sc, ok := ecs.Get[stage.TraversalSurfaceComponent](s.ECS, entityID); ok {
 		return sc.SurfaceID
 	}
@@ -95,7 +96,7 @@ func (m *Movement) Tick(s *stage.Stage, dt float64) {
 		if mc.Speed <= 0 {
 			continue
 		}
-		tr, _ := ecs.Get[stage.Transform](s.ECS, id)
+		tr, _ := ecs.Get[spatial.Transform](s.ECS, id)
 
 		if len(mc.Waypoints) > 0 {
 			tickWaypoints(s, id, mc, tr, dt)
@@ -134,7 +135,7 @@ func (m *Movement) Tick(s *stage.Stage, dt float64) {
 	}
 }
 
-func tickWaypoints(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComponent, tr *stage.Transform, dt float64) {
+func tickWaypoints(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComponent, tr *spatial.Transform, dt float64) {
 	remaining := mc.Speed * dt
 	for remaining > 0 && mc.NextWaypoint < len(mc.Waypoints) {
 		wp := mc.Waypoints[mc.NextWaypoint]
@@ -150,7 +151,7 @@ func tickWaypoints(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComp
 					nextY = sy
 				}
 			}
-			tr.Position = stage.Vec3{X: wp.Pos.X, Y: nextY, Z: wp.Pos.Z}
+			tr.Position = spatial.Vec3{X: wp.Pos.X, Y: nextY, Z: wp.Pos.Z}
 			if distXZ > 1e-5 {
 				tr.LookAt(tr.Position)
 			}
@@ -167,7 +168,7 @@ func tickWaypoints(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComp
 					nextY = sy
 				}
 			}
-			nextPos := stage.Vec3{X: nx, Y: nextY, Z: nz}
+			nextPos := spatial.Vec3{X: nx, Y: nextY, Z: nz}
 			tr.LookAt(nextPos)
 			tr.Position = nextPos
 			remaining -= step
@@ -180,7 +181,7 @@ func tickWaypoints(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComp
 	}
 }
 
-func isFiniteVec3(v stage.Vec3) bool {
+func isFiniteVec3(v spatial.Vec3) bool {
 	return !math.IsNaN(v.X) && !math.IsInf(v.X, 0) &&
 		!math.IsNaN(v.Y) && !math.IsInf(v.Y, 0) &&
 		!math.IsNaN(v.Z) && !math.IsInf(v.Z, 0)

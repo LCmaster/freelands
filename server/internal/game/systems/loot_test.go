@@ -7,6 +7,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -37,7 +38,7 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 		t.Fatal("expected wolf entity in forest")
 	}
 
-	wolfTr, _ := ecs.Get[stage.Transform](forest.ECS, wolfID)
+	wolfTr, _ := ecs.Get[spatial.Transform](forest.ECS, wolfID)
 	playerID := forest.SpawnEntity(uuid.New(), "Looter", stage.EntityPlayer, "", *wolfTr)
 	ecs.Set(forest.ECS, playerID, stage.InventoryComponent{Slots: make([]stage.ItemEntry, 2)})
 
@@ -213,12 +214,12 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 	town.AddPlayer(p, stage.DefaultSpawnPoint)
 
 	// Static crate nearby must NOT absorb dropped player items.
-	crateID := town.SpawnEntity(uuid.New(), "Crate", stage.EntityObject, "", stage.NewTransform(stage.Vec3{X: 20, Z: 20}))
+	crateID := town.SpawnEntity(uuid.New(), "Crate", stage.EntityObject, "", spatial.NewTransform(spatial.Vec3{X: 20, Z: 20}))
 	ecs.Set(town.ECS, crateID, stage.InteractableComponent{Action: stage.ActionContainerOpen, Label: "Search Crate", Range: 3.0})
 	ecs.Set(town.ECS, crateID, stage.LootContainerComponent{Name: "Crate", Items: nil})
 
 	invPtr, _ := ecs.Get[stage.InventoryComponent](town.ECS, p.EntityID)
-	ecs.Set(town.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 20, Z: 20}))
+	ecs.Set(town.ECS, p.EntityID, spatial.NewTransform(spatial.Vec3{X: 20, Z: 20}))
 
 	now := time.Unix(4000, 0).UTC()
 	loot := &Loot{Now: func() time.Time { return now }}
@@ -236,7 +237,7 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 	}
 
 	// Move slightly within gather radius (<= 1.5m), drop 3 of 7 rat tails -> gathers into same bag!
-	ecs.Set(town.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 20.8, Z: 20.5}))
+	ecs.Set(town.ECS, p.EntityID, spatial.NewTransform(spatial.Vec3{X: 20.8, Z: 20.5}))
 	res2, _, err := loot.DropFromInventory(town, p, 1, 3)
 	if err != nil || res2.BagID != res1.BagID || invPtr.Slots[1].Quantity != 4 {
 		t.Fatalf("expected partial tail drop to gather into bag %s, got res=%+v err=%v slot1=%+v", res1.BagID, res2, err, invPtr.Slots[1])
@@ -257,7 +258,7 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 	}
 
 	// Move far (> 1.5m away) and drop gold coins -> creates a distinct second Loot Bag.
-	ecs.Set(town.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 25, Z: 25}))
+	ecs.Set(town.ECS, p.EntityID, spatial.NewTransform(spatial.Vec3{X: 25, Z: 25}))
 	resFar, _, err := loot.DropFromInventory(town, p, 2, 10)
 	if err != nil || resFar.BagID == uuid.Nil || resFar.BagID == res1.BagID || invPtr.Slots[2].Quantity != 15 {
 		t.Fatalf("expected second distinct bag at far location, got res=%+v bag1=%s err=%v slot2=%+v", resFar, res1.BagID, err, invPtr.Slots[2])
@@ -278,7 +279,7 @@ func TestDropFromInventoryGatheringSplittingIdentityAndRollback(t *testing.T) {
 	}
 
 	// Undo on a brand new bag removes the newly spawned bag cleanly.
-	ecs.Set(town.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 30, Z: 30}))
+	ecs.Set(town.ECS, p.EntityID, spatial.NewTransform(spatial.Vec3{X: 30, Z: 30}))
 	_, undoNewBag, err := loot.DropFromInventory(town, p, 2, 5)
 	if err != nil {
 		t.Fatalf("DropFromInventory(new bag) failed: %v", err)

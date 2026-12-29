@@ -11,6 +11,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
@@ -24,16 +25,16 @@ func TestStoreAndQuery(t *testing.T) {
 	e2 := store.CreateEntity(uuid.Nil)
 	e3 := store.CreateEntity(uuid.Nil)
 
-	ecs.Set(store, e1, stage.Transform{Position: stage.Vec3{X: 1}})
+	ecs.Set(store, e1, spatial.Transform{Position: spatial.Vec3{X: 1}})
 	ecs.Set(store, e1, stage.MovementComponent{Speed: 5})
 
-	ecs.Set(store, e2, stage.Transform{Position: stage.Vec3{X: 2}})
+	ecs.Set(store, e2, spatial.Transform{Position: spatial.Vec3{X: 2}})
 	ecs.Set(store, e2, stage.MovementComponent{Speed: 3})
 	ecs.Set(store, e2, stage.DoorComponent{IsOpen: false})
 
-	ecs.Set(store, e3, stage.Transform{Position: stage.Vec3{X: 3}})
+	ecs.Set(store, e3, spatial.Transform{Position: spatial.Vec3{X: 3}})
 
-	qMove := ecs.NewQuery(ecs.Comp[stage.MovementComponent](), ecs.Comp[stage.Transform]())
+	qMove := ecs.NewQuery(ecs.Comp[stage.MovementComponent](), ecs.Comp[spatial.Transform]())
 	gotMove := qMove.Collect(store)
 	if len(gotMove) != 2 || !slices.Contains(gotMove, e1) || !slices.Contains(gotMove, e2) {
 		t.Fatalf("expected [e1, e2], got %v", gotMove)
@@ -217,7 +218,7 @@ func TestInnCellarCatalogAndRatSpawns(t *testing.T) {
 		if !ok || mc.Speed != 2.5 {
 			t.Fatalf("expected rat %s to have movement speed 2.5, got %+v", id, mc)
 		}
-		tr, ok := ecs.Get[stage.Transform](cellar.ECS, id)
+		tr, ok := ecs.Get[spatial.Transform](cellar.ECS, id)
 		if !ok || tr.Position.X < 0 || tr.Position.X > float64(cellar.Width) || tr.Position.Z < 0 || tr.Position.Z > float64(cellar.Height) {
 			t.Fatalf("expected rat %s inside stage bounds, got %+v", id, tr)
 		}
@@ -379,7 +380,7 @@ func TestPopulateAttachesSpawnOriginAndRespectsBounds(t *testing.T) {
 				t.Fatalf("%s: SpawnOrigin.Position %v not in source.Locations %v", slug, origin.Position, source.Locations)
 			}
 
-			tr, ok := ecs.Get[stage.Transform](s.ECS, id)
+			tr, ok := ecs.Get[spatial.Transform](s.ECS, id)
 			if !ok {
 				t.Fatalf("%s: missing Transform on creature %s", slug, id)
 			}
@@ -406,8 +407,8 @@ func TestAddAndRemovePlayerEntityLifecycle(t *testing.T) {
 		Width:   40,
 		Height:  40,
 		Players: make(map[character.CharacterID]*stage.Player),
-		SpawnPoints: map[stage.SpawnPointID]stage.Transform{
-			stage.DefaultSpawnPoint: {Position: stage.Vec3{X: 10, Z: 10}},
+		SpawnPoints: map[stage.SpawnPointID]spatial.Transform{
+			stage.DefaultSpawnPoint: {Position: spatial.Vec3{X: 10, Z: 10}},
 		},
 		ECS:    ecs.NewStore(),
 		Events: stage.NewEventBus(),
@@ -456,7 +457,7 @@ func TestAddAndRemovePlayerEntityLifecycle(t *testing.T) {
 
 func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
-	s.SetSpawnPoint(stage.DefaultSpawnPoint, stage.NewTransform(stage.Vec3{X: 10, Z: 10}))
+	s.SetSpawnPoint(stage.DefaultSpawnPoint, spatial.NewTransform(spatial.Vec3{X: 10, Z: 10}))
 
 	for _, tc := range []struct {
 		attr        character.CharacterAttributes
@@ -563,8 +564,8 @@ func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 
 func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
-	s.SetSpawnPoint(stage.DefaultSpawnPoint, stage.NewTransform(stage.Vec3{X: 5, Z: 5}))
-	s.SetSpawnPoint("alt", stage.NewTransform(stage.Vec3{X: 25, Z: 30}))
+	s.SetSpawnPoint(stage.DefaultSpawnPoint, spatial.NewTransform(spatial.Vec3{X: 5, Z: 5}))
+	s.SetSpawnPoint("alt", spatial.NewTransform(spatial.Vec3{X: 25, Z: 30}))
 
 	ch, err := character.NewCharacter(
 		character.AccountID(uuid.New()),
@@ -595,12 +596,12 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	damaged := stage.HealthComponent{Current: 70, Maximum: 125}
 	p.Health = damaged
 	ecs.Set(s.ECS, eid, damaged)
-	ecs.Set(s.ECS, eid, stage.MovementComponent{Speed: 6.5, Path: []stage.Vec3{{X: 1, Z: 1}}})
+	ecs.Set(s.ECS, eid, stage.MovementComponent{Speed: 6.5, Path: []spatial.Vec3{{X: 1, Z: 1}}})
 
 	if err := s.RespawnPlayer(p, "alt"); err != nil {
 		t.Fatalf("living RespawnPlayer failed: %v", err)
 	}
-	tr, _ := ecs.Get[stage.Transform](s.ECS, eid)
+	tr, _ := ecs.Get[spatial.Transform](s.ECS, eid)
 	if tr.Position.X != 25 || tr.Position.Z != 30 {
 		t.Fatalf("expected living relocation to (25, 30), got %+v", tr.Position)
 	}
@@ -631,7 +632,7 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	if ecs.Has[stage.DeathComponent](s.ECS, eid) {
 		t.Fatal("expected DeathComponent removed after RespawnPlayer")
 	}
-	tr, _ = ecs.Get[stage.Transform](s.ECS, eid)
+	tr, _ = ecs.Get[spatial.Transform](s.ECS, eid)
 	if tr.Position.X != 5 || tr.Position.Z != 5 {
 		t.Fatalf("expected dead respawn at (5, 5), got %+v", tr.Position)
 	}
@@ -662,7 +663,7 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	}
 
 	// Missing transform error case.
-	ecs.Remove[stage.Transform](s.ECS, eid)
+	ecs.Remove[spatial.Transform](s.ECS, eid)
 	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err == nil {
 		t.Fatal("expected error when player entity transform is missing")
 	}
@@ -888,7 +889,7 @@ func TestStageLoadItemValidationErrors(t *testing.T) {
 
 func TestAddPlayerAttachesDisciplinesComponent(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 20, 20, nil, nil)
-	s.SpawnPoints[stage.DefaultSpawnPoint] = stage.Transform{Position: stage.Vec3{X: 5, Y: 0, Z: 5}}
+	s.SpawnPoints[stage.DefaultSpawnPoint] = spatial.Transform{Position: spatial.Vec3{X: 5, Y: 0, Z: 5}}
 
 	ch, err := character.NewCharacter(
 		character.AccountID(uuid.New()),

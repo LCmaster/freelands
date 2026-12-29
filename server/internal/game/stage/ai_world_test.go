@@ -7,60 +7,27 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
 )
 
-func buildFlatTestNavGrid(minX, maxX, minZ, maxZ float64, blockers ...StaticCollider) *NavGrid {
-	tris := []Tri3{
-		newTri3(Vec3{X: minX, Y: 0, Z: minZ}, Vec3{X: minX, Y: 0, Z: maxZ}, Vec3{X: maxX, Y: 0, Z: maxZ}),
-		newTri3(Vec3{X: minX, Y: 0, Z: minZ}, Vec3{X: maxX, Y: 0, Z: maxZ}, Vec3{X: maxX, Y: 0, Z: minZ}),
-	}
-	grid := make(map[gridKey][]int)
-	for ti, tri := range tris {
-		x0 := int(math.Floor(tri.MinX / traversalGridCellSize))
-		x1 := int(math.Floor(tri.MaxX / traversalGridCellSize))
-		z0 := int(math.Floor(tri.MinZ / traversalGridCellSize))
-		z1 := int(math.Floor(tri.MaxZ / traversalGridCellSize))
-		for gz := z0; gz <= z1; gz++ {
-			for gx := x0; gx <= x1; gx++ {
-				k := gridKey{X: gx, Z: gz}
-				grid[k] = append(grid[k], ti)
-			}
-		}
-	}
-	trv := &TraversalWorld{
-		Surfaces: []TraversalSurface{
-			{
-				ID:        0,
-				Name:      "flat_ground",
-				MinX:      minX,
-				MaxX:      maxX,
-				MinZ:      minZ,
-				MaxZ:      maxZ,
-				MinY:      0,
-				MaxY:      0,
-				Triangles: tris,
-				cellSize:  traversalGridCellSize,
-				grid:      grid,
-			},
-		},
-		byName: map[string]int{"flat_ground": 0},
-	}
-	var col *CollisionWorld
+func buildFlatTestNavGrid(minX, maxX, minZ, maxZ float64, blockers ...spatial.StaticCollider) *spatial.NavGrid {
+	trv := spatial.NewFlatTraversalWorld("flat_ground", minX, maxX, minZ, maxZ, 0)
+	var col *spatial.CollisionWorld
 	if len(blockers) > 0 {
-		col = &CollisionWorld{Colliders: blockers, BoxCount: len(blockers)}
+		col = &spatial.CollisionWorld{Colliders: blockers, BoxCount: len(blockers)}
 	}
-	return BuildNavGrid(trv, col)
+	return spatial.BuildNavGrid(trv, col)
 }
 
-func makeBoxCollider(name string, center, half Vec3) StaticCollider {
-	return StaticCollider{
+func makeBoxCollider(name string, center, half spatial.Vec3) spatial.StaticCollider {
+	return spatial.StaticCollider{
 		Name:        name,
-		Shape:       CollisionShapeBox,
+		Shape:       spatial.CollisionShapeBox,
 		WorldPos:    center,
-		Rotation:    QuatIdentity(),
-		InvRotation: QuatIdentity(),
+		Rotation:    spatial.QuatIdentity(),
+		InvRotation: spatial.QuatIdentity(),
 		HalfExtents: half,
 		MinX:        center.X - half.X,
 		MaxX:        center.X + half.X,
@@ -73,13 +40,13 @@ func makeBoxCollider(name string, center, half Vec3) StaticCollider {
 
 func TestBuildAIWorld_AutoSnapAndSlots(t *testing.T) {
 	nav := buildFlatTestNavGrid(-10, 10, -10, 10)
-	bounds := StageBounds{MinX: -10, MaxX: 10, MinZ: -10, MaxZ: 10}
+	bounds := spatial.Bounds{MinX: -10, MaxX: 10, MinZ: -10, MaxZ: 10}
 	yaw := 90.0
 
 	world, err := BuildAIWorld(
 		map[string]PointOfInterestDef{
 			"plaza_well": {
-				Position:      Vec3{X: 0.2, Y: 0.8, Z: -0.1}, // offset vertically & slightly horizontally
+				Position:      spatial.Vec3{X: 0.2, Y: 0.8, Z: -0.1}, // offset vertically & slightly horizontally
 				FacingYaw:     &yaw,
 				Tags:          []string{"plaza", "civic", "plaza"},
 				Capacity:      3,
@@ -88,7 +55,7 @@ func TestBuildAIWorld_AutoSnapAndSlots(t *testing.T) {
 				DwellMax:      Duration(5 * time.Second),
 			},
 			"edge_snap": {
-				Position: Vec3{X: 10.4, Y: 0.0, Z: 0.0}, // outside maxX=10, but within 1.0m of walkable cell
+				Position: spatial.Vec3{X: 10.4, Y: 0.0, Z: 0.0}, // outside maxX=10, but within 1.0m of walkable cell
 				Tags:     []string{"edge"},
 			},
 		},
@@ -97,7 +64,7 @@ func TestBuildAIWorld_AutoSnapAndSlots(t *testing.T) {
 				Mode: "loop",
 				Stops: []PatrolStopDef{
 					{POIID: "plaza_well"},
-					{Position: &Vec3{X: 4.0, Y: 0.5, Z: 2.0}},
+					{Position: &spatial.Vec3{X: 4.0, Y: 0.5, Z: 2.0}},
 				},
 			},
 		},
@@ -169,12 +136,12 @@ func TestBuildAIWorld_AutoSnapAndSlots(t *testing.T) {
 }
 
 func TestBuildAIWorld_ValidationErrors(t *testing.T) {
-	nav := buildFlatTestNavGrid(-5, 5, -5, 5, makeBoxCollider("wall", Vec3{X: 0, Y: 1, Z: 0}, Vec3{X: 2.0, Y: 2.0, Z: 2.0}))
-	bounds := StageBounds{MinX: -5, MaxX: 5, MinZ: -5, MaxZ: 5}
+	nav := buildFlatTestNavGrid(-5, 5, -5, 5, makeBoxCollider("wall", spatial.Vec3{X: 0, Y: 1, Z: 0}, spatial.Vec3{X: 2.0, Y: 2.0, Z: 2.0}))
+	bounds := spatial.Bounds{MinX: -5, MaxX: 5, MinZ: -5, MaxZ: 5}
 
 	t.Run("outside snap radius", func(t *testing.T) {
 		_, err := BuildAIWorld(map[string]PointOfInterestDef{
-			"far": {Position: Vec3{X: 20, Y: 0, Z: 0}},
+			"far": {Position: spatial.Vec3{X: 20, Y: 0, Z: 0}},
 		}, nil, nav, bounds)
 		if err == nil {
 			t.Fatal("expected error for POI > 1.0m from walkable cell")
@@ -183,7 +150,7 @@ func TestBuildAIWorld_ValidationErrors(t *testing.T) {
 
 	t.Run("inside collider", func(t *testing.T) {
 		_, err := BuildAIWorld(map[string]PointOfInterestDef{
-			"blocked": {Position: Vec3{X: 0, Y: 0, Z: 0}},
+			"blocked": {Position: spatial.Vec3{X: 0, Y: 0, Z: 0}},
 		}, nil, nav, bounds)
 		if err == nil {
 			t.Fatal("expected error for POI deep inside collider")
@@ -192,7 +159,7 @@ func TestBuildAIWorld_ValidationErrors(t *testing.T) {
 
 	t.Run("unknown poi_id in route", func(t *testing.T) {
 		_, err := BuildAIWorld(nil, map[string]PatrolRouteDef{
-			"r": {Stops: []PatrolStopDef{{POIID: "missing"}, {Position: &Vec3{X: 3, Y: 0, Z: 3}}}},
+			"r": {Stops: []PatrolStopDef{{POIID: "missing"}, {Position: &spatial.Vec3{X: 3, Y: 0, Z: 3}}}},
 		}, nav, bounds)
 		if err == nil {
 			t.Fatal("expected error for unknown poi_id")
@@ -201,7 +168,7 @@ func TestBuildAIWorld_ValidationErrors(t *testing.T) {
 
 	t.Run("fewer than 2 stops", func(t *testing.T) {
 		_, err := BuildAIWorld(nil, map[string]PatrolRouteDef{
-			"r": {Stops: []PatrolStopDef{{Position: &Vec3{X: 3, Y: 0, Z: 3}}}},
+			"r": {Stops: []PatrolStopDef{{Position: &spatial.Vec3{X: 3, Y: 0, Z: 3}}}},
 		}, nav, bounds)
 		if err == nil {
 			t.Fatal("expected error for < 2 stops")
@@ -210,7 +177,7 @@ func TestBuildAIWorld_ValidationErrors(t *testing.T) {
 
 	t.Run("invalid patrol mode", func(t *testing.T) {
 		_, err := BuildAIWorld(nil, map[string]PatrolRouteDef{
-			"r": {Mode: "zigzag", Stops: []PatrolStopDef{{Position: &Vec3{X: 3, Y: 0, Z: 3}}, {Position: &Vec3{X: -3, Y: 0, Z: -3}}}},
+			"r": {Mode: "zigzag", Stops: []PatrolStopDef{{Position: &spatial.Vec3{X: 3, Y: 0, Z: 3}}, {Position: &spatial.Vec3{X: -3, Y: 0, Z: -3}}}},
 		}, nav, bounds)
 		if err == nil {
 			t.Fatal("expected error for invalid patrol mode")

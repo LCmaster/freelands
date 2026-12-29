@@ -10,6 +10,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/LCmaster/freelands/server/internal/quest"
@@ -75,7 +76,7 @@ type SpawnSource struct {
 	Archetype       string
 	Name            string
 	RespawnInterval time.Duration
-	Locations       []Vec3
+	Locations       []spatial.Vec3
 	Components      map[string]json.RawMessage
 }
 
@@ -107,65 +108,22 @@ type NPC struct {
 	Name        string
 }
 
-type StageBounds struct {
-	MinX float64
-	MaxX float64
-	MinZ float64
-	MaxZ float64
-}
-
-func (b StageBounds) IsValid() bool {
-	return b.MinX < b.MaxX && b.MinZ < b.MaxZ
-}
-
-func (b StageBounds) Clamp(pos Vec3) Vec3 {
-	if !b.IsValid() {
-		return pos
-	}
-	pos.X = math.Max(b.MinX, math.Min(pos.X, b.MaxX))
-	pos.Z = math.Max(b.MinZ, math.Min(pos.Z, b.MaxZ))
-	return pos
-}
-
-func (b StageBounds) Contains(pos Vec3) bool {
-	if !b.IsValid() {
-		return true
-	}
-	return pos.X >= b.MinX && pos.X <= b.MaxX && pos.Z >= b.MinZ && pos.Z <= b.MaxZ
-}
-
-func (b StageBounds) Inset(margin float64) StageBounds {
-	if margin <= 0 || !b.IsValid() {
-		return b
-	}
-	halfX := (b.MaxX - b.MinX) * 0.5
-	halfZ := (b.MaxZ - b.MinZ) * 0.5
-	mx := math.Min(margin, halfX)
-	mz := math.Min(margin, halfZ)
-	return StageBounds{
-		MinX: b.MinX + mx,
-		MaxX: b.MaxX - mx,
-		MinZ: b.MinZ + mz,
-		MaxZ: b.MaxZ - mz,
-	}
-}
-
 type Stage struct {
 	ID           StageID
 	Slug         string
 	Name         string
 	Width        float32
 	Height       float32
-	Bounds       StageBounds
+	Bounds       spatial.Bounds
 	VisualAsset  string
 	AssetDir     string
-	Collision    *CollisionWorld
-	Traversal    *TraversalWorld
-	NavGrid      *NavGrid
+	Collision    *spatial.CollisionWorld
+	Traversal    *spatial.TraversalWorld
+	NavGrid      *spatial.NavGrid
 	AI           *AIWorld
 	NPCs         map[NPCID]*NPC
 	Players      map[character.CharacterID]*Player
-	SpawnPoints  map[SpawnPointID]Transform
+	SpawnPoints  map[SpawnPointID]spatial.Transform
 	SpawnSources []*SpawnSource
 
 	ECS         *ecs.Store
@@ -179,9 +137,9 @@ func New(id StageID, slug, name string, width, height float32, archetypes map[st
 	if id.IsNil() {
 		id = NewStageID()
 	}
-	var bounds StageBounds
+	var bounds spatial.Bounds
 	if width > 0 && height > 0 {
-		bounds = StageBounds{
+		bounds = spatial.Bounds{
 			MinX: 0,
 			MaxX: float64(width),
 			MinZ: 0,
@@ -197,7 +155,7 @@ func New(id StageID, slug, name string, width, height float32, archetypes map[st
 		Bounds:       bounds,
 		NPCs:         make(map[NPCID]*NPC),
 		Players:      make(map[character.CharacterID]*Player),
-		SpawnPoints:  make(map[SpawnPointID]Transform),
+		SpawnPoints:  make(map[SpawnPointID]spatial.Transform),
 		SpawnSources: make([]*SpawnSource, 0),
 		ECS:          ecs.NewStore(),
 		Events:       NewEventBus(),
@@ -214,7 +172,7 @@ func (s *Stage) PlayerCount() int {
 	return len(s.Players)
 }
 
-func (s *Stage) ClampPosition(pos Vec3) Vec3 {
+func (s *Stage) ClampPosition(pos spatial.Vec3) spatial.Vec3 {
 	if s.Bounds.IsValid() {
 		return s.Bounds.Clamp(pos)
 	}
@@ -227,7 +185,7 @@ func (s *Stage) ClampPosition(pos Vec3) Vec3 {
 	return pos
 }
 
-func (s *Stage) IsInBounds(pos Vec3) bool {
+func (s *Stage) IsInBounds(pos spatial.Vec3) bool {
 	if s.Bounds.IsValid() {
 		return s.Bounds.Contains(pos)
 	}
@@ -240,15 +198,15 @@ func (s *Stage) IsInBounds(pos Vec3) bool {
 	return true
 }
 
-func (s *Stage) SetSpawnPoint(id SpawnPointID, tr Transform) {
+func (s *Stage) SetSpawnPoint(id SpawnPointID, tr spatial.Transform) {
 	tr.Rotation = tr.Rotation.Normalize()
-	if tr.Scale == (Vec3{}) {
-		tr.Scale = Vec3{X: 1, Y: 1, Z: 1}
+	if tr.Scale == (spatial.Vec3{}) {
+		tr.Scale = spatial.Vec3{X: 1, Y: 1, Z: 1}
 	}
 	s.SpawnPoints[id] = tr
 }
 
-func (s *Stage) ResolveSpawnPoint(id SpawnPointID) Transform {
+func (s *Stage) ResolveSpawnPoint(id SpawnPointID) spatial.Transform {
 	if id != "" {
 		if tr, ok := s.SpawnPoints[id]; ok {
 			return tr
@@ -257,7 +215,7 @@ func (s *Stage) ResolveSpawnPoint(id SpawnPointID) Transform {
 	if tr, ok := s.SpawnPoints[DefaultSpawnPoint]; ok {
 		return tr
 	}
-	return NewTransform(Vec3{})
+	return spatial.NewTransform(spatial.Vec3{})
 }
 
 func (s *Stage) SetSpawnSource(def SpawnSourceDefinition) {
@@ -268,24 +226,24 @@ func (s *Stage) SetSpawnSource(def SpawnSourceDefinition) {
 		Name:            def.Name,
 		Archetype:       def.ArchetypeID,
 		RespawnInterval: time.Duration(def.RespawnInterval),
-		Locations:       append([]Vec3(nil), def.Locations...),
+		Locations:       append([]spatial.Vec3(nil), def.Locations...),
 		Components:      def.Components,
 	})
 }
 
-func (s *Stage) ResolveSpawnLocation(arch string, id int) (Transform, bool) {
+func (s *Stage) ResolveSpawnLocation(arch string, id int) (spatial.Transform, bool) {
 	if id < 0 {
-		return Transform{}, false
+		return spatial.Transform{}, false
 	}
 	for _, src := range s.SpawnSources {
 		if src != nil && src.Archetype == arch && id < len(src.Locations) {
-			return NewTransform(src.Locations[id]), true
+			return spatial.NewTransform(src.Locations[id]), true
 		}
 	}
-	return Transform{}, false
+	return spatial.Transform{}, false
 }
 
-func (s *Stage) ResolveRandomSpawnLocation(arch string) (Transform, bool) {
+func (s *Stage) ResolveRandomSpawnLocation(arch string) (spatial.Transform, bool) {
 	var matching []*SpawnSource
 	for _, src := range s.SpawnSources {
 		if src != nil && src.Archetype == arch && len(src.Locations) > 0 {
@@ -293,13 +251,13 @@ func (s *Stage) ResolveRandomSpawnLocation(arch string) (Transform, bool) {
 		}
 	}
 	if len(matching) == 0 {
-		return Transform{}, false
+		return spatial.Transform{}, false
 	}
 	chosen := matching[rand.IntN(len(matching))]
-	return NewTransform(chosen.Locations[rand.IntN(len(chosen.Locations))]), true
+	return spatial.NewTransform(chosen.Locations[rand.IntN(len(chosen.Locations))]), true
 }
 
-func (s *Stage) SpawnEntity(id ecs.EntityID, name string, kind EntityKind, archetypeID string, tr Transform) ecs.EntityID {
+func (s *Stage) SpawnEntity(id ecs.EntityID, name string, kind EntityKind, archetypeID string, tr spatial.Transform) ecs.EntityID {
 	id = s.ECS.CreateEntity(id)
 	idCmp := ecs.Set(s.ECS, id, IdentityComponent{
 		Kind:        kind,
@@ -312,7 +270,7 @@ func (s *Stage) SpawnEntity(id ecs.EntityID, name string, kind EntityKind, arche
 	return id
 }
 
-func (s *Stage) SpawnItem(id ecs.EntityID, name string, def item.ItemDefinition, quantity int32, tr Transform) ecs.EntityID {
+func (s *Stage) SpawnItem(id ecs.EntityID, name string, def item.ItemDefinition, quantity int32, tr spatial.Transform) ecs.EntityID {
 	if name == "" {
 		name = def.Name
 	}
@@ -394,16 +352,16 @@ func (s *Stage) RemoveEntity(id ecs.EntityID) {
 	s.ECS.DestroyEntity(id)
 }
 
-func (s *Stage) WorldTransform(id ecs.EntityID) (Transform, bool) {
-	trPtr, ok := ecs.Get[Transform](s.ECS, id)
+func (s *Stage) WorldTransform(id ecs.EntityID) (spatial.Transform, bool) {
+	trPtr, ok := ecs.Get[spatial.Transform](s.ECS, id)
 	if !ok {
-		return Transform{}, false
+		return spatial.Transform{}, false
 	}
 
 	tr := *trPtr
 	h, hasHier := ecs.Get[HierarchyComponent](s.ECS, id)
 	for depth := 0; hasHier && h.Parent != uuid.Nil && depth < 32; depth++ {
-		parentTr, ok := ecs.Get[Transform](s.ECS, h.Parent)
+		parentTr, ok := ecs.Get[spatial.Transform](s.ECS, h.Parent)
 		if !ok {
 			break
 		}
@@ -413,7 +371,7 @@ func (s *Stage) WorldTransform(id ecs.EntityID) (Transform, bool) {
 	return tr, true
 }
 
-func (s *Stage) AddNPC(npc *NPC, transform Transform) ecs.EntityID {
+func (s *Stage) AddNPC(npc *NPC, transform spatial.Transform) ecs.EntityID {
 	if npc == nil {
 		return uuid.Nil
 	}
@@ -529,7 +487,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) ecs.EntityID {
 
 var contemplationQuery = ecs.NewQuery(
 	ecs.Comp[ContemplationComponent](),
-	ecs.Comp[Transform](),
+	ecs.Comp[spatial.Transform](),
 )
 
 // IsAtPlaceOfContemplation reports whether entityID is within the radius of any
@@ -577,7 +535,7 @@ func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {
 	if entityID == uuid.Nil || !s.ECS.HasEntity(entityID) {
 		return fmt.Errorf("stage: player entity not found")
 	}
-	if _, hasTr := ecs.Get[Transform](s.ECS, entityID); !hasTr {
+	if _, hasTr := ecs.Get[spatial.Transform](s.ECS, entityID); !hasTr {
 		return fmt.Errorf("stage: player entity transform not found")
 	}
 
@@ -693,7 +651,7 @@ func (s *Stage) ResolveInteractable(actorID, targetID ecs.EntityID, expectedActi
 
 	dx := targetTr.Position.X - actorTr.Position.X
 	dz := targetTr.Position.Z - actorTr.Position.Z
-	dist := Vec3{X: dx, Z: dz}.Length()
+	dist := spatial.Vec3{X: dx, Z: dz}.Length()
 	if dist > ic.Range+interactRangeTolerance || math.Abs(targetTr.Position.Y-actorTr.Position.Y) > MaxInteractElevationDelta {
 		return fmt.Errorf("%w: target is out of range", ErrOutOfRange)
 	}
@@ -769,11 +727,11 @@ func (s *Stage) RecalculateCharacterStats(id ecs.EntityID, baseAttrs character.C
 
 const maxRadiusSampleAttempts = 8
 
-func (s *Stage) RandomPointInRadius(center Vec3, radius int32) Vec3 {
+func (s *Stage) RandomPointInRadius(center spatial.Vec3, radius int32) spatial.Vec3 {
 	if radius <= 0 {
 		return s.ClampPosition(center)
 	}
-	var pt Vec3
+	var pt spatial.Vec3
 	for range maxRadiusSampleAttempts {
 		pt = RandomPointInRadius(center, radius).Position
 		pt.Y = center.Y
@@ -834,7 +792,7 @@ func (s *Stage) SpawnFromSource(sourceIdx int) (ecs.EntityID, error) {
 	}
 
 	loc := source.Locations[rand.IntN(len(source.Locations))]
-	spawnTr := NewTransform(s.RandomPointInRadius(loc, source.Radius))
+	spawnTr := spatial.NewTransform(s.RandomPointInRadius(loc, source.Radius))
 	entityID := s.SpawnEntity(uuid.New(), source.Name, archDef.Kind, source.Archetype, spawnTr)
 	ecs.Set(s.ECS, entityID, SpawnOriginComponent{
 		Position:        loc,
@@ -881,9 +839,9 @@ func (s *Stage) Populate() error {
 	return nil
 }
 
-func RandomPointInRadius(center Vec3, radius int32) Transform {
+func RandomPointInRadius(center spatial.Vec3, radius int32) spatial.Transform {
 	angle := rand.Float64() * 2 * math.Pi
 	distance := math.Sqrt(rand.Float64()) * float64(radius)
 
-	return NewTransform(Vec3{X: center.X + distance*math.Cos(angle), Z: center.Z + distance*math.Sin(angle)})
+	return spatial.NewTransform(spatial.Vec3{X: center.X + distance*math.Cos(angle), Z: center.Z + distance*math.Sin(angle)})
 }

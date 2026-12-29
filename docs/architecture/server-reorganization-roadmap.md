@@ -87,17 +87,18 @@ Extract the pure, zero-dependency ECS foundation into `server/internal/game/ecs`
 
 Extract 3D math, transforms, bounds, collision, traversal, and navgrid into `server/internal/game/spatial` (depends only on `ecs` + `gltf`).
 
-- [ ] Create `server/internal/game/spatial/`:
-  - [ ] `vec3.go` (`Vec3` + vector math)
-  - [ ] `transform.go` (`Quat`, `Transform`, `NewTransform`)
-  - [ ] `bounds.go` (`Bounds` extracted from `StageBounds`)
-  - [ ] `collision.go` (moved from `stage/collision.go`)
-  - [ ] `traversal.go` (moved from `stage/traversal.go`)
-  - [ ] `navgrid.go` (moved from `stage/navgrid.go`)
-- [ ] Move `collision_test.go`, `traversal_test.go`, and `navgrid_test.go` into `server/internal/game/spatial/`.
-- [ ] Migrate all callers across `server/internal/game/stage/`, `server/internal/game/systems/`, and `server/internal/game/` from `stage.{Vec3,Quat,Transform,NewTransform,StageBounds,CollisionWorld,TraversalWorld,NavGrid,...}` to `spatial.*`.
-- [ ] Verify: `cd server && go test -race ./internal/game/...`
-- [ ] Commit: `refactor(spatial): extract internal/game/spatial and migrate callers directly`
+- [x] Create `server/internal/game/spatial/`:
+  - [x] `vec3.go` (`Vec3` + vector math)
+  - [x] `transform.go` (`Quat`, `Transform`, `NewTransform`)
+  - [x] `bounds.go` (`Bounds` extracted from `StageBounds`)
+  - [x] `errors.go` (`ErrCannotMove`, delegated by `stage.ErrCannotMove`)
+  - [x] `collision.go` (moved from `stage/collision.go`)
+  - [x] `traversal.go` (moved from `stage/traversal.go`, including `TraversalSeamDef` and `NewFlatTraversalWorld`)
+  - [x] `navgrid.go` (moved from `stage/navgrid.go`, with `CellWalkable`/`CellPos`/`NearestWalkableOnSurface`)
+- [x] Add standalone unit tests in `server/internal/game/spatial/spatial_test.go` (Coastal Town integration tests `collision_test.go`, `traversal_test.go`, `navgrid_test.go` stay in `stage/` to avoid `spatial -> stage` import cycle).
+- [x] Migrate all callers across `server/internal/game/stage/`, `server/internal/game/systems/`, and `server/internal/game/` from `stage.{Vec3,Quat,Transform,NewTransform,StageBounds,CollisionWorld,TraversalWorld,NavGrid,...}` to `spatial.*`.
+- [x] Verify: `cd server && go test -race ./internal/game/... ./internal/app/...`
+- [x] Commit: `refactor(spatial): extract internal/game/spatial and migrate callers directly`
 
 ---
 

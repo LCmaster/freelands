@@ -15,6 +15,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/dialogue"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
@@ -23,33 +24,33 @@ import (
 const dataSchemaVersion = 1
 
 type TransformData struct {
-	Position Vec3 `json:"position"`
-	Rotation Vec3 `json:"rotation,omitempty"`
-	Scale    Vec3 `json:"scale,omitempty"`
+	Position spatial.Vec3 `json:"position"`
+	Rotation spatial.Vec3 `json:"rotation,omitempty"`
+	Scale    spatial.Vec3 `json:"scale,omitempty"`
 }
 
-func (t TransformData) toTransform() Transform {
+func (t TransformData) toTransform() spatial.Transform {
 	scale := t.Scale
-	if scale == (Vec3{}) {
-		scale = Vec3{X: 1, Y: 1, Z: 1}
+	if scale == (spatial.Vec3{}) {
+		scale = spatial.Vec3{X: 1, Y: 1, Z: 1}
 	}
-	return Transform{
+	return spatial.Transform{
 		Position: t.Position,
-		Rotation: QuatFromEulerDegrees(t.Rotation),
+		Rotation: spatial.QuatFromEulerDegrees(t.Rotation),
 		Scale:    scale,
 	}
 }
 
 type SpawnPointData struct {
-	Position Vec3 `json:"position"`
-	Rotation Vec3 `json:"rotation,omitempty"`
+	Position spatial.Vec3 `json:"position"`
+	Rotation spatial.Vec3 `json:"rotation,omitempty"`
 }
 
-func (s SpawnPointData) toTransform() Transform {
-	return Transform{
+func (s SpawnPointData) toTransform() spatial.Transform {
+	return spatial.Transform{
 		Position: s.Position,
-		Rotation: QuatFromEulerDegrees(s.Rotation),
-		Scale:    Vec3{X: 1, Y: 1, Z: 1},
+		Rotation: spatial.QuatFromEulerDegrees(s.Rotation),
+		Scale:    spatial.Vec3{X: 1, Y: 1, Z: 1},
 	}
 }
 
@@ -60,7 +61,7 @@ type SpawnSourceDefinition struct {
 	Radius          int32                      `json:"radius"`
 	Name            string                     `json:"name"`
 	RespawnInterval Duration                   `json:"respawn_interval"`
-	Locations       []Vec3                     `json:"locations,omitempty"`
+	Locations       []spatial.Vec3             `json:"locations,omitempty"`
 	Components      map[string]json.RawMessage `json:"components,omitempty"`
 }
 
@@ -108,18 +109,13 @@ type StageBoundsData struct {
 	MaxZ float64 `json:"max_z"`
 }
 
-func (b StageBoundsData) toBounds() StageBounds {
-	return StageBounds{
+func (b StageBoundsData) toBounds() spatial.Bounds {
+	return spatial.Bounds{
 		MinX: b.MinX,
 		MaxX: b.MaxX,
 		MinZ: b.MinZ,
 		MaxZ: b.MaxZ,
 	}
-}
-
-type TraversalSeamDef struct {
-	Source      string `json:"source"`
-	Destination string `json:"destination"`
 }
 
 type StageFile struct {
@@ -133,7 +129,7 @@ type StageFile struct {
 	VisualAsset      string                          `json:"visual_asset,omitempty"`
 	CollisionAsset   string                          `json:"collision_asset,omitempty"`
 	TraversalAsset   string                          `json:"traversal_asset,omitempty"`
-	TraversalSeams   []TraversalSeamDef              `json:"traversal_seams,omitempty"`
+	TraversalSeams   []spatial.TraversalSeamDef      `json:"traversal_seams,omitempty"`
 	PointsOfInterest map[string]PointOfInterestDef   `json:"points_of_interest,omitempty"`
 	PatrolRoutes     map[string]PatrolRouteDef       `json:"patrol_routes,omitempty"`
 	SpawnPoints      map[SpawnPointID]SpawnPointData `json:"spawn_points,omitempty"`
@@ -410,7 +406,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 	if sf.Name == "" {
 		return nil, errors.New("stage name cannot be empty")
 	}
-	var bounds StageBounds
+	var bounds spatial.Bounds
 	width := sf.Width
 	height := sf.Height
 	if sf.Bounds != nil {
@@ -424,7 +420,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		if sf.Width <= 0 || sf.Height <= 0 {
 			return nil, fmt.Errorf("stage dimensions must be > 0 (got %.2fx%.2f)", sf.Width, sf.Height)
 		}
-		bounds = StageBounds{
+		bounds = spatial.Bounds{
 			MinX: 0,
 			MaxX: float64(sf.Width),
 			MinZ: 0,
@@ -443,7 +439,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		if err != nil {
 			return nil, fmt.Errorf("collision_asset: %w", err)
 		}
-		colWorld, err := LoadCollisionGLB(colPath)
+		colWorld, err := spatial.LoadCollisionGLB(colPath)
 		if err != nil {
 			return nil, err
 		}
@@ -455,12 +451,12 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		if err != nil {
 			return nil, fmt.Errorf("traversal_asset: %w", err)
 		}
-		trvWorld, err := LoadTraversalGLB(trvPath, sf.TraversalSeams)
+		trvWorld, err := spatial.LoadTraversalGLB(trvPath, sf.TraversalSeams)
 		if err != nil {
 			return nil, err
 		}
 		stage.Traversal = trvWorld
-		stage.NavGrid = BuildNavGrid(stage.Traversal, stage.Collision)
+		stage.NavGrid = spatial.BuildNavGrid(stage.Traversal, stage.Collision)
 	}
 	aiWorld, err := BuildAIWorld(sf.PointsOfInterest, sf.PatrolRoutes, stage.NavGrid, stage.Bounds)
 	if err != nil {
@@ -544,10 +540,10 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 
 			if kind == "npc" {
 				npc := &NPC{
-					ID:           NewNPCID(),
-					EntityID: eid,
-					ArchetypeID:  ent.ArchetypeID,
-					Name:         ent.Name,
+					ID:          NewNPCID(),
+					EntityID:    eid,
+					ArchetypeID: ent.ArchetypeID,
+					Name:        ent.Name,
 				}
 				stage.AddNPC(npc, ent.Transform.toTransform())
 			} else {

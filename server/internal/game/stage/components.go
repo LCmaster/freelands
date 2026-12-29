@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/LCmaster/freelands/server/internal/quest"
 )
@@ -56,10 +57,10 @@ type TraversalSurfaceComponent struct {
 func (TraversalSurfaceComponent) ComponentName() string { return "traversal_surface" }
 
 type MovementComponent struct {
-	Speed        float64    `json:"speed"`
-	Path         []Vec3     `json:"path,omitempty"`
-	Waypoints    []Waypoint `json:"-"`
-	NextWaypoint int        `json:"next_waypoint,omitempty"`
+	Speed        float64            `json:"speed"`
+	Path         []spatial.Vec3     `json:"path,omitempty"`
+	Waypoints    []spatial.Waypoint `json:"-"`
+	NextWaypoint int                `json:"next_waypoint,omitempty"`
 }
 
 func (MovementComponent) ComponentName() string { return "movement" }
@@ -225,7 +226,7 @@ func (AttackableComponent) ComponentName() string { return "attackable" }
 type AttackComponent struct {
 	Cooldown           time.Duration
 	ChaseRadius        int32
-	LastAttackPosition Vec3
+	LastAttackPosition spatial.Vec3
 	Range              float64
 	Damage             float64
 	ArmorPenetration   float64
@@ -261,10 +262,10 @@ type TargetComponent struct {
 func (TargetComponent) ComponentName() string { return "target" }
 
 type SpawnOriginComponent struct {
-	Position        Vec3  `json:"position"`
-	Radius          int32 `json:"radius"`
-	FromSpawnSource bool  `json:"-"`
-	SourceIndex     int   `json:"-"`
+	Position        spatial.Vec3 `json:"position"`
+	Radius          int32        `json:"radius"`
+	FromSpawnSource bool         `json:"-"`
+	SourceIndex     int          `json:"-"`
 }
 
 func (SpawnOriginComponent) ComponentName() string { return "spawn_origin" }
@@ -300,21 +301,21 @@ type NPCRoutineComponent struct {
 	DwellMax    Duration `json:"dwell_max,omitempty"`
 	PauseGrace  Duration `json:"pause_grace,omitempty"`
 
-	HomeCaptured    bool      `json:"-"`
-	HomePosition    Vec3      `json:"-"`
-	HomeRotation    Quat      `json:"-"`
-	State           string    `json:"-"`
-	StateUntil      time.Time `json:"-"`
-	RouteIndex      int       `json:"-"`
-	RouteDir        int       `json:"-"`
-	CurrentPOI      string    `json:"-"`
-	LastPOI         string    `json:"-"`
-	TargetPos       Vec3      `json:"-"`
-	TargetFacing    *float64  `json:"-"`
-	RetryAfter      time.Time `json:"-"`
-	LastProgressPos Vec3      `json:"-"`
-	LastProgressAt  time.Time `json:"-"`
-	ResumeState     string    `json:"-"`
+	HomeCaptured    bool         `json:"-"`
+	HomePosition    spatial.Vec3 `json:"-"`
+	HomeRotation    spatial.Quat `json:"-"`
+	State           string       `json:"-"`
+	StateUntil      time.Time    `json:"-"`
+	RouteIndex      int          `json:"-"`
+	RouteDir        int          `json:"-"`
+	CurrentPOI      string       `json:"-"`
+	LastPOI         string       `json:"-"`
+	TargetPos       spatial.Vec3 `json:"-"`
+	TargetFacing    *float64     `json:"-"`
+	RetryAfter      time.Time    `json:"-"`
+	LastProgressPos spatial.Vec3 `json:"-"`
+	LastProgressAt  time.Time    `json:"-"`
+	ResumeState     string       `json:"-"`
 }
 
 func (NPCRoutineComponent) ComponentName() string { return "npc_routine" }

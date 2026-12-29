@@ -6,6 +6,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -139,7 +140,7 @@ func publishPlayerInventory(bus *events.Bus, s *stage.Stage, sess *playerSession
 
 var snapshotQuery = ecs.NewQuery(
 	ecs.Comp[stage.IdentityComponent](),
-	ecs.Comp[stage.Transform](),
+	ecs.Comp[spatial.Transform](),
 )
 
 func buildStageEntities(s *stage.Stage) []gameevents.EntityView {
@@ -161,7 +162,7 @@ func buildEntityView(s *stage.Stage, id ecs.EntityID) gameevents.EntityView {
 
 	tr, ok := s.WorldTransform(id)
 	if !ok {
-		if rawTr, hasTr := ecs.Get[stage.Transform](s.ECS, id); hasTr {
+		if rawTr, hasTr := ecs.Get[spatial.Transform](s.ECS, id); hasTr {
 			tr = *rawTr
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/google/uuid"
 )
@@ -25,7 +26,7 @@ var movingAIQuery = ecs.NewQuery(
 
 var aggroTargetQuery = ecs.NewQuery(
 	ecs.Comp[stage.IdentityComponent](),
-	ecs.Comp[stage.Transform](),
+	ecs.Comp[spatial.Transform](),
 	ecs.Comp[stage.AttackableComponent](),
 ).Without(
 	ecs.Comp[stage.DeathComponent](),
@@ -80,12 +81,12 @@ func (ai *AI) OnDamaged(s *stage.Stage, evt stage.EntityDamagedEvent) {
 
 	case stage.AIBehaviorFlee:
 		moveCmp, hasMove := ecs.Get[stage.MovementComponent](s.ECS, evt.EntityID)
-		creatureTr, hasTr := ecs.Get[stage.Transform](s.ECS, evt.EntityID)
+		creatureTr, hasTr := ecs.Get[spatial.Transform](s.ECS, evt.EntityID)
 		if !hasMove || moveCmp.Speed <= 0 || !hasTr {
 			return
 		}
 		sourcePos := creatureTr.Position
-		if sourceTr, ok := ecs.Get[stage.Transform](s.ECS, evt.SourceID); ok {
+		if sourceTr, ok := ecs.Get[spatial.Transform](s.ECS, evt.SourceID); ok {
 			sourcePos = sourceTr.Position
 		}
 		dest := fleeDestination(s, creatureTr.Position, sourcePos, defaultFleeDistance)
@@ -96,7 +97,7 @@ func (ai *AI) OnDamaged(s *stage.Stage, evt stage.EntityDamagedEvent) {
 	}
 }
 
-func fleeDestination(s *stage.Stage, creaturePos, threatPos stage.Vec3, distance float64) stage.Vec3 {
+func fleeDestination(s *stage.Stage, creaturePos, threatPos spatial.Vec3, distance float64) spatial.Vec3 {
 	dx := creaturePos.X - threatPos.X
 	dz := creaturePos.Z - threatPos.Z
 
@@ -120,7 +121,7 @@ func fleeDestination(s *stage.Stage, creaturePos, threatPos stage.Vec3, distance
 
 	for _, offset := range offsets {
 		a := baseAngle + offset
-		cand := s.ClampPosition(stage.Vec3{
+		cand := s.ClampPosition(spatial.Vec3{
 			X: creaturePos.X + math.Cos(a)*distance,
 			Y: creaturePos.Y,
 			Z: creaturePos.Z + math.Sin(a)*distance,
@@ -146,7 +147,7 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 		behaviorCmp, _ := ecs.Get[stage.AIBehaviorComponent](s.ECS, id)
 		moveCmp, _ := ecs.Get[stage.MovementComponent](s.ECS, id)
 		aiStateCmp, _ := ecs.Get[stage.AIStateComponent](s.ECS, id)
-		selfTr, hasTr := ecs.Get[stage.Transform](s.ECS, id)
+		selfTr, hasTr := ecs.Get[spatial.Transform](s.ECS, id)
 
 		switch aiStateCmp.State {
 		case stage.AIStateCombat:
@@ -182,7 +183,7 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 				continue
 			}
 			if time.Now().After(aiStateCmp.StateSince.Add(aiStateCmp.StateDuration)) {
-				var dest stage.Vec3
+				var dest spatial.Vec3
 				if origin, ok := ecs.Get[stage.SpawnOriginComponent](s.ECS, id); ok && origin.Radius > 0 {
 					dest = s.RandomPointInRadius(origin.Position, origin.Radius)
 				} else {
@@ -192,7 +193,7 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 					}
 					dest = randomDestination(s, y)
 				}
-				var curPos stage.Vec3
+				var curPos spatial.Vec3
 				if hasTr {
 					curPos = selfTr.Position
 				}
@@ -226,7 +227,7 @@ func (ai *AI) engageTarget(s *stage.Stage, selfID, targetID ecs.EntityID, stateC
 func (ai *AI) tryAcquireTarget(
 	s *stage.Stage,
 	id ecs.EntityID,
-	selfTr *stage.Transform,
+	selfTr *spatial.Transform,
 	hasTr bool,
 	behaviorCmp *stage.AIBehaviorComponent,
 	stateCmp *stage.AIStateComponent,
@@ -247,7 +248,7 @@ func (ai *AI) tryAcquireTarget(
 func (ai *AI) findAggressiveTarget(
 	s *stage.Stage,
 	selfID ecs.EntityID,
-	selfPos stage.Vec3,
+	selfPos spatial.Vec3,
 	behaviorCmp *stage.AIBehaviorComponent,
 ) (ecs.EntityID, bool) {
 	maxDistSq := behaviorCmp.DetectionRange * behaviorCmp.DetectionRange
@@ -269,7 +270,7 @@ func (ai *AI) findAggressiveTarget(
 		if hc, ok := ecs.Get[stage.HealthComponent](s.ECS, candidateID); ok && hc.IsDead() {
 			continue
 		}
-		candTr, ok := ecs.Get[stage.Transform](s.ECS, candidateID)
+		candTr, ok := ecs.Get[spatial.Transform](s.ECS, candidateID)
 		if !ok {
 			continue
 		}
@@ -305,7 +306,7 @@ func (ai *AI) isWithinLeash(s *stage.Stage, selfID, targetID ecs.EntityID, leash
 	if !hasOrigin {
 		return true
 	}
-	targetTr, hasTargetTr := ecs.Get[stage.Transform](s.ECS, targetID)
+	targetTr, hasTargetTr := ecs.Get[spatial.Transform](s.ECS, targetID)
 	if !hasTargetTr {
 		return false
 	}
@@ -314,12 +315,12 @@ func (ai *AI) isWithinLeash(s *stage.Stage, selfID, targetID ecs.EntityID, leash
 	return dx*dx+dz*dz <= leashRange*leashRange
 }
 
-func (ai *AI) exceedsLeash(s *stage.Stage, id ecs.EntityID, selfPos stage.Vec3, leashRange float64) bool {
+func (ai *AI) exceedsLeash(s *stage.Stage, id ecs.EntityID, selfPos spatial.Vec3, leashRange float64) bool {
 	targetCmp, ok := ecs.Get[stage.TargetComponent](s.ECS, id)
 	if !ok {
 		return false
 	}
-	targetTr, ok := ecs.Get[stage.Transform](s.ECS, targetCmp.TargetID)
+	targetTr, ok := ecs.Get[spatial.Transform](s.ECS, targetCmp.TargetID)
 	if !ok {
 		return true
 	}
@@ -335,7 +336,7 @@ func (ai *AI) exceedsLeash(s *stage.Stage, id ecs.EntityID, selfPos stage.Vec3, 
 func (ai *AI) beginReturnOrIdle(s *stage.Stage, id ecs.EntityID, moveCmp *stage.MovementComponent, stateCmp *stage.AIStateComponent) {
 	if origin, ok := ecs.Get[stage.SpawnOriginComponent](s.ECS, id); ok {
 		home := s.ClampPosition(origin.Position)
-		if selfTr, hasTr := ecs.Get[stage.Transform](s.ECS, id); hasTr && moveCmp.Speed > 0 {
+		if selfTr, hasTr := ecs.Get[spatial.Transform](s.ECS, id); hasTr && moveCmp.Speed > 0 {
 			if math.Hypot(selfTr.Position.X-home.X, selfTr.Position.Z-home.Z) > returnArrivalEpsilon {
 				assignMovePath(s, id, moveCmp, selfTr.Position, home)
 				stateCmp.State = stage.AIStateReturn
@@ -378,7 +379,7 @@ func hasActivePath(mc *stage.MovementComponent) bool {
 	return len(mc.Path) > 0 || len(mc.Waypoints) > 0
 }
 
-func assignMovePath(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComponent, curPos, dest stage.Vec3) {
+func assignMovePath(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComponent, curPos, dest spatial.Vec3) {
 	if s.NavGrid != nil {
 		surfID := resolveEntitySurface(s, entityID, curPos)
 		dy := dest.Y
@@ -394,19 +395,19 @@ func assignMovePath(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementCom
 		return
 	}
 	mc.Waypoints = nil
-	mc.Path = []stage.Vec3{dest}
+	mc.Path = []spatial.Vec3{dest}
 	mc.NextWaypoint = 0
 }
 
-func randomDestination(s *stage.Stage, y float64) stage.Vec3 {
+func randomDestination(s *stage.Stage, y float64) spatial.Vec3 {
 	if s.Bounds.IsValid() {
-		return stage.Vec3{
+		return spatial.Vec3{
 			X: s.Bounds.MinX + rand.Float64()*(s.Bounds.MaxX-s.Bounds.MinX),
 			Y: y,
 			Z: s.Bounds.MinZ + rand.Float64()*(s.Bounds.MaxZ-s.Bounds.MinZ),
 		}
 	}
-	return stage.Vec3{
+	return spatial.Vec3{
 		X: rand.Float64() * float64(s.Width),
 		Y: y,
 		Z: rand.Float64() * float64(s.Height),

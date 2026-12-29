@@ -7,6 +7,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -172,7 +173,7 @@ func TestStagePlayerLifecyclePreservesEquipment(t *testing.T) {
 	cat, uniqueDagger, sword, _, _ := testEquipmentCatalog()
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	s.ItemCatalog = cat
-	s.SetSpawnPoint(stage.DefaultSpawnPoint, stage.NewTransform(stage.Vec3{X: 10, Z: 10}))
+	s.SetSpawnPoint(stage.DefaultSpawnPoint, spatial.NewTransform(spatial.Vec3{X: 10, Z: 10}))
 
 	ch, _ := character.NewCharacter(
 		character.AccountID(uuid.New()),

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/google/uuid"
 )
@@ -41,16 +42,16 @@ func newAttackTestStage(t *testing.T) (*stage.Stage, *attackEventRecorder) {
 	return s, rec
 }
 
-func spawnTestAttacker(s *stage.Stage, pos stage.Vec3, speed float64) ecs.EntityID {
-	id := s.SpawnEntity(uuid.New(), "Attacker", stage.EntityPlayer, "", stage.NewTransform(pos))
+func spawnTestAttacker(s *stage.Stage, pos spatial.Vec3, speed float64) ecs.EntityID {
+	id := s.SpawnEntity(uuid.New(), "Attacker", stage.EntityPlayer, "", spatial.NewTransform(pos))
 	if speed >= 0 {
 		ecs.Set(s.ECS, id, stage.MovementComponent{Speed: speed})
 	}
 	return id
 }
 
-func spawnTestTarget(s *stage.Stage, pos stage.Vec3, interactRange float64) ecs.EntityID {
-	id := s.SpawnEntity(uuid.New(), "Target", stage.EntityCreature, "", stage.NewTransform(pos))
+func spawnTestTarget(s *stage.Stage, pos spatial.Vec3, interactRange float64) ecs.EntityID {
+	id := s.SpawnEntity(uuid.New(), "Target", stage.EntityCreature, "", spatial.NewTransform(pos))
 	ecs.Set(s.ECS, id, stage.AttackableComponent{})
 	ecs.Set(s.ECS, id, stage.InteractableComponent{
 		Action: stage.ActionTargetAttack,
@@ -65,9 +66,9 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerPos := stage.Vec3{X: 10, Y: 0, Z: 10}
+	attackerPos := spatial.Vec3{X: 10, Y: 0, Z: 10}
 	attackerID := spawnTestAttacker(s, attackerPos, 5)
-	targetID := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+	targetID := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, targetID); err != nil {
 		t.Fatalf("Attack failed: %v", err)
@@ -89,8 +90,8 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 	}
 
 	// Move attacker slightly before first hit tick and execute first hit.
-	firstHitPos := stage.Vec3{X: 11, Y: 0, Z: 10}
-	attackerTr, _ := ecs.Get[stage.Transform](s.ECS, attackerID)
+	firstHitPos := spatial.Vec3{X: 11, Y: 0, Z: 10}
+	attackerTr, _ := ecs.Get[spatial.Transform](s.ECS, attackerID)
 	attackerTr.Position = firstHitPos
 
 	attack.Tick(s, 0.05)
@@ -108,10 +109,10 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 
 	// Move attacker + target further right (beyond ChaseRadius=10 from initial pos X=11, i.e., X=22),
 	// land a second hit at X=20, then move target to X=25 (within 10 of X=20, >10 of X=11).
-	secondHitPos := stage.Vec3{X: 20, Y: 0, Z: 10}
+	secondHitPos := spatial.Vec3{X: 20, Y: 0, Z: 10}
 	attackerTr.Position = secondHitPos
-	targetTr, _ := ecs.Get[stage.Transform](s.ECS, targetID)
-	targetTr.Position = stage.Vec3{X: 22, Y: 0, Z: 10}
+	targetTr, _ := ecs.Get[spatial.Transform](s.ECS, targetID)
+	targetTr.Position = spatial.Vec3{X: 22, Y: 0, Z: 10}
 	ecs.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
 
 	attack.Tick(s, 0.05)
@@ -126,7 +127,7 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 
 	// Target moves to X=25: 14 units from firstHitPos (11), only 5 units from secondHitPos (20).
 	// Should keep chasing, NOT break leash.
-	targetTr.Position = stage.Vec3{X: 25, Y: 0, Z: 10}
+	targetTr.Position = spatial.Vec3{X: 25, Y: 0, Z: 10}
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
 
@@ -143,8 +144,8 @@ func TestAttackActiveChaseAndStopInRange(t *testing.T) {
 	attack := NewAttack()
 	movement := NewMovement()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
-	targetID := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	targetID := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, targetID); err != nil {
 		t.Fatalf("Attack failed: %v", err)
@@ -156,8 +157,8 @@ func TestAttackActiveChaseAndStopInRange(t *testing.T) {
 	}
 
 	// Target flees outside melee range (3.5) but within ChaseRadius (10) from anchor (10, 10).
-	targetTr, _ := ecs.Get[stage.Transform](s.ECS, targetID)
-	targetTr.Position = stage.Vec3{X: 18, Y: 0, Z: 10}
+	targetTr, _ := ecs.Get[spatial.Transform](s.ECS, targetID)
+	targetTr.Position = spatial.Vec3{X: 18, Y: 0, Z: 10}
 
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
@@ -198,8 +199,8 @@ func TestAttackLeashBreakOutsideChaseRadius(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
-	targetID := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	targetID := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, targetID); err != nil {
 		t.Fatalf("Attack failed: %v", err)
@@ -208,8 +209,8 @@ func TestAttackLeashBreakOutsideChaseRadius(t *testing.T) {
 	s.Events.Flush()
 
 	// Start a chase first so mc.Path is populated.
-	targetTr, _ := ecs.Get[stage.Transform](s.ECS, targetID)
-	targetTr.Position = stage.Vec3{X: 17, Y: 0, Z: 10}
+	targetTr, _ := ecs.Get[spatial.Transform](s.ECS, targetID)
+	targetTr.Position = spatial.Vec3{X: 17, Y: 0, Z: 10}
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
 
@@ -219,7 +220,7 @@ func TestAttackLeashBreakOutsideChaseRadius(t *testing.T) {
 	}
 
 	// Move target outside ChaseRadius (10) from LastAttackExecutedAt (10, 10).
-	targetTr.Position = stage.Vec3{X: 21, Y: 0, Z: 10}
+	targetTr.Position = spatial.Vec3{X: 21, Y: 0, Z: 10}
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
 
@@ -238,8 +239,8 @@ func TestAttackZeroChaseRadiusDisablesChasing(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
-	targetID := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	targetID := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, targetID); err != nil {
 		t.Fatalf("Attack failed: %v", err)
@@ -248,8 +249,8 @@ func TestAttackZeroChaseRadiusDisablesChasing(t *testing.T) {
 	cmp.ChaseRadius = 0
 
 	// Target moves just outside melee range (3.5) but well within default 10.
-	targetTr, _ := ecs.Get[stage.Transform](s.ECS, targetID)
-	targetTr.Position = stage.Vec3{X: 15, Y: 0, Z: 10}
+	targetTr, _ := ecs.Get[spatial.Transform](s.ECS, targetID)
+	targetTr.Position = spatial.Vec3{X: 15, Y: 0, Z: 10}
 
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
@@ -267,15 +268,15 @@ func TestAttackImmovableAttackerStopsOutOfRange(t *testing.T) {
 	attack := NewAttack()
 
 	// No MovementComponent.
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, -1)
-	targetID := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, -1)
+	targetID := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, targetID); err != nil {
 		t.Fatalf("Attack failed: %v", err)
 	}
 
-	targetTr, _ := ecs.Get[stage.Transform](s.ECS, targetID)
-	targetTr.Position = stage.Vec3{X: 15, Y: 0, Z: 10}
+	targetTr, _ := ecs.Get[spatial.Transform](s.ECS, targetID)
+	targetTr.Position = spatial.Vec3{X: 15, Y: 0, Z: 10}
 
 	attack.Tick(s, 0.05)
 	s.Events.Flush()
@@ -292,9 +293,9 @@ func TestAttackSwitchTargetResetsAnchorAndEmitsStopped(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
-	target1 := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
-	target2 := spawnTestTarget(s, stage.Vec3{X: 19, Y: 0, Z: 10}, 3.5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	target1 := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+	target2 := spawnTestTarget(s, spatial.Vec3{X: 19, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, target1); err != nil {
 		t.Fatalf("Attack target1 failed: %v", err)
@@ -303,8 +304,8 @@ func TestAttackSwitchTargetResetsAnchorAndEmitsStopped(t *testing.T) {
 	s.Events.Flush()
 
 	// Move attacker next to target2 and switch target.
-	newPos := stage.Vec3{X: 18, Y: 0, Z: 10}
-	attackerTr, _ := ecs.Get[stage.Transform](s.ECS, attackerID)
+	newPos := spatial.Vec3{X: 18, Y: 0, Z: 10}
+	attackerTr, _ := ecs.Get[spatial.Transform](s.ECS, attackerID)
 	attackerTr.Position = newPos
 
 	if err := attack.Attack(s, attackerID, target2); err != nil {
@@ -333,8 +334,8 @@ func TestAttackStopPreservesMovementPath(t *testing.T) {
 	attack := NewAttack()
 	movement := NewMovement()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
-	targetID := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	targetID := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, targetID); err != nil {
 		t.Fatalf("Attack failed: %v", err)
@@ -371,9 +372,9 @@ func TestPlayerAttackRejectsNonInteractableAttackableTarget(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 	// Simulate another player: has AttackableComponent & HealthComponent, but NO InteractableComponent.
-	otherPlayerID := s.SpawnEntity(uuid.New(), "OtherPlayer", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 11, Y: 0, Z: 10}))
+	otherPlayerID := s.SpawnEntity(uuid.New(), "OtherPlayer", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 11, Y: 0, Z: 10}))
 	ecs.Set(s.ECS, otherPlayerID, stage.AttackableComponent{})
 	ecs.Set(s.ECS, otherPlayerID, stage.HealthComponent{Current: 100, Maximum: 100})
 
@@ -399,9 +400,9 @@ func TestAttackTickUsesAttackRangeOverInteractableRange(t *testing.T) {
 	attack := NewAttack()
 	movement := NewMovement()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 	// Distance 3.0: within InteractableComponent.Range (3.5) to initiate, outside defaultAttackRange (2.5) to hit.
-	targetID := spawnTestTarget(s, stage.Vec3{X: 13.0, Y: 0, Z: 10}, 3.5)
+	targetID := spawnTestTarget(s, spatial.Vec3{X: 13.0, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, targetID); err != nil {
 		t.Fatalf("expected Attack initiation within InteractableComponent.Range to succeed, got %v", err)
@@ -436,9 +437,9 @@ func TestAttackSwitchTargetPreservesCooldown(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
-	target1 := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
-	target2 := spawnTestTarget(s, stage.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	target1 := spawnTestTarget(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+	target2 := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, target1); err != nil {
 		t.Fatalf("Attack target1 failed: %v", err)
@@ -472,8 +473,8 @@ func TestAttackCancelAndImmediateReattackPreservesCooldown(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
-	targetID := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	targetID := spawnTestTarget(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerID, targetID); err != nil {
 		t.Fatalf("initial Attack failed: %v", err)
@@ -517,10 +518,10 @@ func TestAttackClearTargetStopsOnlyMatchingAttackers(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerA := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
-	attackerB := spawnTestAttacker(s, stage.Vec3{X: 15, Y: 0, Z: 10}, 5)
-	target1 := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
-	target2 := spawnTestTarget(s, stage.Vec3{X: 16, Y: 0, Z: 10}, 3.5)
+	attackerA := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	attackerB := spawnTestAttacker(s, spatial.Vec3{X: 15, Y: 0, Z: 10}, 5)
+	target1 := spawnTestTarget(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+	target2 := spawnTestTarget(s, spatial.Vec3{X: 16, Y: 0, Z: 10}, 3.5)
 
 	if err := attack.Attack(s, attackerA, target1); err != nil {
 		t.Fatalf("Attack A failed: %v", err)
@@ -532,7 +533,7 @@ func TestAttackClearTargetStopsOnlyMatchingAttackers(t *testing.T) {
 	s.Events.Flush()
 
 	if mc, ok := ecs.Get[stage.MovementComponent](s.ECS, attackerA); ok {
-		mc.Path = []stage.Vec3{{X: 20, Y: 0, Z: 20}}
+		mc.Path = []spatial.Vec3{{X: 20, Y: 0, Z: 20}}
 		mc.NextWaypoint = 0
 	}
 
@@ -563,25 +564,25 @@ func TestAttackValidationRejectsInvalidRequests(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
 
-	attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 	ecs.Set(s.ECS, attackerID, stage.AttackableComponent{})
 	ecs.Set(s.ECS, attackerID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
 
-	validTarget := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+	validTarget := spawnTestTarget(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
 
-	deadAttacker := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	deadAttacker := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 	ecs.Set(s.ECS, deadAttacker, stage.DeathComponent{})
 
-	nonAttackable := s.SpawnEntity(uuid.New(), "Barrel", stage.EntityObject, "", stage.NewTransform(stage.Vec3{X: 11, Y: 0, Z: 10}))
+	nonAttackable := s.SpawnEntity(uuid.New(), "Barrel", stage.EntityObject, "", spatial.NewTransform(spatial.Vec3{X: 11, Y: 0, Z: 10}))
 	ecs.Set(s.ECS, nonAttackable, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
 
-	deadTarget := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+	deadTarget := spawnTestTarget(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
 	ecs.Set(s.ECS, deadTarget, stage.DeathComponent{})
 
-	nonInteractable := s.SpawnEntity(uuid.New(), "Ghost", stage.EntityCreature, "", stage.NewTransform(stage.Vec3{X: 11, Y: 0, Z: 10}))
+	nonInteractable := s.SpawnEntity(uuid.New(), "Ghost", stage.EntityCreature, "", spatial.NewTransform(spatial.Vec3{X: 11, Y: 0, Z: 10}))
 	ecs.Set(s.ECS, nonInteractable, stage.AttackableComponent{})
 
-	npcTarget := s.SpawnEntity(uuid.New(), "Guard", stage.EntityNPC, "", stage.NewTransform(stage.Vec3{X: 11, Y: 0, Z: 10}))
+	npcTarget := s.SpawnEntity(uuid.New(), "Guard", stage.EntityNPC, "", spatial.NewTransform(spatial.Vec3{X: 11, Y: 0, Z: 10}))
 	ecs.Set(s.ECS, npcTarget, stage.AttackableComponent{})
 	ecs.Set(s.ECS, npcTarget, stage.InteractableComponent{Action: stage.ActionNPCTalk, Label: "Talk", Range: 3.5})
 
@@ -590,7 +591,7 @@ func TestAttackValidationRejectsInvalidRequests(t *testing.T) {
 	ecs.Set(s.ECS, noTransformTarget, stage.AttackableComponent{})
 	ecs.Set(s.ECS, noTransformTarget, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
 
-	farTarget := spawnTestTarget(s, stage.Vec3{X: 25, Y: 0, Z: 10}, 3.5)
+	farTarget := spawnTestTarget(s, spatial.Vec3{X: 25, Y: 0, Z: 10}, 3.5)
 
 	emptyStage := &stage.Stage{}
 
@@ -646,14 +647,14 @@ func TestAttackValidationRejectsInvalidRequests(t *testing.T) {
 func TestResolveAttackStatsPlayerVsCreatureIsolation(t *testing.T) {
 	s, _ := newAttackTestStage(t)
 
-	playerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+	playerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 	cd, rng, dmg := resolveAttackStats(s, playerID)
 	if cd != unarmedProfile.AttackInterval || rng != unarmedProfile.AttackRange || dmg != unarmedProfile.BaseDamage {
 		t.Fatalf("player without attributes resolved (%v, %v, %v), want unarmed (%v, %v, %v)",
 			cd, rng, dmg, unarmedProfile.AttackInterval, unarmedProfile.AttackRange, unarmedProfile.BaseDamage)
 	}
 
-	creatureWithStats := s.SpawnEntity(uuid.New(), "Wolf", stage.EntityCreature, "", stage.NewTransform(stage.Vec3{X: 12, Y: 0, Z: 10}))
+	creatureWithStats := s.SpawnEntity(uuid.New(), "Wolf", stage.EntityCreature, "", spatial.NewTransform(spatial.Vec3{X: 12, Y: 0, Z: 10}))
 	ecs.Set(s.ECS, creatureWithStats, stage.AttackStatsComponent{
 		Damage:   8,
 		Range:    2.2,
@@ -664,14 +665,14 @@ func TestResolveAttackStatsPlayerVsCreatureIsolation(t *testing.T) {
 		t.Fatalf("creature with AttackStatsComponent resolved (%v, %v, %v), want (1.2s, 2.2, 8)", cd, rng, dmg)
 	}
 
-	creatureWithoutStats := s.SpawnEntity(uuid.New(), "WildCreature", stage.EntityCreature, "", stage.NewTransform(stage.Vec3{X: 14, Y: 0, Z: 10}))
+	creatureWithoutStats := s.SpawnEntity(uuid.New(), "WildCreature", stage.EntityCreature, "", spatial.NewTransform(spatial.Vec3{X: 14, Y: 0, Z: 10}))
 	cd, rng, dmg = resolveAttackStats(s, creatureWithoutStats)
 	if cd != defaultAttackCooldown || rng != defaultAttackRange || dmg != defaultAttackDamage {
 		t.Fatalf("creature without AttackStatsComponent resolved (%v, %v, %v), want defaults (%v, %v, %v)",
 			cd, rng, dmg, defaultAttackCooldown, defaultAttackRange, defaultAttackDamage)
 	}
 
-	nonPlayer := s.SpawnEntity(uuid.New(), "Sentry", stage.EntityObject, "", stage.NewTransform(stage.Vec3{X: 16, Y: 0, Z: 10}))
+	nonPlayer := s.SpawnEntity(uuid.New(), "Sentry", stage.EntityObject, "", spatial.NewTransform(spatial.Vec3{X: 16, Y: 0, Z: 10}))
 	cd, rng, dmg = resolveAttackStats(s, nonPlayer)
 	if cd != defaultAttackCooldown || rng != defaultAttackRange || dmg != defaultAttackDamage {
 		t.Fatalf("non-player entity without AttackStatsComponent resolved (%v, %v, %v), want defaults (%v, %v, %v)",
@@ -695,9 +696,9 @@ func TestUnarmedMightScalingAndAuthoritativeDamageEvent(t *testing.T) {
 			s, rec := newAttackTestStage(t)
 			attack := NewAttack()
 
-			attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+			attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 			ecs.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: tc.might, Quickness: 15, Acuity: 15, Resolve: 15})
-			targetID := spawnTestTarget(s, stage.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
+			targetID := spawnTestTarget(s, spatial.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
 
 			if err := attack.Attack(s, attackerID, targetID); err != nil {
 				t.Fatalf("Attack failed: %v", err)
@@ -726,10 +727,10 @@ func TestUnarmedMightScalingAndAuthoritativeDamageEvent(t *testing.T) {
 		s, rec := newAttackTestStage(t)
 		attack := NewAttack()
 
-		attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+		attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 		ecs.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15})
 
-		lowHPTarget := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+		lowHPTarget := spawnTestTarget(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
 		ecs.Set(s.ECS, lowHPTarget, stage.HealthComponent{Current: 4, Maximum: 20})
 
 		if err := attack.Attack(s, attackerID, lowHPTarget); err != nil {
@@ -747,7 +748,7 @@ func TestUnarmedMightScalingAndAuthoritativeDamageEvent(t *testing.T) {
 		}
 
 		// Non-attack damage updates health without emitting AttackExecutedEvent.
-		otherTarget := spawnTestTarget(s, stage.Vec3{X: 13, Y: 0, Z: 10}, 3.5)
+		otherTarget := spawnTestTarget(s, spatial.Vec3{X: 13, Y: 0, Z: 10}, 3.5)
 		s.Events.Emit(stage.DamageEvent{
 			StageID:   s.ID,
 			Target:    otherTarget,
@@ -781,9 +782,9 @@ func TestUnarmedQuicknessScalingAndTargetSwitchRefresh(t *testing.T) {
 			s, _ := newAttackTestStage(t)
 			attack := NewAttack()
 
-			attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+			attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 			ecs.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: 15, Quickness: tc.quickness, Acuity: 15, Resolve: 15})
-			targetID := spawnTestTarget(s, stage.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
+			targetID := spawnTestTarget(s, spatial.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
 
 			if err := attack.Attack(s, attackerID, targetID); err != nil {
 				t.Fatalf("Attack failed: %v", err)
@@ -799,10 +800,10 @@ func TestUnarmedQuicknessScalingAndTargetSwitchRefresh(t *testing.T) {
 		s, rec := newAttackTestStage(t)
 		attack := NewAttack()
 
-		attackerID := spawnTestAttacker(s, stage.Vec3{X: 10, Y: 0, Z: 10}, 5)
+		attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 		ecs.Set(s.ECS, attackerID, stage.AttributesComponent{Vigor: 15, Might: 10, Quickness: 10, Acuity: 20, Resolve: 20})
-		target1 := spawnTestTarget(s, stage.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
-		target2 := spawnTestTarget(s, stage.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
+		target1 := spawnTestTarget(s, spatial.Vec3{X: 11, Y: 0, Z: 10}, 3.5)
+		target2 := spawnTestTarget(s, spatial.Vec3{X: 11.5, Y: 0, Z: 10}, 3.5)
 
 		if err := attack.Attack(s, attackerID, target1); err != nil {
 			t.Fatalf("Attack target1 failed: %v", err)

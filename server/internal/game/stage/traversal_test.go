@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 )
@@ -118,14 +119,14 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 
 	// Declared seam allowlist rejects invalid/non-meeting pair.
 	trvPath := filepath.Join("..", "..", "..", "..", "data", "stages", "coastal_town_square", "traversal.glb")
-	if _, err := stage.LoadTraversalGLB(trvPath, []stage.TraversalSeamDef{
+	if _, err := spatial.LoadTraversalGLB(trvPath, []spatial.TraversalSeamDef{
 		{Source: "TRV_NW_Terrace_Ledge", Destination: "TRV_Tier3_HighTerrace"},
 	}); err == nil {
 		t.Fatal("expected error for declared seam lacking exact 1mm shared edge")
 	}
 
 	// Declared seam allowlist can validly restrict seams.
-	filtered, err := stage.LoadTraversalGLB(trvPath, []stage.TraversalSeamDef{
+	filtered, err := spatial.LoadTraversalGLB(trvPath, []spatial.TraversalSeamDef{
 		{Source: "TRV_Grand_Stairs", Destination: "TRV_Tier2_Plaza"},
 		{Source: "TRV_Grand_Stairs", Destination: "TRV_Tier3_HighTerrace"},
 	})

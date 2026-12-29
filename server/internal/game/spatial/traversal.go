@@ -1,4 +1,4 @@
-package stage
+package spatial
 
 import (
 	"fmt"
@@ -99,6 +99,11 @@ type TraversalSurface struct {
 	grid        map[gridKey][]int
 }
 
+type TraversalSeamDef struct {
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+}
+
 type TraversalSeam struct {
 	SurfaceA int
 	SurfaceB int
@@ -119,6 +124,45 @@ func (tw *TraversalWorld) SurfaceID(name string) (int, bool) {
 	}
 	id, ok := tw.byName[name]
 	return id, ok
+}
+
+// NewFlatTraversalWorld builds a single flat rectangular traversal surface (used by tests and flat stages).
+func NewFlatTraversalWorld(name string, minX, maxX, minZ, maxZ, y float64) *TraversalWorld {
+	tris := []Tri3{
+		newTri3(Vec3{X: minX, Y: y, Z: minZ}, Vec3{X: minX, Y: y, Z: maxZ}, Vec3{X: maxX, Y: y, Z: maxZ}),
+		newTri3(Vec3{X: minX, Y: y, Z: minZ}, Vec3{X: maxX, Y: y, Z: maxZ}, Vec3{X: maxX, Y: y, Z: minZ}),
+	}
+	grid := make(map[gridKey][]int)
+	for ti, tri := range tris {
+		x0 := int(math.Floor(tri.MinX / traversalGridCellSize))
+		x1 := int(math.Floor(tri.MaxX / traversalGridCellSize))
+		z0 := int(math.Floor(tri.MinZ / traversalGridCellSize))
+		z1 := int(math.Floor(tri.MaxZ / traversalGridCellSize))
+		for gz := z0; gz <= z1; gz++ {
+			for gx := x0; gx <= x1; gx++ {
+				k := gridKey{X: gx, Z: gz}
+				grid[k] = append(grid[k], ti)
+			}
+		}
+	}
+	return &TraversalWorld{
+		Surfaces: []TraversalSurface{
+			{
+				ID:        0,
+				Name:      name,
+				MinX:      minX,
+				MaxX:      maxX,
+				MinZ:      minZ,
+				MaxZ:      maxZ,
+				MinY:      y,
+				MaxY:      y,
+				Triangles: tris,
+				cellSize:  traversalGridCellSize,
+				grid:      grid,
+			},
+		},
+		byName: map[string]int{name: 0},
+	}
 }
 
 func LoadTraversalGLB(path string, declaredSeams []TraversalSeamDef) (*TraversalWorld, error) {

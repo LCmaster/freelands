@@ -8,6 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -76,15 +77,15 @@ func setupDialogueGame(t *testing.T, blades uint16) (*Game, *events.Bus, *dialog
 	return g, bus, rec, sessID, ch, s
 }
 
-func movePlayerImmediate(s *stage.Stage, g *Game, sessID uuid.UUID, pos stage.Vec3) {
+func movePlayerImmediate(s *stage.Stage, g *Game, sessID uuid.UUID, pos spatial.Vec3) {
 	sess, _ := g.sessions.getBySession(sessID)
-	ecs.Set(s.ECS, sess.player.EntityID, stage.NewTransform(pos))
+	ecs.Set(s.ECS, sess.player.EntityID, spatial.NewTransform(pos))
 }
 
 func TestInformationalDialogueAndTerminalClose(t *testing.T) {
 	g, _, rec, sessID, _, s := setupDialogueGame(t, 0)
 	guardID := uuid.MustParse("11111111-0000-4000-8000-000000000004") // (26, 0, 18)
-	movePlayerImmediate(s, g, sessID, stage.Vec3{X: 25, Z: 18})
+	movePlayerImmediate(s, g, sessID, spatial.Vec3{X: 25, Z: 18})
 
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID, CorrelationID: "t1", TargetID: guardID})
 	if len(rec.states) != 1 {
@@ -120,7 +121,7 @@ func TestInformationalDialogueAndTerminalClose(t *testing.T) {
 func TestBranchingDialogueConditionalFilteringAndStaleRejections(t *testing.T) {
 	g, _, rec, sessID, _, s := setupDialogueGame(t, 0)
 	informantID := uuid.MustParse("11111111-0000-4000-8000-000000000010") // (16, 0, 21)
-	movePlayerImmediate(s, g, sessID, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(s, g, sessID, spatial.Vec3{X: 16, Z: 22})
 
 	// Novice (Blades 0): veteran_blades must be filtered out.
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID, CorrelationID: "talk", TargetID: informantID})
@@ -257,7 +258,7 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 	// 1. Disconnect clears session immediately; grace-period reconnect cannot resume old session.
 	g, _, rec, sessID, ch, s := setupDialogueGame(t, 0)
 	informantID := uuid.MustParse("11111111-0000-4000-8000-000000000010")
-	movePlayerImmediate(s, g, sessID, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(s, g, sessID, spatial.Vec3{X: 16, Z: 22})
 
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID, CorrelationID: "t1", TargetID: informantID})
 	oldDlgID := rec.states[0].DialogueSessionID
@@ -297,17 +298,17 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 	}
 
 	// 2. Range exit automatically ends session and emits out_of_range on tick.
-	movePlayerImmediate(s, g, sessID2, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(s, g, sessID2, spatial.Vec3{X: 16, Z: 22})
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID2, CorrelationID: "t-range", TargetID: informantID})
 	rec.reset()
-	movePlayerImmediate(s, g, sessID2, stage.Vec3{X: 30, Z: 30})
+	movePlayerImmediate(s, g, sessID2, spatial.Vec3{X: 30, Z: 30})
 	g.step(0.05)
 	if len(rec.ended) != 1 || rec.ended[0].Reason != systems.DialogueEndOutOfRange || sess2.activeDialogue != nil {
 		t.Fatalf("expected out_of_range termination, got ended=%+v active=%+v", rec.ended, sess2.activeDialogue)
 	}
 
 	// 3. Explicit dialogue.close emits closed.
-	movePlayerImmediate(s, g, sessID2, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(s, g, sessID2, spatial.Vec3{X: 16, Z: 22})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID2, CorrelationID: "t-close", TargetID: informantID})
 	dlgIDClose := rec.states[0].DialogueSessionID
@@ -319,11 +320,11 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 
 	// 4. Interaction replacement: talking to another NPC interrupts the first dialogue.
 	guardID := uuid.MustParse("11111111-0000-4000-8000-000000000004") // (26, 0, 18)
-	movePlayerImmediate(s, g, sessID2, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(s, g, sessID2, spatial.Vec3{X: 16, Z: 22})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID2, CorrelationID: "t-swap-1", TargetID: informantID})
 	firstID := rec.states[0].DialogueSessionID
-	movePlayerImmediate(s, g, sessID2, stage.Vec3{X: 25, Z: 18})
+	movePlayerImmediate(s, g, sessID2, spatial.Vec3{X: 25, Z: 18})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID2, CorrelationID: "t-swap-2", TargetID: guardID})
 	if len(rec.ended) != 2 || rec.ended[0].DialogueSessionID != firstID || rec.ended[0].Reason != systems.DialogueEndInterrupted {
@@ -331,7 +332,7 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 	}
 
 	// 5. NPC invalidation: removing NPC terminates active session cleanly.
-	movePlayerImmediate(s, g, sessID2, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(s, g, sessID2, spatial.Vec3{X: 16, Z: 22})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID2, CorrelationID: "t-rm", TargetID: informantID})
 	rec.reset()
@@ -345,7 +346,7 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 func TestMerchantOpenInterruptsActiveDialogue(t *testing.T) {
 	g, _, rec, sessID, _, s := setupDialogueGame(t, 0)
 	informantID := uuid.MustParse("11111111-0000-4000-8000-000000000010")
-	movePlayerImmediate(s, g, sessID, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(s, g, sessID, spatial.Vec3{X: 16, Z: 22})
 
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID, CorrelationID: "t1", TargetID: informantID})
 	dlgID := rec.states[0].DialogueSessionID
@@ -396,7 +397,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	p := sess.player
 
 	// Non-merchant npc.talk NPC must reject merchant.open.
-	movePlayerImmediate(town, g, sessID, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(town, g, sessID, spatial.Vec3{X: 16, Z: 22})
 	rec.reset()
 	g.router.handleMerchantOpen(gameevents.MerchantOpenRequested{
 		SessionID:     sessID,
@@ -413,7 +414,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	inn.AddPlayer(p, stage.DefaultSpawnPoint)
 
 	// Out-of-range merchant.open on Innkeeper rejects with RejectionOutOfRange.
-	movePlayerImmediate(inn, g, sessID, stage.Vec3{X: 10, Z: 18})
+	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 10, Z: 18})
 	rec.reset()
 	g.router.handleMerchantOpen(gameevents.MerchantOpenRequested{
 		SessionID:     sessID,
@@ -425,7 +426,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	}
 
 	// 1. Innkeeper dialogue -> cellar_rats -> browse_wares opens shop (3 offers) & closes dialogue cleanly.
-	movePlayerImmediate(inn, g, sessID, stage.Vec3{X: 10, Z: 6.5})
+	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 10, Z: 6.5})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID, CorrelationID: "inn-talk", TargetID: innkeeperID})
 	if len(rec.states) != 1 || rec.states[0].NodeID != "greeting" || rec.states[0].NPCName != "Innkeeper" {
@@ -491,7 +492,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	inn.RemovePlayer(p.ID)
 	sess.stageID = outfitter.ID
 	outfitter.AddPlayer(p, stage.DefaultSpawnPoint)
-	movePlayerImmediate(outfitter, g, sessID, stage.Vec3{X: 10, Z: 6.5})
+	movePlayerImmediate(outfitter, g, sessID, spatial.Vec3{X: 10, Z: 6.5})
 	rec.reset()
 	merchantOpened = nil
 
@@ -538,7 +539,7 @@ func TestFailedNPCTalkPreservesActiveDialogue(t *testing.T) {
 	informantID := uuid.MustParse("11111111-0000-4000-8000-000000000010")
 	guardID := uuid.MustParse("11111111-0000-4000-8000-000000000004")
 
-	movePlayerImmediate(s, g, sessID, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(s, g, sessID, spatial.Vec3{X: 16, Z: 22})
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{
 		SessionID:     sessID,
 		CorrelationID: "talk-informant",

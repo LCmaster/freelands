@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -107,7 +108,7 @@ func TestCurrentStageBoundsClampExposesNegativeCoordinateGap(t *testing.T) {
 	)
 
 	// MKR_Spawn_InnEntrance: (-14.6, 3.0, -7.6) in Freelands Y-up space.
-	innSpawn := stage.Vec3{X: -14.6, Y: 3.0, Z: -7.6}
+	innSpawn := spatial.Vec3{X: -14.6, Y: 3.0, Z: -7.6}
 	if s.IsInBounds(innSpawn) {
 		t.Fatalf("expected current [0, Width] x [0, Height] bounds to reject negative Inn spawn %+v", innSpawn)
 	}
@@ -117,7 +118,7 @@ func TestCurrentStageBoundsClampExposesNegativeCoordinateGap(t *testing.T) {
 	}
 
 	// MKR_Spawn_ContemplationHallEntrance: (8.8, 6.0, -24.5) in Freelands Y-up space.
-	hallSpawn := stage.Vec3{X: 8.8, Y: 6.0, Z: -24.5}
+	hallSpawn := spatial.Vec3{X: 8.8, Y: 6.0, Z: -24.5}
 	if s.IsInBounds(hallSpawn) {
 		t.Fatalf("expected current [0, Width] x [0, Height] bounds to reject negative Hall spawn %+v", hallSpawn)
 	}
@@ -142,7 +143,7 @@ func TestCoastalStage_S1_ExplicitMinMaxBounds(t *testing.T) {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
 
-	wantBounds := stage.StageBounds{MinX: -48.0, MaxX: 128.0, MinZ: -88.0, MaxZ: 96.0}
+	wantBounds := spatial.Bounds{MinX: -48.0, MaxX: 128.0, MinZ: -88.0, MaxZ: 96.0}
 	if coastal.Bounds != wantBounds {
 		t.Fatalf("expected bounds %+v, got %+v", wantBounds, coastal.Bounds)
 	}
@@ -161,17 +162,17 @@ func TestCoastalStage_S1_ExplicitMinMaxBounds(t *testing.T) {
 	}
 
 	// Clamp out-of-bounds points to explicit min/max (not 0).
-	farNeg := stage.Vec3{X: -120, Y: 3, Z: -140}
+	farNeg := spatial.Vec3{X: -120, Y: 3, Z: -140}
 	if got := coastal.ClampPosition(farNeg); got.X != wantBounds.MinX || got.Z != wantBounds.MinZ || got.Y != 3 {
 		t.Fatalf("unexpected clamp for %+v: got %+v", farNeg, got)
 	}
-	farPos := stage.Vec3{X: 200, Y: 0, Z: 100}
+	farPos := spatial.Vec3{X: 200, Y: 0, Z: 100}
 	if got := coastal.ClampPosition(farPos); got.X != wantBounds.MaxX || got.Z != wantBounds.MaxZ {
 		t.Fatalf("unexpected clamp for %+v: got %+v", farPos, got)
 	}
 
 	// Verify parented door WorldTransforms match gameplay-markers.json within 1mm.
-	wantDoors := map[string]stage.Vec3{
+	wantDoors := map[string]spatial.Vec3{
 		"11111111-0000-4000-8000-000000000003": {X: -16.3742, Y: 3.0, Z: -10.8843},
 		"11111111-0000-4000-8000-000000000007": {X: 15.6222, Y: 3.0, Z: -7.6471},
 		"11111111-0000-4000-8000-000000000009": {X: 8.8, Y: 6.0, Z: -27.73},
@@ -257,8 +258,8 @@ func TestCoastalStage_S4_ElevationAwareInteractionAndLoot(t *testing.T) {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
 
-	lowID := coastal.SpawnEntity(uuid.New(), "Low", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 0, Z: 0}))
-	highID := coastal.SpawnEntity(uuid.New(), "High", stage.EntityNPC, "", stage.NewTransform(stage.Vec3{X: 0, Y: 3, Z: 0}))
+	lowID := coastal.SpawnEntity(uuid.New(), "Low", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 0, Y: 0, Z: 0}))
+	highID := coastal.SpawnEntity(uuid.New(), "High", stage.EntityNPC, "", spatial.NewTransform(spatial.Vec3{X: 0, Y: 3, Z: 0}))
 	ecs.Set(coastal.ECS, highID, stage.InteractableComponent{Action: stage.ActionNPCTalk, Label: "Talk", Range: 3.5})
 
 	if err := coastal.ResolveInteractable(lowID, highID, stage.ActionNPCTalk); err == nil {
@@ -317,11 +318,11 @@ func TestCoastalTownSquareAIWorldAndReachability(t *testing.T) {
 	if !ok {
 		t.Fatal("missing TRV_Tier2_Plaza surface")
 	}
-	plazaStart := stage.Vec3{X: 0.0, Y: 3.0, Z: -0.5}
+	plazaStart := spatial.Vec3{X: 0.0, Y: 3.0, Z: -0.5}
 
 	// Every POI must be walkable, collider-clear, and reachable from Civic Plaza.
 	for id, poi := range coastal.AI.POIs {
-		if blocked, _ := coastal.Collision.CheckCylinder(poi.Position, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
+		if blocked, _ := coastal.Collision.CheckCylinder(poi.Position, spatial.DefaultActorRadius, spatial.DefaultActorHeight); blocked {
 			t.Errorf("POI %q at %+v clips static collider", id, poi.Position)
 		}
 		targetY := poi.Position.Y
@@ -349,9 +350,9 @@ func TestCoastalTownSquareAIWorldAndReachability(t *testing.T) {
 	routineCount := 0
 	for eid := range ecs.NewQuery(ecs.Comp[stage.NPCRoutineComponent]()).Iter(coastal.ECS) {
 		routineCount++
-		tr, _ := ecs.Get[stage.Transform](coastal.ECS, eid)
+		tr, _ := ecs.Get[spatial.Transform](coastal.ECS, eid)
 		ident, _ := ecs.Get[stage.IdentityComponent](coastal.ECS, eid)
-		if blocked, _ := coastal.Collision.CheckCylinder(tr.Position, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
+		if blocked, _ := coastal.Collision.CheckCylinder(tr.Position, spatial.DefaultActorRadius, spatial.DefaultActorHeight); blocked {
 			t.Errorf("NPC %s (%s) spawn %+v clips static collider", eid, ident.Name, tr.Position)
 		}
 		py := tr.Position.Y

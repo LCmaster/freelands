@@ -7,6 +7,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -17,8 +18,8 @@ func TestElevationAwareInteractionAttackAndLoot(t *testing.T) {
 	s := loadCoastalStageForSystems(t)
 
 	// Place actor on Tier 1 (Y=0) and target directly above on Tier 2 (Y=3).
-	actorID := s.SpawnEntity(uuid.New(), "Actor", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 0, Z: 6}))
-	targetID := s.SpawnEntity(uuid.New(), "UpperNPC", stage.EntityNPC, "", stage.NewTransform(stage.Vec3{X: 0, Y: 3, Z: 6}))
+	actorID := s.SpawnEntity(uuid.New(), "Actor", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 0, Y: 0, Z: 6}))
+	targetID := s.SpawnEntity(uuid.New(), "UpperNPC", stage.EntityNPC, "", spatial.NewTransform(spatial.Vec3{X: 0, Y: 3, Z: 6}))
 	ecs.Set(s.ECS, targetID, stage.InteractableComponent{Action: stage.ActionNPCTalk, Label: "Talk", Range: 3.5})
 
 	if err := s.ResolveInteractable(actorID, targetID, stage.ActionNPCTalk); !errors.Is(err, stage.ErrOutOfRange) {
@@ -51,7 +52,7 @@ func TestElevationAwareInteractionAttackAndLoot(t *testing.T) {
 	}
 
 	p1 := &stage.Player{Character: character.Character{ID: character.NewCharacterID(), Name: "Dropper1"}}
-	p1.EntityID = s.SpawnEntity(uuid.New(), "Dropper1", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 0, Z: 6}))
+	p1.EntityID = s.SpawnEntity(uuid.New(), "Dropper1", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 0, Y: 0, Z: 6}))
 	inv1 := stage.NewInventory(10)
 	if _, _, err := inv1.AddStack(goldDef, 2); err != nil {
 		t.Fatalf("AddStack failed: %v", err)
@@ -59,7 +60,7 @@ func TestElevationAwareInteractionAttackAndLoot(t *testing.T) {
 	ecs.Set(s.ECS, p1.EntityID, inv1)
 
 	p2 := &stage.Player{Character: character.Character{ID: character.NewCharacterID(), Name: "Dropper2"}}
-	p2.EntityID = s.SpawnEntity(uuid.New(), "Dropper2", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 3, Z: 6}))
+	p2.EntityID = s.SpawnEntity(uuid.New(), "Dropper2", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 0, Y: 3, Z: 6}))
 	inv2 := stage.NewInventory(10)
 	if _, _, err := inv2.AddStack(goldDef, 2); err != nil {
 		t.Fatalf("AddStack failed: %v", err)
@@ -77,7 +78,7 @@ func TestElevationAwareInteractionAttackAndLoot(t *testing.T) {
 	if res1.BagID == res2.BagID {
 		t.Fatal("expected bags separated by 3m vertically NOT to merge")
 	}
-	bag2Tr, _ := ecs.Get[stage.Transform](s.ECS, res2.BagID)
+	bag2Tr, _ := ecs.Get[spatial.Transform](s.ECS, res2.BagID)
 	if math.Abs(bag2Tr.Position.Y-3.0) > 0.05 {
 		t.Fatalf("expected Tier 2 loot bag at Y=3.0, got %+v", bag2Tr.Position)
 	}

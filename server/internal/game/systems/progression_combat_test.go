@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -51,7 +52,7 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 
 	attacker := s.ECS.CreateEntity(uuid.Nil)
 	ecs.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
-	ecs.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
+	ecs.Set(s.ECS, attacker, spatial.Transform{Position: spatial.Vec3{X: 5, Z: 5}})
 	ecs.Set(s.ECS, attacker, stage.AttributesComponent{Vigor: 10, Might: 20, Quickness: 10, Acuity: 10, Resolve: 10})
 	ecs.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{HeavyArms: 999}})
 	eqAttacker := stage.NewEquipment()
@@ -64,7 +65,7 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 
 	target := s.ECS.CreateEntity(uuid.Nil)
 	ecs.Set(s.ECS, target, stage.IdentityComponent{Kind: stage.EntityCreature, Name: "Dummy"})
-	ecs.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
+	ecs.Set(s.ECS, target, spatial.Transform{Position: spatial.Vec3{X: 6, Z: 5}})
 	ecs.Set(s.ECS, target, stage.HealthComponent{Current: 100, Maximum: 100})
 	ecs.Set(s.ECS, target, stage.AttackableComponent{})
 	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
@@ -127,12 +128,12 @@ func TestUnarmedScalingIsolationAndFallback(t *testing.T) {
 
 	attacker := s.ECS.CreateEntity(uuid.Nil)
 	ecs.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Monk"})
-	ecs.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
+	ecs.Set(s.ECS, attacker, spatial.Transform{Position: spatial.Vec3{X: 5, Z: 5}})
 	ecs.Set(s.ECS, attacker, stage.NewEquipment())
 
 	target := s.ECS.CreateEntity(uuid.Nil)
 	ecs.Set(s.ECS, target, stage.IdentityComponent{Kind: stage.EntityCreature, Name: "Dummy"})
-	ecs.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
+	ecs.Set(s.ECS, target, spatial.Transform{Position: spatial.Vec3{X: 6, Z: 5}})
 	ecs.Set(s.ECS, target, stage.AttackableComponent{})
 	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
 
@@ -222,7 +223,7 @@ func TestBladesAndMarksmanshipMasteryAdditiveAndNoArmorPen(t *testing.T) {
 	s.ItemCatalog = cat
 	attacker := s.ECS.CreateEntity(uuid.Nil)
 	ecs.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
-	ecs.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
+	ecs.Set(s.ECS, attacker, spatial.Transform{Position: spatial.Vec3{X: 5, Z: 5}})
 	ecs.Set(s.ECS, attacker, stage.AttributesComponent{Might: 20})
 	ecs.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
 		Blades:       999,
@@ -231,7 +232,7 @@ func TestBladesAndMarksmanshipMasteryAdditiveAndNoArmorPen(t *testing.T) {
 	}})
 
 	target := s.ECS.CreateEntity(uuid.Nil)
-	ecs.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
+	ecs.Set(s.ECS, target, spatial.Transform{Position: spatial.Vec3{X: 6, Z: 5}})
 	ecs.Set(s.ECS, target, stage.AttackableComponent{})
 	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
 

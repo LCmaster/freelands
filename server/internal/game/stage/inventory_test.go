@@ -7,6 +7,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -184,7 +185,7 @@ func TestInventoryRemoveStackAndSlot(t *testing.T) {
 
 func TestStagePlayerLifecycleInitializesAndPreservesInventory(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
-	s.SetSpawnPoint(stage.DefaultSpawnPoint, stage.NewTransform(stage.Vec3{X: 10, Z: 10}))
+	s.SetSpawnPoint(stage.DefaultSpawnPoint, spatial.NewTransform(spatial.Vec3{X: 10, Z: 10}))
 
 	ch, err := character.NewCharacter(
 		character.AccountID(uuid.New()),

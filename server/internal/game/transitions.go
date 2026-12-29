@@ -4,6 +4,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/logger"
@@ -138,7 +139,7 @@ func (g *Game) relocateInStage(s *stage.Stage, sess *playerSession, spawn stage.
 		return
 	}
 
-	tr, ok := ecs.Get[stage.Transform](s.ECS, entityID)
+	tr, ok := ecs.Get[spatial.Transform](s.ECS, entityID)
 	if !ok {
 		return
 	}

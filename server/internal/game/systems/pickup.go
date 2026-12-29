@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 )
@@ -45,7 +46,7 @@ func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID ecs.EntityID) (stage.I
 
 	prevInv := inv.Clone()
 	prevIdent, hadIdent := ecs.Get[stage.IdentityComponent](s.ECS, targetID)
-	prevTr, hadTr := ecs.Get[stage.Transform](s.ECS, targetID)
+	prevTr, hadTr := ecs.Get[spatial.Transform](s.ECS, targetID)
 	prevInteract, hadInteract := ecs.Get[stage.InteractableComponent](s.ECS, targetID)
 	savedItem := *itemCmp
 

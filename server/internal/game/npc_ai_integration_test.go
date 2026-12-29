@@ -6,6 +6,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/google/uuid"
@@ -17,18 +18,18 @@ func TestNPCRoutine_DialoguePausesAndResumesIntegration(t *testing.T) {
 	g.npcRoutineSys.SetClock(func() time.Time { return now })
 
 	informantID := uuid.MustParse("11111111-0000-4000-8000-000000000010")
-	infTr, ok := ecs.Get[stage.Transform](s.ECS, informantID)
+	infTr, ok := ecs.Get[spatial.Transform](s.ECS, informantID)
 	if !ok {
 		t.Fatal("missing informant entity")
 	}
 
-	dest := infTr.Position.Add(stage.Vec3{X: 8, Y: 0, Z: 0})
+	dest := infTr.Position.Add(spatial.Vec3{X: 8, Y: 0, Z: 0})
 	aiWorld, err := stage.BuildAIWorld(nil, map[string]stage.PatrolRouteDef{
 		"test_patrol": {
 			Mode: "loop",
 			Stops: []stage.PatrolStopDef{
 				{Position: &dest},
-				{Position: &stage.Vec3{X: infTr.Position.X, Y: infTr.Position.Y, Z: infTr.Position.Z}},
+				{Position: &spatial.Vec3{X: infTr.Position.X, Y: infTr.Position.Y, Z: infTr.Position.Z}},
 			},
 		},
 	}, s.NavGrid, s.Bounds)
@@ -55,7 +56,7 @@ func TestNPCRoutine_DialoguePausesAndResumesIntegration(t *testing.T) {
 	}
 
 	// Player walks next to the moving NPC and opens dialogue.
-	movePlayerImmediate(s, g, sessID, movingPos.Add(stage.Vec3{X: 1.5, Y: 0, Z: 0}))
+	movePlayerImmediate(s, g, sessID, movingPos.Add(spatial.Vec3{X: 1.5, Y: 0, Z: 0}))
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{
 		SessionID:     sessID,
 		CorrelationID: "talk-1",
@@ -109,8 +110,8 @@ func TestNPCRoutine_DisconnectReleasesLocksAndEmptyStageSleeps(t *testing.T) {
 	g.npcRoutineSys.SetClock(func() time.Time { return now })
 
 	npcID := uuid.New()
-	npcStart := stage.Vec3{X: 10, Y: 0, Z: 10}
-	s.SpawnEntity(npcID, "MerchantTest", stage.EntityNPC, "/characters/humanoids/townsfolk/market_merchant", stage.NewTransform(npcStart))
+	npcStart := spatial.Vec3{X: 10, Y: 0, Z: 10}
+	s.SpawnEntity(npcID, "MerchantTest", stage.EntityNPC, "/characters/humanoids/townsfolk/market_merchant", spatial.NewTransform(npcStart))
 	ecs.Set(s.ECS, npcID, stage.MovementComponent{Speed: 2.5})
 	ecs.Set(s.ECS, npcID, stage.NPCRoutineComponent{
 		Mode:       stage.NPCRoutineLocalShift,
@@ -132,7 +133,7 @@ func TestNPCRoutine_DisconnectReleasesLocksAndEmptyStageSleeps(t *testing.T) {
 	if s.IsActive() {
 		t.Fatal("expected stage to be inactive with 0 players")
 	}
-	npcTr, _ := ecs.Get[stage.Transform](s.ECS, npcID)
+	npcTr, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	for i := 0; i < 60; i++ {
 		now = now.Add(100 * time.Millisecond)
 		g.step(0.1)

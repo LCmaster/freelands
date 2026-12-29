@@ -11,6 +11,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
@@ -153,7 +154,7 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 
 	// Move player next to Town Fountain (20, 0, 24) -> Town Fountain is no longer a Place of Contemplation.
 	sess, _ := g.sessions.getBySession(sessID)
-	ecs.Set(s.ECS, sess.player.EntityID, stage.Transform{Position: stage.Vec3{X: 20, Z: 24}})
+	ecs.Set(s.ECS, sess.player.EntityID, spatial.Transform{Position: spatial.Vec3{X: 20, Z: 24}})
 	g.syncContemplationZones()
 	if lastProg.AtPlaceOfContemplation {
 		t.Fatal("expected Town Fountain to no longer be a Place of Contemplation")
@@ -202,7 +203,7 @@ func TestGameM4ProgressionFlow(t *testing.T) {
 	}
 
 	// Move beside Knowledge Astrolabe (12, 0, 14) -> enters contemplation zone & opens cleanly.
-	ecs.Set(hall.ECS, sess.player.EntityID, stage.Transform{Position: stage.Vec3{X: 12, Z: 14}})
+	ecs.Set(hall.ECS, sess.player.EntityID, spatial.Transform{Position: spatial.Vec3{X: 12, Z: 14}})
 	g.syncContemplationZones()
 	if !lastProg.AtPlaceOfContemplation {
 		t.Fatal("expected player beside Knowledge Astrolabe to be at a Place of Contemplation")
@@ -373,7 +374,7 @@ func TestCreatureKillProficiencyAwards(t *testing.T) {
 			ArchetypeID: archID,
 			Name:        archID,
 		})
-		ecs.Set(s.ECS, id, stage.Transform{Position: stage.Vec3{X: 1, Y: 0, Z: 1}})
+		ecs.Set(s.ECS, id, spatial.Transform{Position: spatial.Vec3{X: 1, Y: 0, Z: 1}})
 		ecs.Set(s.ECS, id, stage.HealthComponent{Current: 10, Maximum: 10})
 		return id
 	}
@@ -501,7 +502,7 @@ func TestAwardDeduplicationLethalAndFullHealth(t *testing.T) {
 	// Lethal hit on wolf (ProficiencyReward=3) awards ONLY 3 (never hit+kill = 4).
 	wolfID := s.ECS.CreateEntity(uuid.New())
 	ecs.Set(s.ECS, wolfID, stage.IdentityComponent{Kind: stage.EntityCreature, ArchetypeID: "/creatures/wildlife/wolf", Name: "Wolf"})
-	ecs.Set(s.ECS, wolfID, stage.Transform{Position: stage.Vec3{X: 1, Z: 1}})
+	ecs.Set(s.ECS, wolfID, spatial.Transform{Position: spatial.Vec3{X: 1, Z: 1}})
 	ecs.Set(s.ECS, wolfID, stage.HealthComponent{Current: 10, Maximum: 10})
 	g.damageSys.Apply(s, stage.DamageEvent{
 		ActionID:         uuid.New(),
@@ -522,7 +523,7 @@ func TestAwardDeduplicationLethalAndFullHealth(t *testing.T) {
 	for range 2 {
 		targetID := s.ECS.CreateEntity(uuid.New())
 		ecs.Set(s.ECS, targetID, stage.IdentityComponent{Kind: stage.EntityCreature, ArchetypeID: "/creatures/wildlife/rabbit", Name: "Rabbit"})
-		ecs.Set(s.ECS, targetID, stage.Transform{Position: stage.Vec3{X: 1, Z: 1}})
+		ecs.Set(s.ECS, targetID, spatial.Transform{Position: spatial.Vec3{X: 1, Z: 1}})
 		ecs.Set(s.ECS, targetID, stage.HealthComponent{Current: 100, Maximum: 100})
 		g.damageSys.Apply(s, stage.DamageEvent{
 			ActionID:         sharedAction,
@@ -667,7 +668,7 @@ func TestM4ProgressionEndToEndSQLiteLifecycle(t *testing.T) {
 	sess, _ := g.sessions.getBySession(sessID)
 	wolfID := s.ECS.CreateEntity(uuid.New())
 	ecs.Set(s.ECS, wolfID, stage.IdentityComponent{Kind: stage.EntityCreature, ArchetypeID: "/creatures/wildlife/wolf", Name: "Wolf"})
-	ecs.Set(s.ECS, wolfID, stage.Transform{Position: stage.Vec3{X: 1, Z: 1}})
+	ecs.Set(s.ECS, wolfID, spatial.Transform{Position: spatial.Vec3{X: 1, Z: 1}})
 	ecs.Set(s.ECS, wolfID, stage.HealthComponent{Current: 10, Maximum: 10})
 	g.damageSys.Apply(s, stage.DamageEvent{
 		ActionID:         uuid.New(),
@@ -707,7 +708,7 @@ func TestM4ProgressionEndToEndSQLiteLifecycle(t *testing.T) {
 	hall := g.stages[hallID]
 	g.handleStageTransition(stage.StageTransitionEvent{FromStage: s, TargetID: sess.player.EntityID, CharacterID: ch.ID, TargetStageID: hallID, TargetSpawn: "entrance"})
 	g.router.handleStageLoaded(gameevents.StageLoadedRequested{SessionID: sessID, CorrelationID: "load-hall", StageID: uuid.UUID(hallID)})
-	ecs.Set(hall.ECS, sess.player.EntityID, stage.Transform{Position: stage.Vec3{X: 12, Z: 14}})
+	ecs.Set(hall.ECS, sess.player.EntityID, spatial.Transform{Position: spatial.Vec3{X: 12, Z: 14}})
 	g.syncContemplationZones()
 	if !lastProg.AtPlaceOfContemplation {
 		t.Fatal("expected player to be at Place of Contemplation")

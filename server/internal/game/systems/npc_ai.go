@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
 
@@ -28,7 +29,7 @@ const (
 
 var npcRoutineQuery = ecs.NewQuery(
 	ecs.Comp[stage.NPCRoutineComponent](),
-	ecs.Comp[stage.Transform](),
+	ecs.Comp[spatial.Transform](),
 	ecs.Comp[stage.MovementComponent](),
 ).Without(
 	ecs.Comp[stage.DeathComponent](),
@@ -116,12 +117,12 @@ func (r *NPCRoutine) ensureLock(s *stage.Stage, npcID ecs.EntityID) *stage.NPCIn
 }
 
 func faceEntity(s *stage.Stage, npcID, speakerID ecs.EntityID) {
-	npcTr, okNPC := ecs.Get[stage.Transform](s.ECS, npcID)
-	speakerTr, okSpeaker := ecs.Get[stage.Transform](s.ECS, speakerID)
+	npcTr, okNPC := ecs.Get[spatial.Transform](s.ECS, npcID)
+	speakerTr, okSpeaker := ecs.Get[spatial.Transform](s.ECS, speakerID)
 	if !okNPC || !okSpeaker {
 		return
 	}
-	target := stage.Vec3{X: speakerTr.Position.X, Y: npcTr.Position.Y, Z: speakerTr.Position.Z}
+	target := spatial.Vec3{X: speakerTr.Position.X, Y: npcTr.Position.Y, Z: speakerTr.Position.Z}
 	if target.Sub(npcTr.Position).Length() > 1e-4 {
 		npcTr.LookAt(target)
 	}
@@ -223,7 +224,7 @@ func (r *NPCRoutine) Tick(s *stage.Stage, dt float64) {
 
 	for id := range npcRoutineQuery.Iter(s.ECS) {
 		rc, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, id)
-		tr, _ := ecs.Get[stage.Transform](s.ECS, id)
+		tr, _ := ecs.Get[spatial.Transform](s.ECS, id)
 		mc, _ := ecs.Get[stage.MovementComponent](s.ECS, id)
 
 		// 1. Capture home transform once.
@@ -283,7 +284,7 @@ func (r *NPCRoutine) handleInteractionLock(
 	s *stage.Stage,
 	id ecs.EntityID,
 	rc *stage.NPCRoutineComponent,
-	tr *stage.Transform,
+	tr *spatial.Transform,
 	mc *stage.MovementComponent,
 	lock *stage.NPCInteractionLockComponent,
 	now time.Time,
@@ -294,7 +295,7 @@ func (r *NPCRoutine) handleInteractionLock(
 			delete(lock.TimedLocks, playerID)
 			continue
 		}
-		pTr, ok := ecs.Get[stage.Transform](s.ECS, playerID)
+		pTr, ok := ecs.Get[spatial.Transform](s.ECS, playerID)
 		if !ok {
 			delete(lock.TimedLocks, playerID)
 			continue
@@ -339,7 +340,7 @@ func (r *NPCRoutine) handleInteractionLock(
 	ecs.Remove[stage.NPCInteractionLockComponent](s.ECS, id)
 	resumeState := rc.ResumeState
 	rc.ResumeState = ""
-	if resumeState == stage.NPCStateMoving && rc.TargetPos != (stage.Vec3{}) {
+	if resumeState == stage.NPCStateMoving && rc.TargetPos != (spatial.Vec3{}) {
 		targetY := rc.TargetPos.Y
 		if err := r.movement.Move(s, id, rc.TargetPos.X, rc.TargetPos.Z, &targetY); err == nil {
 			rc.State = stage.NPCStateMoving
@@ -372,9 +373,9 @@ func (r *NPCRoutine) computeDwell(rc *stage.NPCRoutineComponent, stopMin, stopMa
 	return dMin + time.Duration(r.randFloat()*float64(dMax-dMin))
 }
 
-func (r *NPCRoutine) onArrived(rc *stage.NPCRoutineComponent, tr *stage.Transform, s *stage.Stage, now time.Time) {
+func (r *NPCRoutine) onArrived(rc *stage.NPCRoutineComponent, tr *spatial.Transform, s *stage.Stage, now time.Time) {
 	if rc.TargetFacing != nil {
-		tr.Rotation = stage.QuatFromEulerDegrees(stage.Vec3{Y: *rc.TargetFacing})
+		tr.Rotation = spatial.QuatFromEulerDegrees(spatial.Vec3{Y: *rc.TargetFacing})
 		rc.TargetFacing = nil
 	}
 
@@ -431,7 +432,7 @@ func cloneYawPtr(v *float64) *float64 {
 	return &c
 }
 
-func (r *NPCRoutine) startMove(s *stage.Stage, id ecs.EntityID, rc *stage.NPCRoutineComponent, tr *stage.Transform, dest stage.Vec3, facing *float64, now time.Time) bool {
+func (r *NPCRoutine) startMove(s *stage.Stage, id ecs.EntityID, rc *stage.NPCRoutineComponent, tr *spatial.Transform, dest spatial.Vec3, facing *float64, now time.Time) bool {
 	destY := dest.Y
 	if err := r.movement.Move(s, id, dest.X, dest.Z, &destY); err != nil {
 		return false
@@ -454,7 +455,7 @@ func (r *NPCRoutine) releaseCurrentPOI(s *stage.Stage, id ecs.EntityID, rc *stag
 	}
 }
 
-func (r *NPCRoutine) pickNextDestination(s *stage.Stage, id ecs.EntityID, rc *stage.NPCRoutineComponent, tr *stage.Transform, now time.Time) {
+func (r *NPCRoutine) pickNextDestination(s *stage.Stage, id ecs.EntityID, rc *stage.NPCRoutineComponent, tr *spatial.Transform, now time.Time) {
 	switch rc.Mode {
 	case stage.NPCRoutineAnchored:
 		if tr.Position.Sub(rc.HomePosition).Length() > npcHomeReturnDist {

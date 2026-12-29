@@ -1,4 +1,4 @@
-package stage
+package spatial
 
 import (
 	"container/heap"
@@ -230,6 +230,28 @@ func BuildNavGrid(trv *TraversalWorld, col *CollisionWorld) *NavGrid {
 	}
 
 	return ng
+}
+
+func (ng *NavGrid) CellWalkable(surfaceID, gx, gz int) bool {
+	if ng == nil || surfaceID < 0 || surfaceID >= len(ng.Grids) {
+		return false
+	}
+	g := &ng.Grids[surfaceID]
+	if !g.inBounds(gx, gz) {
+		return false
+	}
+	return g.Walkable[g.idx(gx, gz)]
+}
+
+func (ng *NavGrid) CellPos(surfaceID, gx, gz int) Vec3 {
+	return ng.Grids[surfaceID].cellPos(gx, gz)
+}
+
+func (ng *NavGrid) NearestWalkableOnSurface(surfaceID int, x, z, maxRadius float64) (int, int, float64, bool) {
+	if ng == nil || surfaceID < 0 || surfaceID >= len(ng.Grids) {
+		return -1, -1, 0, false
+	}
+	return ng.Grids[surfaceID].nearestWalkable(x, z, maxRadius)
 }
 
 func (ng *NavGrid) WalkableCellCount(surfaceID int) int {

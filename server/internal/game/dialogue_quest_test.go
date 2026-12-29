@@ -13,6 +13,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/logger"
@@ -106,7 +107,7 @@ func setupDialogueQuestGame(
 		CorrelationID: "load-inn",
 		StageID:       uuid.UUID(inn.ID),
 	})
-	movePlayerImmediate(inn, g, sessID, stage.Vec3{X: 10, Z: 6.5})
+	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 10, Z: 6.5})
 	rec.reset()
 	return g, bus, rec, memItems, qStore, sessID, ch, inn
 }
@@ -320,7 +321,7 @@ func TestDialogueQuestWrongNPCTurnInRejected(t *testing.T) {
 	inn.RemovePlayer(p.ID)
 	sess.stageID = town.ID
 	town.AddPlayer(p, stage.DefaultSpawnPoint)
-	movePlayerImmediate(town, g, sessID, stage.Vec3{X: 16, Z: 22})
+	movePlayerImmediate(town, g, sessID, spatial.Vec3{X: 16, Z: 22})
 
 	wrongDlgCat := &dialogue.Catalog{
 		Definitions: map[string]dialogue.Definition{
@@ -632,7 +633,7 @@ func TestDialogueQuestSQLiteReconnect(t *testing.T) {
 		g.handleConnect(netevents.SessionConnected{SessionID: sid, Character: ch})
 		inn := g.stages[g.defaultStageID]
 		g.router.handleStageLoaded(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load", StageID: uuid.UUID(inn.ID)})
-		movePlayerImmediate(inn, g, sid, stage.Vec3{X: 10, Z: 6.5})
+		movePlayerImmediate(inn, g, sid, spatial.Vec3{X: 10, Z: 6.5})
 		rec.reset()
 		return g, bus, rec, sid, inn
 	}

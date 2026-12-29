@@ -1,9 +1,13 @@
 package stage
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
+)
 
 var (
-	ErrCannotMove      = errors.New("entity cannot move")
+	ErrCannotMove      = spatial.ErrCannotMove
 	ErrEntityNotFound  = errors.New("entity not found")
 	ErrNotInteractable = errors.New("target is not interactable")
 	ErrOutOfRange      = errors.New("target is out of range")

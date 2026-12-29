@@ -7,6 +7,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
@@ -118,7 +119,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 	// Find entities with TargetComponent and AttackComponent.
 	for attackerID := range attackQuery.Iter(s.ECS) {
 		// Validate their current targets.
-		attackerTransform, ok := ecs.Get[stage.Transform](s.ECS, attackerID)
+		attackerTransform, ok := ecs.Get[spatial.Transform](s.ECS, attackerID)
 		if !ok {
 			continue
 		}
@@ -134,7 +135,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 			a.stopAttack(s, attackerID, targetID, true)
 			continue
 		}
-		targetTransform, ok := ecs.Get[stage.Transform](s.ECS, targetID)
+		targetTransform, ok := ecs.Get[spatial.Transform](s.ECS, targetID)
 		if !ok {
 			a.stopAttack(s, attackerID, targetID, true)
 			continue
@@ -193,13 +194,13 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 				continue
 			}
 
-			dest := s.ClampPosition(stage.Vec3{
+			dest := s.ClampPosition(spatial.Vec3{
 				X: targetTransform.Position.X,
 				Y: attackerTransform.Position.Y,
 				Z: targetTransform.Position.Z,
 			})
 			mc.Waypoints = nil
-			mc.Path = []stage.Vec3{dest}
+			mc.Path = []spatial.Vec3{dest}
 			mc.NextWaypoint = 0
 			continue
 		}
@@ -403,12 +404,12 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID ecs.EntityID) error
 		return fmt.Errorf("entity %s does not support %s", targetID, stage.ActionTargetAttack)
 	}
 
-	attackerTransform, ok := ecs.Get[stage.Transform](s.ECS, attackerID)
+	attackerTransform, ok := ecs.Get[spatial.Transform](s.ECS, attackerID)
 	if !ok {
 		return fmt.Errorf("attacker entity %s has no transform", attackerID)
 	}
 
-	targetTransform, ok := ecs.Get[stage.Transform](s.ECS, targetID)
+	targetTransform, ok := ecs.Get[spatial.Transform](s.ECS, targetID)
 	if !ok {
 		return fmt.Errorf("target entity %s has no transform", targetID)
 	}
@@ -483,7 +484,7 @@ func (a *Attack) Engage(s *stage.Stage, attackerID, targetID ecs.EntityID) error
 	if _, ok := ecs.Get[stage.DeathComponent](s.ECS, attackerID); ok {
 		return fmt.Errorf("attacker %s is dead", attackerID)
 	}
-	attackerTransform, ok := ecs.Get[stage.Transform](s.ECS, attackerID)
+	attackerTransform, ok := ecs.Get[spatial.Transform](s.ECS, attackerID)
 	if !ok {
 		return fmt.Errorf("attacker entity %s has no transform", attackerID)
 	}
@@ -493,7 +494,7 @@ func (a *Attack) Engage(s *stage.Stage, attackerID, targetID ecs.EntityID) error
 	if _, ok := ecs.Get[stage.DeathComponent](s.ECS, targetID); ok {
 		return fmt.Errorf("entity %s is dead", targetID)
 	}
-	if _, ok := ecs.Get[stage.Transform](s.ECS, targetID); !ok {
+	if _, ok := ecs.Get[spatial.Transform](s.ECS, targetID); !ok {
 		return fmt.Errorf("target entity %s has no transform", targetID)
 	}
 

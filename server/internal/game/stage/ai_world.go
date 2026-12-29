@@ -3,6 +3,7 @@ package stage
 import (
 	"fmt"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"math"
 	"math/rand/v2"
 	"sort"
@@ -24,21 +25,21 @@ const (
 )
 
 type PointOfInterestDef struct {
-	Position      Vec3     `json:"position"`
-	FacingYaw     *float64 `json:"facing_yaw,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
-	Capacity      int      `json:"capacity,omitempty"`
-	ScatterRadius float64  `json:"scatter_radius,omitempty"`
-	DwellMin      Duration `json:"dwell_min,omitempty"`
-	DwellMax      Duration `json:"dwell_max,omitempty"`
+	Position      spatial.Vec3 `json:"position"`
+	FacingYaw     *float64     `json:"facing_yaw,omitempty"`
+	Tags          []string     `json:"tags,omitempty"`
+	Capacity      int          `json:"capacity,omitempty"`
+	ScatterRadius float64      `json:"scatter_radius,omitempty"`
+	DwellMin      Duration     `json:"dwell_min,omitempty"`
+	DwellMax      Duration     `json:"dwell_max,omitempty"`
 }
 
 type PatrolStopDef struct {
-	POIID     string   `json:"poi_id,omitempty"`
-	Position  *Vec3    `json:"position,omitempty"`
-	FacingYaw *float64 `json:"facing_yaw,omitempty"`
-	DwellMin  Duration `json:"dwell_min,omitempty"`
-	DwellMax  Duration `json:"dwell_max,omitempty"`
+	POIID     string        `json:"poi_id,omitempty"`
+	Position  *spatial.Vec3 `json:"position,omitempty"`
+	FacingYaw *float64      `json:"facing_yaw,omitempty"`
+	DwellMin  Duration      `json:"dwell_min,omitempty"`
+	DwellMax  Duration      `json:"dwell_max,omitempty"`
 }
 
 type PatrolRouteDef struct {
@@ -48,7 +49,7 @@ type PatrolRouteDef struct {
 
 type PointOfInterest struct {
 	ID            string
-	Position      Vec3
+	Position      spatial.Vec3
 	SurfaceID     int
 	FacingYaw     *float64
 	Tags          []string
@@ -56,13 +57,13 @@ type PointOfInterest struct {
 	ScatterRadius float64
 	DwellMin      time.Duration
 	DwellMax      time.Duration
-	Slots         []Vec3
+	Slots         []spatial.Vec3
 	Occupants     map[ecs.EntityID]int
 }
 
 type PatrolStop struct {
 	POIID     string
-	Position  Vec3
+	Position  spatial.Vec3
 	SurfaceID int
 	FacingYaw *float64
 	DwellMin  time.Duration
@@ -93,24 +94,24 @@ func isFiniteFloat(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0)
 }
 
-func isValidVec3(v Vec3) bool {
+func isValidVec3(v spatial.Vec3) bool {
 	return isFiniteFloat(v.X) && isFiniteFloat(v.Y) && isFiniteFloat(v.Z)
 }
 
-func snapToWalkable(label string, pos Vec3, nav *NavGrid, bounds StageBounds) (Vec3, int, error) {
+func snapToWalkable(label string, pos spatial.Vec3, nav *spatial.NavGrid, bounds spatial.Bounds) (spatial.Vec3, int, error) {
 	if !isValidVec3(pos) {
-		return Vec3{}, -1, fmt.Errorf("%s position contains NaN or Inf: %+v", label, pos)
+		return spatial.Vec3{}, -1, fmt.Errorf("%s position contains NaN or Inf: %+v", label, pos)
 	}
 	if nav == nil {
 		if bounds.IsValid() && !bounds.Contains(pos) {
-			return Vec3{}, -1, fmt.Errorf("%s position (%.2f, %.2f, %.2f) is outside stage bounds", label, pos.X, pos.Y, pos.Z)
+			return spatial.Vec3{}, -1, fmt.Errorf("%s position (%.2f, %.2f, %.2f) is outside stage bounds", label, pos.X, pos.Y, pos.Z)
 		}
 		return pos, -1, nil
 	}
 
 	// First prefer cells within horizontal tolerance and close elevation (<= 2.0m).
-	bestNode := NavNode{SurfaceID: -1}
-	bestPos := Vec3{}
+	bestNode := spatial.NavNode{SurfaceID: -1}
+	bestPos := spatial.Vec3{}
 	bestFound := false
 	bestDistXZ := math.Inf(1)
 	bestDistY := math.Inf(1)
@@ -122,10 +123,10 @@ func snapToWalkable(label string, pos Vec3, nav *NavGrid, bounds StageBounds) (V
 				pos.Z < g.MinZ-MaxAISnapHorizontal || pos.Z > g.MaxZ+MaxAISnapHorizontal {
 				continue
 			}
-			gxMin := int(math.Floor((pos.X - MaxAISnapHorizontal - g.OriginX) / NavCellSize))
-			gxMax := int(math.Floor((pos.X + MaxAISnapHorizontal - g.OriginX) / NavCellSize))
-			gzMin := int(math.Floor((pos.Z - MaxAISnapHorizontal - g.OriginZ) / NavCellSize))
-			gzMax := int(math.Floor((pos.Z + MaxAISnapHorizontal - g.OriginZ) / NavCellSize))
+			gxMin := int(math.Floor((pos.X - MaxAISnapHorizontal - g.OriginX) / spatial.NavCellSize))
+			gxMax := int(math.Floor((pos.X + MaxAISnapHorizontal - g.OriginX) / spatial.NavCellSize))
+			gzMin := int(math.Floor((pos.Z - MaxAISnapHorizontal - g.OriginZ) / spatial.NavCellSize))
+			gzMax := int(math.Floor((pos.Z + MaxAISnapHorizontal - g.OriginZ) / spatial.NavCellSize))
 			if gxMin < 0 {
 				gxMin = 0
 			}
@@ -140,10 +141,10 @@ func snapToWalkable(label string, pos Vec3, nav *NavGrid, bounds StageBounds) (V
 			}
 			for gz := gzMin; gz <= gzMax; gz++ {
 				for gx := gxMin; gx <= gxMax; gx++ {
-					if !g.Walkable[g.idx(gx, gz)] {
+					if !nav.CellWalkable(g.SurfaceID, gx, gz) {
 						continue
 					}
-					cp := g.cellPos(gx, gz)
+					cp := nav.CellPos(g.SurfaceID, gx, gz)
 					dxz := math.Hypot(cp.X-pos.X, cp.Z-pos.Z)
 					if dxz > MaxAISnapHorizontal {
 						continue
@@ -156,7 +157,7 @@ func snapToWalkable(label string, pos Vec3, nav *NavGrid, bounds StageBounds) (V
 					bestScore := bestDistXZ + 2.0*bestDistY
 					if !bestFound || score < bestScore {
 						bestFound = true
-						bestNode = NavNode{SurfaceID: g.SurfaceID, GX: gx, GZ: gz}
+						bestNode = spatial.NavNode{SurfaceID: g.SurfaceID, GX: gx, GZ: gz}
 						bestPos = cp
 						bestDistXZ = dxz
 						bestDistY = dy
@@ -171,13 +172,13 @@ func snapToWalkable(label string, pos Vec3, nav *NavGrid, bounds StageBounds) (V
 		tryPick(false)
 	}
 	if !bestFound {
-		return Vec3{}, -1, fmt.Errorf("%s position (%.2f, %.2f, %.2f) has no walkable collider-clear cell within %.2fm", label, pos.X, pos.Y, pos.Z, MaxAISnapHorizontal)
+		return spatial.Vec3{}, -1, fmt.Errorf("%s position (%.2f, %.2f, %.2f) has no walkable collider-clear cell within %.2fm", label, pos.X, pos.Y, pos.Z, MaxAISnapHorizontal)
 	}
 	return bestPos, bestNode.SurfaceID, nil
 }
 
-func computePOISlots(center Vec3, surfaceID, capacity int, scatterRadius float64, nav *NavGrid, bounds StageBounds) []Vec3 {
-	slots := []Vec3{center}
+func computePOISlots(center spatial.Vec3, surfaceID, capacity int, scatterRadius float64, nav *spatial.NavGrid, bounds spatial.Bounds) []spatial.Vec3 {
+	slots := []spatial.Vec3{center}
 	if capacity <= 1 {
 		return slots
 	}
@@ -197,9 +198,9 @@ func computePOISlots(center Vec3, surfaceID, capacity int, scatterRadius float64
 			angle := (2 * math.Pi * float64(ai)) / float64(n)
 			cx := center.X + math.Cos(angle)*rad
 			cz := center.Z + math.Sin(angle)*rad
-			cand := Vec3{X: cx, Y: center.Y, Z: cz}
+			cand := spatial.Vec3{X: cx, Y: center.Y, Z: cz}
 
-			var valid Vec3
+			var valid spatial.Vec3
 			if nav == nil {
 				if bounds.IsValid() && !bounds.Contains(cand) {
 					continue
@@ -209,12 +210,11 @@ func computePOISlots(center Vec3, surfaceID, capacity int, scatterRadius float64
 				if surfaceID < 0 || surfaceID >= len(nav.Grids) {
 					continue
 				}
-				g := &nav.Grids[surfaceID]
-				gx, gz, dist, ok := g.nearestWalkable(cx, cz, slotWalkableMatchDist)
+				gx, gz, dist, ok := nav.NearestWalkableOnSurface(surfaceID, cx, cz, slotWalkableMatchDist)
 				if !ok || dist > slotWalkableMatchDist {
 					continue
 				}
-				valid = g.cellPos(gx, gz)
+				valid = nav.CellPos(surfaceID, gx, gz)
 				if math.Abs(valid.Y-center.Y) > MaxAISnapVerticalPref {
 					continue
 				}
@@ -236,7 +236,7 @@ func computePOISlots(center Vec3, surfaceID, capacity int, scatterRadius float64
 	return slots
 }
 
-func BuildAIWorld(poiDefs map[string]PointOfInterestDef, routeDefs map[string]PatrolRouteDef, nav *NavGrid, bounds StageBounds) (*AIWorld, error) {
+func BuildAIWorld(poiDefs map[string]PointOfInterestDef, routeDefs map[string]PatrolRouteDef, nav *spatial.NavGrid, bounds spatial.Bounds) (*AIWorld, error) {
 	world := &AIWorld{
 		POIs:      make(map[string]*PointOfInterest, len(poiDefs)),
 		POIsByTag: make(map[string][]*PointOfInterest),
@@ -419,13 +419,13 @@ func BuildAIWorld(poiDefs map[string]PointOfInterestDef, routeDefs map[string]Pa
 	return world, nil
 }
 
-func (w *AIWorld) ReservePOI(poiID string, entityID ecs.EntityID) (Vec3, int, bool) {
+func (w *AIWorld) ReservePOI(poiID string, entityID ecs.EntityID) (spatial.Vec3, int, bool) {
 	if w == nil || poiID == "" {
-		return Vec3{}, -1, false
+		return spatial.Vec3{}, -1, false
 	}
 	poi, ok := w.POIs[poiID]
 	if !ok {
-		return Vec3{}, -1, false
+		return spatial.Vec3{}, -1, false
 	}
 	if poi.Occupants == nil {
 		poi.Occupants = make(map[ecs.EntityID]int, poi.Capacity)
@@ -434,7 +434,7 @@ func (w *AIWorld) ReservePOI(poiID string, entityID ecs.EntityID) (Vec3, int, bo
 		return poi.Slots[existingIdx%len(poi.Slots)], existingIdx, true
 	}
 	if len(poi.Occupants) >= poi.Capacity {
-		return Vec3{}, -1, false
+		return spatial.Vec3{}, -1, false
 	}
 	used := make(map[int]bool, len(poi.Occupants))
 	for _, idx := range poi.Occupants {
@@ -500,9 +500,9 @@ func (w *AIWorld) POIsMatchingTags(tags []string) []*PointOfInterest {
 	return out
 }
 
-func (w *AIWorld) RandomWalkableNear(nav *NavGrid, bounds StageBounds, center Vec3, surfaceID int, radius float64, rng *rand.Rand) (Vec3, bool) {
+func (w *AIWorld) RandomWalkableNear(nav *spatial.NavGrid, bounds spatial.Bounds, center spatial.Vec3, surfaceID int, radius float64, rng *rand.Rand) (spatial.Vec3, bool) {
 	if radius <= 0 || !isValidVec3(center) {
-		return Vec3{}, false
+		return spatial.Vec3{}, false
 	}
 	randFloat := rand.Float64
 	if rng != nil {
@@ -513,7 +513,7 @@ func (w *AIWorld) RandomWalkableNear(nav *NavGrid, bounds StageBounds, center Ve
 	for i := 0; i < randomWalkableAttempts; i++ {
 		angle := randFloat() * 2 * math.Pi
 		dist := minR + randFloat()*(radius-minR)
-		cand := Vec3{
+		cand := spatial.Vec3{
 			X: center.X + math.Cos(angle)*dist,
 			Y: center.Y,
 			Z: center.Z + math.Sin(angle)*dist,
@@ -525,10 +525,9 @@ func (w *AIWorld) RandomWalkableNear(nav *NavGrid, bounds StageBounds, center Ve
 			return cand, true
 		}
 		if surfaceID >= 0 && surfaceID < len(nav.Grids) {
-			g := &nav.Grids[surfaceID]
-			gx, gz, snapDist, ok := g.nearestWalkable(cand.X, cand.Z, slotWalkableMatchDist)
+			gx, gz, snapDist, ok := nav.NearestWalkableOnSurface(surfaceID, cand.X, cand.Z, slotWalkableMatchDist)
 			if ok && snapDist <= slotWalkableMatchDist {
-				cp := g.cellPos(gx, gz)
+				cp := nav.CellPos(surfaceID, gx, gz)
 				if math.Abs(cp.Y-center.Y) <= MaxAISnapVerticalPref {
 					return cp, true
 				}
@@ -541,7 +540,7 @@ func (w *AIWorld) RandomWalkableNear(nav *NavGrid, bounds StageBounds, center Ve
 			return cp, true
 		}
 	}
-	return Vec3{}, false
+	return spatial.Vec3{}, false
 }
 
 func validateNPCRoutines(s *Stage) error {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
@@ -122,7 +123,7 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 	s.Players[p.ID] = p
 	s.ECS.CreateEntity(p.EntityID)
 	ecs.Set(s.ECS, p.EntityID, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
-	ecs.Set(s.ECS, p.EntityID, stage.Transform{Position: stage.Vec3{X: 1, Z: 1}})
+	ecs.Set(s.ECS, p.EntityID, spatial.Transform{Position: spatial.Vec3{X: 1, Z: 1}})
 	ecs.Set(s.ECS, p.EntityID, stage.AttributesComponent{Vigor: 10, Might: 10, Quickness: 10, Acuity: 15, Resolve: 10})
 	ecs.Set(s.ECS, p.EntityID, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Blades: 0, Restoration: 0}})
 	ecs.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 40, Maximum: 100})
@@ -173,7 +174,7 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 
 	// Attack system applies Edge Alignment passive (+10%) + Quick Slash (1.35x) and deducts Stamina.
 	target := s.ECS.CreateEntity(uuid.New())
-	ecs.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 2, Z: 1}})
+	ecs.Set(s.ECS, target, spatial.Transform{Position: spatial.Vec3{X: 2, Z: 1}})
 	ecs.Set(s.ECS, target, stage.AttackableComponent{})
 	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3})
 

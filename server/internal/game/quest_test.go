@@ -12,6 +12,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -118,7 +119,7 @@ func setupQuestGame(t *testing.T, customCatalog *quest.Catalog, questStoreOverri
 }
 
 func emitKill(g *Game, s *stage.Stage, killerID ecs.EntityID, victimArch string) {
-	victimID := s.SpawnEntity(uuid.New(), "Victim", stage.EntityCreature, victimArch, stage.NewTransform(stage.Vec3{}))
+	victimID := s.SpawnEntity(uuid.New(), "Victim", stage.EntityCreature, victimArch, spatial.NewTransform(spatial.Vec3{}))
 	g.handleEntityDied(stage.EntityDiedEvent{
 		StageID:        s.ID,
 		EntityID:       victimID,
@@ -262,7 +263,7 @@ func TestQuestCollectDeliverInventorySyncAndEquippedExclusion(t *testing.T) {
 	s2.RemovePlayer(p2.ID)
 	sess2.stageID = outfitter.ID
 	outfitter.AddPlayer(p2, stage.DefaultSpawnPoint)
-	movePlayerImmediate(outfitter, g, sessID2, stage.Vec3{X: 10, Z: 6.5})
+	movePlayerImmediate(outfitter, g, sessID2, spatial.Vec3{X: 10, Z: 6.5})
 	addCarriedStack(t, outfitter, p2, "/materials/wolf_pelt", 3)
 
 	rec2.reset()

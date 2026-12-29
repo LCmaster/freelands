@@ -6,6 +6,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -53,7 +54,7 @@ func TestMerchantBuySellAndAtomicity(t *testing.T) {
 	p := &stage.Player{Character: ch, Inventory: inv}
 	outfitter.AddPlayer(p, stage.DefaultSpawnPoint)
 	// Move player in range of merchant at (10, 0, 5).
-	ecs.Set(outfitter.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 6.5}))
+	ecs.Set(outfitter.ECS, p.EntityID, spatial.NewTransform(spatial.Vec3{X: 10, Z: 6.5}))
 
 	invPtr, _ := ecs.Get[stage.InventoryComponent](outfitter.ECS, p.EntityID)
 
@@ -169,7 +170,7 @@ func TestMerchantCurrencyItemSlotEdgeCases(t *testing.T) {
 	}
 	p := &stage.Player{Character: ch, Inventory: inv}
 	outfitter.AddPlayer(p, stage.DefaultSpawnPoint)
-	ecs.Set(outfitter.ECS, p.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 6.5}))
+	ecs.Set(outfitter.ECS, p.EntityID, spatial.NewTransform(spatial.Vec3{X: 10, Z: 6.5}))
 	invPtr, _ := ecs.Get[stage.InventoryComponent](outfitter.ECS, p.EntityID)
 
 	// Full 1-slot bag with exact 15 coins -> buying Leather Cap (price 15) spends the coin slot and frees it for the cap.

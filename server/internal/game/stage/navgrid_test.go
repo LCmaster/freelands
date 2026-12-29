@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 )
@@ -49,7 +50,7 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 
 	// Route T1 (Town Guard) -> T2 (default spawn)
 	y2 := 3.0
-	path12, err := ng.FindPath(stage.Vec3{X: -4.8, Y: 0, Z: 19}, t1ID, 0, -0.5, &y2)
+	path12, err := ng.FindPath(spatial.Vec3{X: -4.8, Y: 0, Z: 19}, t1ID, 0, -0.5, &y2)
 	if err != nil || len(path12) == 0 {
 		t.Fatalf("expected path T1->T2, err=%v len=%d", err, len(path12))
 	}
@@ -59,7 +60,7 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 
 	// Route T2 -> T3 (Grand Stairs)
 	y3 := 6.0
-	path23, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, 8.8, -24.5, &y3)
+	path23, err := ng.FindPath(spatial.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, 8.8, -24.5, &y3)
 	if err != nil || len(path23) == 0 {
 		t.Fatalf("expected path T2->T3, err=%v len=%d", err, len(path23))
 	}
@@ -69,7 +70,7 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 
 	// Route T1 -> Harbor Pier through open Harbor Gate archway
 	pierY := -0.4
-	pathPier, err := ng.FindPath(stage.Vec3{X: -4.8, Y: 0, Z: 19}, t1ID, -8.1, 36.0, &pierY)
+	pathPier, err := ng.FindPath(spatial.Vec3{X: -4.8, Y: 0, Z: 19}, t1ID, -8.1, 36.0, &pierY)
 	if err != nil || len(pathPier) == 0 {
 		t.Fatalf("expected path T1->Harbor Pier, err=%v len=%d", err, len(pathPier))
 	}
@@ -78,7 +79,7 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 	}
 
 	// Route from NW Terrace Ledge (3m) to Tier 3 (6m) MUST route via Tier 2 + Grand Stairs (never direct).
-	pathNW, err := ng.FindPath(stage.Vec3{X: -18, Y: 3, Z: -22}, nwID, 8.8, -24.5, &y3)
+	pathNW, err := ng.FindPath(spatial.Vec3{X: -18, Y: 3, Z: -22}, nwID, 8.8, -24.5, &y3)
 	if err != nil || len(pathNW) == 0 {
 		t.Fatalf("expected path NW_Terrace_Ledge->Tier3 via Grand Stairs, err=%v", err)
 	}
@@ -95,7 +96,7 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 	}
 
 	// Clicking deep in the ocean must return ErrCannotMove.
-	if _, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, -60, 85, nil); err == nil {
+	if _, err := ng.FindPath(spatial.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, -60, 85, nil); err == nil {
 		t.Fatal("expected ocean click to return ErrCannotMove")
 	}
 
@@ -111,19 +112,19 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 		{"west shore north", -35.0, -12.0},
 	}
 	for _, tgt := range westShoreTargets {
-		if path, err := ng.FindPath(stage.Vec3{X: -10, Y: 0, Z: 18}, t1ID, tgt.x, tgt.z, nil); err == nil {
+		if path, err := ng.FindPath(spatial.Vec3{X: -10, Y: 0, Z: 18}, t1ID, tgt.x, tgt.z, nil); err == nil {
 			t.Errorf("expected T1 -> %s (%v,%v) to be blocked, got path len=%d end=%+v", tgt.name, tgt.x, tgt.z, len(path), path[len(path)-1])
 		}
-		if path, err := ng.FindPath(stage.Vec3{X: -4.8, Y: 0, Z: 19}, t1ID, tgt.x, tgt.z, nil); err == nil {
+		if path, err := ng.FindPath(spatial.Vec3{X: -4.8, Y: 0, Z: 19}, t1ID, tgt.x, tgt.z, nil); err == nil {
 			t.Errorf("expected Town Guard -> %s (%v,%v) to be blocked, got path len=%d end=%+v", tgt.name, tgt.x, tgt.z, len(path), path[len(path)-1])
 		}
-		if path, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, tgt.x, tgt.z, nil); err == nil {
+		if path, err := ng.FindPath(spatial.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, tgt.x, tgt.z, nil); err == nil {
 			t.Errorf("expected T2 -> %s (%v,%v) to be blocked, got path len=%d end=%+v", tgt.name, tgt.x, tgt.z, len(path), path[len(path)-1])
 		}
 	}
 
 	// Regression: West Wagon Ramp itself must remain fully traversable from bottom to Tier 2 with zero collider clips.
-	rampPath, err := ng.FindPath(stage.Vec3{X: -22.5, Y: 0, Z: 17.5}, t1ID, -18.0, -2.0, &y2)
+	rampPath, err := ng.FindPath(spatial.Vec3{X: -22.5, Y: 0, Z: 17.5}, t1ID, -18.0, -2.0, &y2)
 	if err != nil || len(rampPath) == 0 {
 		t.Fatalf("expected walkable path up West Wagon Ramp T1->T2, err=%v len=%d", err, len(rampPath))
 	}
@@ -132,7 +133,7 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 		if wp.SurfaceID == rampID {
 			sawRamp = true
 		}
-		if blocked, _ := coastal.Collision.CheckCylinder(wp.Pos, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
+		if blocked, _ := coastal.Collision.CheckCylinder(wp.Pos, spatial.DefaultActorRadius, spatial.DefaultActorHeight); blocked {
 			t.Errorf("ramp waypoint %+v clips static collider", wp)
 		}
 	}
@@ -164,13 +165,13 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 		{"Removed FishMarket footprint", 17.0, 29.5, &t1Y},
 	}
 	for _, dst := range destinations {
-		p, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, dst.x, dst.z, dst.y)
+		p, err := ng.FindPath(spatial.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, dst.x, dst.z, dst.y)
 		if err != nil || len(p) == 0 {
 			t.Errorf("expected Civic Plaza -> %s (%v,%v) path, err=%v len=%d", dst.name, dst.x, dst.z, err, len(p))
 			continue
 		}
 		for _, wp := range p {
-			if blocked, _ := coastal.Collision.CheckCylinder(wp.Pos, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
+			if blocked, _ := coastal.Collision.CheckCylinder(wp.Pos, spatial.DefaultActorRadius, spatial.DefaultActorHeight); blocked {
 				t.Errorf("path to %s clips static collider at %+v", dst.name, wp)
 				break
 			}

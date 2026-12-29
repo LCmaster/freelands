@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -98,7 +99,7 @@ func (l *Loot) GenerateForCreature(s *stage.Stage, entityID ecs.EntityID) ecs.En
 	if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID == "" {
 		return uuid.Nil
 	}
-	tr, ok := ecs.Get[stage.Transform](s.ECS, entityID)
+	tr, ok := ecs.Get[spatial.Transform](s.ECS, entityID)
 	if !ok {
 		return uuid.Nil
 	}
@@ -185,8 +186,8 @@ func (l *Loot) GenerateForCreature(s *stage.Stage, entityID ecs.EntityID) ecs.En
 	return l.spawnLootBag(s, bagName, bagPos, rolled)
 }
 
-func (l *Loot) spawnLootBag(s *stage.Stage, bagName string, pos stage.Vec3, items []stage.ItemEntry) ecs.EntityID {
-	bagID := s.SpawnEntity(uuid.Nil, bagName, stage.EntityObject, stage.ArchetypeLootBag, stage.NewTransform(pos))
+func (l *Loot) spawnLootBag(s *stage.Stage, bagName string, pos spatial.Vec3, items []stage.ItemEntry) ecs.EntityID {
+	bagID := s.SpawnEntity(uuid.Nil, bagName, stage.EntityObject, stage.ArchetypeLootBag, spatial.NewTransform(pos))
 	ecs.Set(s.ECS, bagID, stage.LootContainerComponent{
 		Name:           bagName,
 		Items:          items,
@@ -223,7 +224,7 @@ func (l *Loot) DropFromInventory(
 		return DropResult{}, nil, ErrActorDead
 	}
 
-	tr, hasTr := ecs.Get[stage.Transform](s.ECS, p.EntityID)
+	tr, hasTr := ecs.Get[spatial.Transform](s.ECS, p.EntityID)
 	if !hasTr {
 		return DropResult{}, nil, stage.ErrEntityNotFound
 	}
@@ -283,7 +284,7 @@ func (l *Loot) DropFromInventory(
 		if !ok || !lc.DespawnOnEmpty {
 			continue
 		}
-		bagTr, ok := ecs.Get[stage.Transform](s.ECS, id)
+		bagTr, ok := ecs.Get[spatial.Transform](s.ECS, id)
 		if !ok {
 			continue
 		}
@@ -423,7 +424,7 @@ func (l *Loot) Take(s *stage.Stage, actorID, targetID ecs.EntityID, slotIdx int,
 	prevLC := *lc
 	prevLC.Items = slices.Clone(lc.Items)
 	prevIdent, hadIdent := ecs.Get[stage.IdentityComponent](s.ECS, targetID)
-	prevTr, hadTr := ecs.Get[stage.Transform](s.ECS, targetID)
+	prevTr, hadTr := ecs.Get[spatial.Transform](s.ECS, targetID)
 	prevInteract, hadInteract := ecs.Get[stage.InteractableComponent](s.ECS, targetID)
 
 	var transferred stage.ItemEntry
