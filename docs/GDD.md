@@ -601,7 +601,56 @@ Attributes and disciplines are fundamentally different progression concepts and 
 - **Resolve** does not increase raw damage or directly reduce the potency or periodic damage of mental conditions.
 - Relevant **crafting discipline proficiency**, rather than Acuity, determines crafting quality. Potential future interactions between attributes and crafting remain undecided.
 
-For provisional derived statistic formulas, resource systems (`Health`, `Stamina`, `Focus`), damage precision, movement/encumbrance, and unarmed combat rules, see [Character Attributes, Resources, and Combat Baseline](game-design/character-attributes.md).
+### Derived Statistics, Resources, and Combat Baseline
+
+Rules below are categorized explicitly as **Confirmed**, **Provisional** (initial balancing proposals not yet playtest-validated), or **Deferred** (postponed until dependent systems exist).
+
+#### Provisional Derived Stat Formulas
+
+| Attribute | Derived statistic | Provisional formula | At 10 | At 15 | At 25 |
+|---|---|---|---:|---:|---:|
+| **Vigor** | Maximum Health | `100 + 5 × (Vigor - 10)` | `100` | `125` | `175` |
+| **Vigor** | Maximum Stamina | `100 + 2 × (Vigor - 10)` | `100` | `110` | `130` |
+| **Vigor** | Stamina regen | `10 + 0.2 × (Vigor - 10)` /s | `10.0/s` | `11.0/s` | `13.0/s` |
+| **Might** | Weapon damage multiplier | `1 + W × 0.02 × (Might - 10)` (`W`: Light `0.5`, Standard `1.0`, Heavy `1.5`, None `0.0`) | `1.00×` | `1.05–1.15×` | `1.15–1.45×` |
+| **Quickness** | Speed multiplier / duration | `1 + 0.01 × (Quickness - 10)` / `BaseDuration / SpeedMultiplier` | `1.00×` | `1.05×` | `1.15×` |
+| **Acuity** | Critical damage multiplier | `1.50 + 0.02 × (Acuity - 10)` | `1.50×` | `1.60×` | `1.80×` |
+| **Acuity** | Arcana/Alchemy potency | `1 + 0.02 × (Acuity - 10)` | `1.00×` | `1.10×` | `1.30×` |
+| **Resolve** | Maximum Focus | `100 + 4 × (Resolve - 10)` | `100` | `120` | `160` |
+| **Resolve** | Focus regen | `2.5 + 0.1 × (Resolve - 10)` /s | `2.5/s` | `3.0/s` | `4.0/s` |
+| **Resolve** | Mental condition duration | `1 - 0.02 × (Resolve - 10)` | `1.00×` | `0.90×` | `0.70×` |
+
+- **Confirmed interactions:** Heavy Arms and Blades damage masteries stack **additively** with Might; Unarmed base damage scales with Unarmed proficiency with Might applied afterward; Artifice alchemical, Arcana, and Restoration healing potency masteries stack **additively** with Acuity; critical multipliers do not automatically extend secondary effect durations (such as bleeding).
+
+#### Resource Systems & Visibility
+
+| Resource | Governing attribute | Owning player | Other players | Key rules (Confirmed) |
+|---|---|---|---|---|
+| **Health** | Vigor | Visible | Visible | Integer (`int32`); represents survival. |
+| **Stamina** | Vigor | Visible | Hidden | Physical exertion (dodge, block, heavy/technique actions). Basic auto-attacks never cost or generate Stamina; holding block pauses regen. **Provisional:** `1.5s` post-spend regen delay. |
+| **Focus** | Resolve | Visible | Hidden | Mental/Arcana budget. Regenerates continuously without spend delay, while casting, and through ordinary damage; persists across encounters. **Deferred:** `Disrupted` suppression condition and final ability costs. |
+
+#### Damage Calculation Precision
+
+- **Confirmed:** Health is `int32`; internal damage math uses `float64` with **no intermediate rounding**, rounded once via `math.Round` on application, clamped to a minimum of `1` on successful hits.
+- **Deferred:** Final weapon base damage values (illustrative ranges only: `8–10` unarmed, `15+` weapons) and exact hidden dice-resolution formulas/probabilities (see [Section 6.3](#63-combat-resolution-hidden-dice-model)).
+
+#### Ordinary Movement & Weight/Encumbrance
+
+- **Confirmed:** Every character shares one baseline walking speed independent of attributes and combat stats. **Grams (`int32`)** are the canonical unit for all weight across data and server logic (clients may format as kg). Both equipped and inventory weight count toward carrying capacity (kept distinguishable). Encumbrance penalizes walking only above capacity and never disables dodging.
+- **Provisional curve:** Normal `100%`, Encumbered `90%`, Severely overburdened `75%`.
+- **Deferred:** Sprinting, exact carrying-capacity formula, thresholds, penalties, and equipment-weight combat exertion formulas.
+
+#### Unarmed Baseline
+
+- **Confirmed:** Unarmed is one of the nine canonical disciplines (replacing Defense). Empty `MainHand` resolves to a built-in static Unarmed weapon profile (not an inventory item). Base damage scales with Unarmed proficiency (`Proficiency / 999`) with Might applied afterward; Unarmed attacks can crit using Acuity; basic unarmed auto-attacks cost zero Stamina; Unarmed mastery grants no armor bypass or stamina generation.
+- **Deferred:** Final Novice/Elite base damage endpoints, attack interval, scaling coefficient, stagger properties, and unarmed gear (hand wraps, knuckles).
+
+#### Architectural Boundaries (Design Responsibility)
+
+- Derived statistics (max resources, regen rates) are separate from runtime resource state (current Health/Stamina/Focus).
+- Ordinary movement speed does not live in `AttributesComponent` or `CombatStatsComponent`.
+- Public (`Health`) and private (`Stamina`, `Focus`) resource replication must remain distinct.
 
 ### Attribute Respecialization
 
@@ -632,7 +681,7 @@ Disciplines and proficiency come before techniques because techniques are **not*
 
 | Category | Status | Details |
 |---|---|---|
-| Five attributes (`10–25`, sum `75`) & derived stat math | **Implemented** | Persisted in `internal/character` with creation validation, `MaxHealth`/`MaxStamina`/`StaminaRegen`/`MaxFocus`/`FocusRegen`, Might weapon scaling, and Quickness action speed. See [character-attributes.md](game-design/character-attributes.md) for which formulas remain provisional. |
+| Five attributes (`10–25`, sum `75`) & derived stat math | **Implemented** | Persisted in `internal/character` with creation validation, `MaxHealth`/`MaxStamina`/`StaminaRegen`/`MaxFocus`/`FocusRegen`, Might weapon scaling, and Quickness action speed. See [Derived Statistics, Resources, and Combat Baseline](#derived-statistics-resources-and-combat-baseline) for which formulas remain provisional. |
 | Attribute respecialization cooldown (`7` days, first free) | **Implemented (domain)** / **Planned (world)** | Enforced in `character.Character.Respecialize`; in-world Temple interaction is deferred until the Temple system exists. |
 | Inventory, equipment, weapon profiles, armor mitigation, loot, consumables, merchants | **Implemented** | Server-authoritative item/equipment systems with SQL persistence (`character_items`) and client UI. |
 | Nine canonical disciplines & proficiency (`internal/progression`, `character_disciplines`, `DisciplinesComponent`) | **Implemented** | Nine-discipline ring (with **Unarmed** replacing **Defense**), `uint16` `0–999` persistence, strata, specialization capacity, missing-row integrity errors, and ECS attachment. Legacy non-zero `Defense` values are archived in `legacy_character_defense_proficiencies`. |
@@ -1300,7 +1349,7 @@ These topics are intentionally not finalized.
 | Races | Which additional playable races will eventually exist? |
 | Character creation | What appearance customization options are available? |
 | Character identity | What are the exact name length limits and allowed character rules? |
-| Attributes & derived stats | Provisional formulas are documented in [character-attributes.md](game-design/character-attributes.md); final balancing and crafting-attribute interactions remain open. |
+| Attributes & derived stats | Provisional formulas are documented in [Section 5.9](#derived-statistics-resources-and-combat-baseline); final balancing and crafting-attribute interactions remain open. |
 | Disciplines & proficiency | What are the exact proficiency award values and progression pacing, the migration policy for existing `Defense` data, and can proficiency ever decrease or reset? (See [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
 | Mastery & unarmed scaling | What are the Novice and Elite Unarmed base damage endpoints and the qualitative mastery formulas for Stealth detection, Marksmanship accuracy, Wildcraft gathering/foraging, and Artifice repair/coating? (See [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
 | Knowledge map & techniques | How should the technique catalogue expand organically as gameplay systems are built (no fixed quota), and what additional discovery sources should exist? (See [Section 5.4](#54-knowledge-discovery-and-the-knowledge-map) and [Section 5.10](#510-m4-implementation-order-status-and-unresolved-decisions).) |
