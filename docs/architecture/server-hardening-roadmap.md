@@ -31,14 +31,14 @@ Architecture reference: [server-codebase-organization.md](./server-codebase-orga
 
 ## Phase 2 — Protocol Unit Tests, Fixture Validation & Standalone `data/` Integrity Gate
 
-- [ ] Add `server/internal/protocol/protocol_test.go`:
-  - [ ] Envelope encode/parse/decode tests.
-  - [ ] Validate every entry in `docs/protocol-fixtures/valid.json`.
-  - [ ] Validate every entry in `docs/protocol-fixtures/invalid.json` fails with its exact `expected_code`.
-  - [ ] Edge-case unit tests across payload `Validate()` methods.
-- [ ] Add `server/internal/game/stage/data_integrity_test.go` (`TestDataIntegrity` loading and cross-validating all real `data/` catalogs, spawn points, POIs, patrol routes, and NPC spawns).
-- [ ] Verify: `cd server && go test -race -v ./internal/protocol/... && go test -race -v ./internal/game/stage -run TestDataIntegrity`
-- [ ] Commit: `test(server): add protocol validation/fixture tests and full data integrity gate`
+- [x] Add `server/internal/protocol/protocol_test.go`:
+  - [x] Envelope encode/parse/decode tests.
+  - [x] Validate every entry in `docs/protocol-fixtures/valid.json`.
+  - [x] Validate every entry in `docs/protocol-fixtures/invalid.json` fails with its exact `expected_code`.
+  - [x] Edge-case unit tests across payload `Validate()` methods.
+- [x] Add `server/internal/game/stage/data_integrity_test.go` (`TestDataIntegrity` loading and cross-validating all real `data/` catalogs, spawn points, POIs, patrol routes, and NPC spawns).
+- [x] Verify: `cd server && go test -race -v ./internal/protocol/... && go test -race -v ./internal/game/stage -run TestDataIntegrity`
+- [x] Commit: `test(server): add protocol validation/fixture tests and full data integrity gate`
 
 ---
 
