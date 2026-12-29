@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
@@ -18,15 +19,15 @@ const (
 	defaultAttackDamage   = 5.0
 )
 
-var attackQuery = stage.NewQuery(
-	stage.Comp[stage.AttackComponent](),
-	stage.Comp[stage.TargetComponent](),
+var attackQuery = ecs.NewQuery(
+	ecs.Comp[stage.AttackComponent](),
+	ecs.Comp[stage.TargetComponent](),
 ).Without(
-	stage.Comp[stage.DeathComponent](),
+	ecs.Comp[stage.DeathComponent](),
 )
 
-var targetQuery = stage.NewQuery(
-	stage.Comp[stage.TargetComponent](),
+var targetQuery = ecs.NewQuery(
+	ecs.Comp[stage.TargetComponent](),
 )
 
 type Attack struct {
@@ -36,19 +37,19 @@ type Attack struct {
 	UnarmedEliteBase          float64
 	Catalog                   *progression.Catalog
 	TechniqueSys              *Technique
-	OnQueuedTechniqueConsumed func(s *stage.Stage, attackerID stage.EntityID)
-	OnQueuedTechniqueFailed   func(s *stage.Stage, attackerID stage.EntityID, techID progression.TechniqueID, reason string)
+	OnQueuedTechniqueConsumed func(s *stage.Stage, attackerID ecs.EntityID)
+	OnQueuedTechniqueFailed   func(s *stage.Stage, attackerID ecs.EntityID, techID progression.TechniqueID, reason string)
 }
 
 func NewAttack() *Attack { return &Attack{} }
 
 func (s *Attack) Name() string { return "attack" }
 
-func stopAttack(s *stage.Stage, attackerID, targetID stage.EntityID, clearPath bool) {
-	stage.Remove[stage.TargetComponent](s.ECS, attackerID)
-	stage.Remove[stage.AttackComponent](s.ECS, attackerID)
+func stopAttack(s *stage.Stage, attackerID, targetID ecs.EntityID, clearPath bool) {
+	ecs.Remove[stage.TargetComponent](s.ECS, attackerID)
+	ecs.Remove[stage.AttackComponent](s.ECS, attackerID)
 	if clearPath {
-		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok {
+		if mc, ok := ecs.Get[stage.MovementComponent](s.ECS, attackerID); ok {
 			mc.Path = nil
 			mc.NextWaypoint = 0
 		}
@@ -58,7 +59,7 @@ func stopAttack(s *stage.Stage, attackerID, targetID stage.EntityID, clearPath b
 	}
 }
 
-func (a *Attack) stopAttack(s *stage.Stage, attackerID, targetID stage.EntityID, clearPath bool) {
+func (a *Attack) stopAttack(s *stage.Stage, attackerID, targetID ecs.EntityID, clearPath bool) {
 	if a != nil && a.TechniqueSys != nil && a.TechniqueSys.ClearQueued(s, attackerID) {
 		if a.OnQueuedTechniqueConsumed != nil {
 			a.OnQueuedTechniqueConsumed(s, attackerID)
@@ -67,38 +68,38 @@ func (a *Attack) stopAttack(s *stage.Stage, attackerID, targetID stage.EntityID,
 	stopAttack(s, attackerID, targetID, clearPath)
 }
 
-func (a *Attack) Stop(s *stage.Stage, attackerID stage.EntityID) {
+func (a *Attack) Stop(s *stage.Stage, attackerID ecs.EntityID) {
 	if s == nil || s.ECS == nil {
 		return
 	}
-	if !stage.Has[stage.AttackComponent](s.ECS, attackerID) {
+	if !ecs.Has[stage.AttackComponent](s.ECS, attackerID) {
 		return
 	}
 	targetID := uuid.Nil
-	if targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, attackerID); ok {
+	if targetCmp, ok := ecs.Get[stage.TargetComponent](s.ECS, attackerID); ok {
 		targetID = targetCmp.TargetID
 	}
 	a.stopAttack(s, attackerID, targetID, false)
 }
 
-func (a *Attack) ClearTarget(s *stage.Stage, targetID stage.EntityID) []stage.EntityID {
+func (a *Attack) ClearTarget(s *stage.Stage, targetID ecs.EntityID) []ecs.EntityID {
 	if s == nil || s.ECS == nil || targetID == uuid.Nil {
 		return nil
 	}
 
-	var matching []stage.EntityID
+	var matching []ecs.EntityID
 	for attackerID := range targetQuery.Iter(s.ECS) {
-		if targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, attackerID); ok && targetCmp.TargetID == targetID {
+		if targetCmp, ok := ecs.Get[stage.TargetComponent](s.ECS, attackerID); ok && targetCmp.TargetID == targetID {
 			matching = append(matching, attackerID)
 		}
 	}
 
-	var stopped []stage.EntityID
+	var stopped []ecs.EntityID
 	for _, attackerID := range matching {
-		wasAttacking := stage.Has[stage.AttackComponent](s.ECS, attackerID)
-		stage.Remove[stage.TargetComponent](s.ECS, attackerID)
-		stage.Remove[stage.AttackComponent](s.ECS, attackerID)
-		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok {
+		wasAttacking := ecs.Has[stage.AttackComponent](s.ECS, attackerID)
+		ecs.Remove[stage.TargetComponent](s.ECS, attackerID)
+		ecs.Remove[stage.AttackComponent](s.ECS, attackerID)
+		if mc, ok := ecs.Get[stage.MovementComponent](s.ECS, attackerID); ok {
 			mc.Path = nil
 			mc.NextWaypoint = 0
 		}
@@ -117,23 +118,23 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 	// Find entities with TargetComponent and AttackComponent.
 	for attackerID := range attackQuery.Iter(s.ECS) {
 		// Validate their current targets.
-		attackerTransform, ok := stage.Get[stage.Transform](s.ECS, attackerID)
+		attackerTransform, ok := ecs.Get[stage.Transform](s.ECS, attackerID)
 		if !ok {
 			continue
 		}
 
-		targetCmp, _ := stage.Get[stage.TargetComponent](s.ECS, attackerID)
-		attackCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attackerID)
+		targetCmp, _ := ecs.Get[stage.TargetComponent](s.ECS, attackerID)
+		attackCmp, _ := ecs.Get[stage.AttackComponent](s.ECS, attackerID)
 		targetID := targetCmp.TargetID
-		if _, ok := stage.Get[stage.AttackableComponent](s.ECS, targetID); !ok {
+		if _, ok := ecs.Get[stage.AttackableComponent](s.ECS, targetID); !ok {
 			a.stopAttack(s, attackerID, targetID, true)
 			continue
 		}
-		if _, ok := stage.Get[stage.DeathComponent](s.ECS, targetID); ok {
+		if _, ok := ecs.Get[stage.DeathComponent](s.ECS, targetID); ok {
 			a.stopAttack(s, attackerID, targetID, true)
 			continue
 		}
-		targetTransform, ok := stage.Get[stage.Transform](s.ECS, targetID)
+		targetTransform, ok := ecs.Get[stage.Transform](s.ECS, targetID)
 		if !ok {
 			a.stopAttack(s, attackerID, targetID, true)
 			continue
@@ -163,7 +164,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 				continue
 			}
 
-			mc, hasMove := stage.Get[stage.MovementComponent](s.ECS, attackerID)
+			mc, hasMove := ecs.Get[stage.MovementComponent](s.ECS, attackerID)
 			if !hasMove || mc.Speed <= 0 {
 				a.stopAttack(s, attackerID, targetID, true)
 				continue
@@ -204,7 +205,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 		}
 
 		// Stop chasing once back inside melee range and face the target.
-		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok && (len(mc.Path) > 0 || len(mc.Waypoints) > 0) {
+		if mc, ok := ecs.Get[stage.MovementComponent](s.ECS, attackerID); ok && (len(mc.Path) > 0 || len(mc.Waypoints) > 0) {
 			mc.Path = nil
 			mc.Waypoints = nil
 			mc.NextWaypoint = 0
@@ -214,7 +215,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 		// Check cooldown.
 		now := time.Now()
 		var lastAttackedAt time.Time
-		if cd, ok := stage.Get[stage.AttackCooldownComponent](s.ECS, attackerID); ok {
+		if cd, ok := ecs.Get[stage.AttackCooldownComponent](s.ECS, attackerID); ok {
 			lastAttackedAt = cd.LastAttackedAt
 		}
 		if now.After(lastAttackedAt.Add(attackCmp.Cooldown)) {
@@ -250,20 +251,20 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 					FromAttack:       true,
 				})
 			}
-			stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: now})
+			ecs.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: now})
 			attackCmp.LastAttackPosition = attackerTransform.Position
 		}
 	}
 }
 
-func resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown time.Duration, attackRange, damage float64) {
+func resolveAttackStats(s *stage.Stage, attackerID ecs.EntityID) (cooldown time.Duration, attackRange, damage float64) {
 	var zero Attack
 	cooldown, attackRange, damage, _, _ = zero.resolveAttackStats(s, attackerID)
 	return cooldown, attackRange, damage
 }
 
-func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (cooldown time.Duration, attackRange, damage, armorPen float64, weaponDisc progression.DisciplineID) {
-	if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, attackerID); ok && ident.Kind == stage.EntityPlayer {
+func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID ecs.EntityID) (cooldown time.Duration, attackRange, damage, armorPen float64, weaponDisc progression.DisciplineID) {
+	if ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, attackerID); ok && ident.Kind == stage.EntityPlayer {
 		profile := resolveWeaponProfile(s, attackerID)
 		cooldown = profile.AttackInterval
 		attackRange = profile.AttackRange
@@ -272,7 +273,7 @@ func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (
 
 		var prof uint16
 		var hasDisc bool
-		if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, attackerID); ok && weaponDisc != "" {
+		if discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, attackerID); ok && weaponDisc != "" {
 			if v, err := discCmp.Disciplines.Get(weaponDisc); err == nil {
 				prof = v
 				hasDisc = true
@@ -305,7 +306,7 @@ func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (
 			passiveDmgBonus = PassiveWeaponDamageBonus(s, attackerID, a.Catalog, weaponDisc)
 		}
 
-		attr, hasAttr := stage.Get[stage.AttributesComponent](s.ECS, attackerID)
+		attr, hasAttr := ecs.Get[stage.AttributesComponent](s.ECS, attackerID)
 		if weaponDisc == progression.DisciplineUnarmed {
 			// Might applies after proficiency-scaled unarmed base damage; compatible passive bonuses stack cleanly.
 			// Unarmed never inherits Heavy Arms/Blades/Marksmanship mastery or armor penetration.
@@ -337,7 +338,7 @@ func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (
 	cooldown = defaultAttackCooldown
 	attackRange = defaultAttackRange
 	damage = defaultAttackDamage
-	if stats, ok := stage.Get[stage.AttackStatsComponent](s.ECS, attackerID); ok {
+	if stats, ok := ecs.Get[stage.AttackStatsComponent](s.ECS, attackerID); ok {
 		if stats.Cooldown > 0 {
 			cooldown = time.Duration(stats.Cooldown)
 		}
@@ -353,11 +354,11 @@ func (a *Attack) resolveAttackStats(s *stage.Stage, attackerID stage.EntityID) (
 
 // RefreshActiveAttackStats recalculates an attacker's active AttackComponent stats
 // (e.g. after equipping/unequipping a weapon or gaining proficiency) while keeping AttackCooldownComponent intact.
-func (a *Attack) RefreshActiveAttackStats(s *stage.Stage, attackerID stage.EntityID) {
+func (a *Attack) RefreshActiveAttackStats(s *stage.Stage, attackerID ecs.EntityID) {
 	if s == nil || s.ECS == nil {
 		return
 	}
-	attackCmp, ok := stage.Get[stage.AttackComponent](s.ECS, attackerID)
+	attackCmp, ok := ecs.Get[stage.AttackComponent](s.ECS, attackerID)
 	if !ok {
 		return
 	}
@@ -369,7 +370,7 @@ func (a *Attack) RefreshActiveAttackStats(s *stage.Stage, attackerID stage.Entit
 	attackCmp.WeaponDiscipline = weaponDisc
 }
 
-func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) error {
+func (a *Attack) Attack(s *stage.Stage, attackerID, targetID ecs.EntityID) error {
 	if s == nil || s.ECS == nil {
 		return fmt.Errorf("stage is nil")
 	}
@@ -382,19 +383,19 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 	if !s.ECS.HasEntity(targetID) {
 		return fmt.Errorf("target entity %s not found", targetID)
 	}
-	if _, ok := stage.Get[stage.DeathComponent](s.ECS, attackerID); ok {
+	if _, ok := ecs.Get[stage.DeathComponent](s.ECS, attackerID); ok {
 		return fmt.Errorf("attacker %s is dead", attackerID)
 	}
 
-	if _, ok := stage.Get[stage.AttackableComponent](s.ECS, targetID); !ok {
+	if _, ok := ecs.Get[stage.AttackableComponent](s.ECS, targetID); !ok {
 		return fmt.Errorf("entity %s is not attackable", targetID)
 	}
 
-	if _, ok := stage.Get[stage.DeathComponent](s.ECS, targetID); ok {
+	if _, ok := ecs.Get[stage.DeathComponent](s.ECS, targetID); ok {
 		return fmt.Errorf("entity %s is dead", targetID)
 	}
 
-	interactableCmp, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID)
+	interactableCmp, ok := ecs.Get[stage.InteractableComponent](s.ECS, targetID)
 	if !ok {
 		return fmt.Errorf("entity %s is not interactable", targetID)
 	}
@@ -402,12 +403,12 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		return fmt.Errorf("entity %s does not support %s", targetID, stage.ActionTargetAttack)
 	}
 
-	attackerTransform, ok := stage.Get[stage.Transform](s.ECS, attackerID)
+	attackerTransform, ok := ecs.Get[stage.Transform](s.ECS, attackerID)
 	if !ok {
 		return fmt.Errorf("attacker entity %s has no transform", attackerID)
 	}
 
-	targetTransform, ok := stage.Get[stage.Transform](s.ECS, targetID)
+	targetTransform, ok := ecs.Get[stage.Transform](s.ECS, targetID)
 	if !ok {
 		return fmt.Errorf("target entity %s has no transform", targetID)
 	}
@@ -422,8 +423,8 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 
 	cooldown, attackRange, damage, armorPen, weaponDisc := a.resolveAttackStats(s, attackerID)
 
-	if attackCmp, ok := stage.Get[stage.AttackComponent](s.ECS, attackerID); ok {
-		if targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, attackerID); ok && targetCmp.TargetID != targetID {
+	if attackCmp, ok := ecs.Get[stage.AttackComponent](s.ECS, attackerID); ok {
+		if targetCmp, ok := ecs.Get[stage.TargetComponent](s.ECS, attackerID); ok && targetCmp.TargetID != targetID {
 			oldTargetID := targetCmp.TargetID
 			if s.Events != nil {
 				s.Events.Emit(stage.AttackStoppedEvent{
@@ -432,7 +433,7 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 					TargetID: oldTargetID,
 				})
 			}
-			stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
+			ecs.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
 			attackCmp.LastAttackPosition = attackerTransform.Position
 			attackCmp.Cooldown = cooldown
 			attackCmp.Range = attackRange
@@ -451,8 +452,8 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 		return fmt.Errorf("you are already attacking entity %s", targetID)
 	}
 
-	stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
-	stage.Set(s.ECS, attackerID, stage.AttackComponent{
+	ecs.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
+	ecs.Set(s.ECS, attackerID, stage.AttackComponent{
 		Cooldown:           cooldown,
 		ChaseRadius:        defaultChaseRadius,
 		LastAttackPosition: attackerTransform.Position,
@@ -472,35 +473,35 @@ func (a *Attack) Attack(s *stage.Stage, attackerID, targetID stage.EntityID) err
 	return nil
 }
 
-func (a *Attack) Engage(s *stage.Stage, attackerID, targetID stage.EntityID) error {
+func (a *Attack) Engage(s *stage.Stage, attackerID, targetID ecs.EntityID) error {
 	if s == nil || s.ECS == nil {
 		return fmt.Errorf("stage is nil")
 	}
 	if attackerID == uuid.Nil || targetID == uuid.Nil || attackerID == targetID {
 		return fmt.Errorf("invalid attacker or target entity")
 	}
-	if _, ok := stage.Get[stage.DeathComponent](s.ECS, attackerID); ok {
+	if _, ok := ecs.Get[stage.DeathComponent](s.ECS, attackerID); ok {
 		return fmt.Errorf("attacker %s is dead", attackerID)
 	}
-	attackerTransform, ok := stage.Get[stage.Transform](s.ECS, attackerID)
+	attackerTransform, ok := ecs.Get[stage.Transform](s.ECS, attackerID)
 	if !ok {
 		return fmt.Errorf("attacker entity %s has no transform", attackerID)
 	}
-	if _, ok := stage.Get[stage.AttackableComponent](s.ECS, targetID); !ok {
+	if _, ok := ecs.Get[stage.AttackableComponent](s.ECS, targetID); !ok {
 		return fmt.Errorf("entity %s is not attackable", targetID)
 	}
-	if _, ok := stage.Get[stage.DeathComponent](s.ECS, targetID); ok {
+	if _, ok := ecs.Get[stage.DeathComponent](s.ECS, targetID); ok {
 		return fmt.Errorf("entity %s is dead", targetID)
 	}
-	if _, ok := stage.Get[stage.Transform](s.ECS, targetID); !ok {
+	if _, ok := ecs.Get[stage.Transform](s.ECS, targetID); !ok {
 		return fmt.Errorf("target entity %s has no transform", targetID)
 	}
 
-	if stage.Has[stage.AttackComponent](s.ECS, attackerID) {
+	if ecs.Has[stage.AttackComponent](s.ECS, attackerID) {
 		return nil
 	}
 
-	if mc, ok := stage.Get[stage.MovementComponent](s.ECS, attackerID); ok {
+	if mc, ok := ecs.Get[stage.MovementComponent](s.ECS, attackerID); ok {
 		mc.Path = nil
 		mc.Waypoints = nil
 		mc.NextWaypoint = 0
@@ -508,18 +509,18 @@ func (a *Attack) Engage(s *stage.Stage, attackerID, targetID stage.EntityID) err
 
 	cooldown, attackRange, damage, armorPen, weaponDisc := a.resolveAttackStats(s, attackerID)
 	chaseRadius := defaultChaseRadius
-	if behavior, ok := stage.Get[stage.AIBehaviorComponent](s.ECS, attackerID); ok && behavior.LeashRange > 0 {
+	if behavior, ok := ecs.Get[stage.AIBehaviorComponent](s.ECS, attackerID); ok && behavior.LeashRange > 0 {
 		// Use 2*LeashRange so rolling LastAttackPosition does not break chase before AI leash checks SpawnOrigin.
 		chaseRadius = int32(math.Ceil(behavior.LeashRange * 2))
 	}
 
 	now := time.Now()
-	if cd, ok := stage.Get[stage.AttackCooldownComponent](s.ECS, attackerID); !ok || now.After(cd.LastAttackedAt) {
-		stage.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: now})
+	if cd, ok := ecs.Get[stage.AttackCooldownComponent](s.ECS, attackerID); !ok || now.After(cd.LastAttackedAt) {
+		ecs.Set(s.ECS, attackerID, stage.AttackCooldownComponent{LastAttackedAt: now})
 	}
 
-	stage.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
-	stage.Set(s.ECS, attackerID, stage.AttackComponent{
+	ecs.Set(s.ECS, attackerID, stage.TargetComponent{TargetID: targetID})
+	ecs.Set(s.ECS, attackerID, stage.AttackComponent{
 		Cooldown:           cooldown,
 		ChaseRadius:        chaseRadius,
 		LastAttackPosition: attackerTransform.Position,

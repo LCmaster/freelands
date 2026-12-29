@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
 
@@ -25,17 +26,17 @@ const (
 	TerminalDialoguePauseDuration = 4 * time.Second
 )
 
-var npcRoutineQuery = stage.NewQuery(
-	stage.Comp[stage.NPCRoutineComponent](),
-	stage.Comp[stage.Transform](),
-	stage.Comp[stage.MovementComponent](),
+var npcRoutineQuery = ecs.NewQuery(
+	ecs.Comp[stage.NPCRoutineComponent](),
+	ecs.Comp[stage.Transform](),
+	ecs.Comp[stage.MovementComponent](),
 ).Without(
-	stage.Comp[stage.DeathComponent](),
-	stage.Comp[stage.AttackComponent](),
+	ecs.Comp[stage.DeathComponent](),
+	ecs.Comp[stage.AttackComponent](),
 )
 
-var npcLockQuery = stage.NewQuery(
-	stage.Comp[stage.NPCInteractionLockComponent](),
+var npcLockQuery = ecs.NewQuery(
+	ecs.Comp[stage.NPCInteractionLockComponent](),
 )
 
 type NPCRoutine struct {
@@ -95,28 +96,28 @@ func graceDuration(rc *stage.NPCRoutineComponent) time.Duration {
 	return defaultNPCPauseGrace
 }
 
-func (r *NPCRoutine) ensureLock(s *stage.Stage, npcID stage.EntityID) *stage.NPCInteractionLockComponent {
-	if lock, ok := stage.Get[stage.NPCInteractionLockComponent](s.ECS, npcID); ok {
+func (r *NPCRoutine) ensureLock(s *stage.Stage, npcID ecs.EntityID) *stage.NPCInteractionLockComponent {
+	if lock, ok := ecs.Get[stage.NPCInteractionLockComponent](s.ECS, npcID); ok {
 		if lock.DialogueLocks == nil {
-			lock.DialogueLocks = make(map[stage.EntityID]int)
+			lock.DialogueLocks = make(map[ecs.EntityID]int)
 		}
 		if lock.TimedLocks == nil {
-			lock.TimedLocks = make(map[stage.EntityID]time.Time)
+			lock.TimedLocks = make(map[ecs.EntityID]time.Time)
 		}
 		return lock
 	}
 	lock := stage.NPCInteractionLockComponent{
-		DialogueLocks: make(map[stage.EntityID]int),
-		TimedLocks:    make(map[stage.EntityID]time.Time),
+		DialogueLocks: make(map[ecs.EntityID]int),
+		TimedLocks:    make(map[ecs.EntityID]time.Time),
 	}
-	stage.Set(s.ECS, npcID, lock)
-	got, _ := stage.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)
+	ecs.Set(s.ECS, npcID, lock)
+	got, _ := ecs.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)
 	return got
 }
 
-func faceEntity(s *stage.Stage, npcID, speakerID stage.EntityID) {
-	npcTr, okNPC := stage.Get[stage.Transform](s.ECS, npcID)
-	speakerTr, okSpeaker := stage.Get[stage.Transform](s.ECS, speakerID)
+func faceEntity(s *stage.Stage, npcID, speakerID ecs.EntityID) {
+	npcTr, okNPC := ecs.Get[stage.Transform](s.ECS, npcID)
+	speakerTr, okSpeaker := ecs.Get[stage.Transform](s.ECS, speakerID)
 	if !okNPC || !okSpeaker {
 		return
 	}
@@ -126,23 +127,23 @@ func faceEntity(s *stage.Stage, npcID, speakerID stage.EntityID) {
 	}
 }
 
-func cancelMovement(s *stage.Stage, entityID stage.EntityID) {
-	if mc, ok := stage.Get[stage.MovementComponent](s.ECS, entityID); ok {
+func cancelMovement(s *stage.Stage, entityID ecs.EntityID) {
+	if mc, ok := ecs.Get[stage.MovementComponent](s.ECS, entityID); ok {
 		mc.Path = nil
 		mc.Waypoints = nil
 		mc.NextWaypoint = 0
 	}
 }
 
-func (r *NPCRoutine) AcquireDialogueLock(s *stage.Stage, npcID, playerID stage.EntityID) {
-	if s == nil || s.ECS == nil || npcID == (stage.EntityID{}) || playerID == (stage.EntityID{}) {
+func (r *NPCRoutine) AcquireDialogueLock(s *stage.Stage, npcID, playerID ecs.EntityID) {
+	if s == nil || s.ECS == nil || npcID == (ecs.EntityID{}) || playerID == (ecs.EntityID{}) {
 		return
 	}
 	if !s.ECS.HasEntity(npcID) {
 		return
 	}
 	faceEntity(s, npcID, playerID)
-	if !stage.Has[stage.NPCRoutineComponent](s.ECS, npcID) {
+	if !ecs.Has[stage.NPCRoutineComponent](s.ECS, npcID) {
 		return
 	}
 	lock := r.ensureLock(s, npcID)
@@ -152,11 +153,11 @@ func (r *NPCRoutine) AcquireDialogueLock(s *stage.Stage, npcID, playerID stage.E
 	cancelMovement(s, npcID)
 }
 
-func (r *NPCRoutine) ReleaseDialogueLock(s *stage.Stage, npcID, playerID stage.EntityID) {
-	if s == nil || s.ECS == nil || npcID == (stage.EntityID{}) || playerID == (stage.EntityID{}) {
+func (r *NPCRoutine) ReleaseDialogueLock(s *stage.Stage, npcID, playerID ecs.EntityID) {
+	if s == nil || s.ECS == nil || npcID == (ecs.EntityID{}) || playerID == (ecs.EntityID{}) {
 		return
 	}
-	lock, ok := stage.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)
+	lock, ok := ecs.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)
 	if !ok {
 		return
 	}
@@ -167,20 +168,20 @@ func (r *NPCRoutine) ReleaseDialogueLock(s *stage.Stage, npcID, playerID stage.E
 	}
 	now := r.now()
 	if !lock.HasActiveLocks(now) {
-		rc, _ := stage.Get[stage.NPCRoutineComponent](s.ECS, npcID)
+		rc, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, npcID)
 		lock.PausedUntil = now.Add(graceDuration(rc))
 	}
 }
 
-func (r *NPCRoutine) RefreshTimedLock(s *stage.Stage, npcID, playerID stage.EntityID, ttl time.Duration) {
-	if s == nil || s.ECS == nil || npcID == (stage.EntityID{}) || playerID == (stage.EntityID{}) || ttl <= 0 {
+func (r *NPCRoutine) RefreshTimedLock(s *stage.Stage, npcID, playerID ecs.EntityID, ttl time.Duration) {
+	if s == nil || s.ECS == nil || npcID == (ecs.EntityID{}) || playerID == (ecs.EntityID{}) || ttl <= 0 {
 		return
 	}
 	if !s.ECS.HasEntity(npcID) {
 		return
 	}
 	faceEntity(s, npcID, playerID)
-	if !stage.Has[stage.NPCRoutineComponent](s.ECS, npcID) {
+	if !ecs.Has[stage.NPCRoutineComponent](s.ECS, npcID) {
 		return
 	}
 	lock := r.ensureLock(s, npcID)
@@ -190,13 +191,13 @@ func (r *NPCRoutine) RefreshTimedLock(s *stage.Stage, npcID, playerID stage.Enti
 	cancelMovement(s, npcID)
 }
 
-func (r *NPCRoutine) ReleaseAllForPlayer(s *stage.Stage, playerID stage.EntityID) {
-	if s == nil || s.ECS == nil || playerID == (stage.EntityID{}) {
+func (r *NPCRoutine) ReleaseAllForPlayer(s *stage.Stage, playerID ecs.EntityID) {
+	if s == nil || s.ECS == nil || playerID == (ecs.EntityID{}) {
 		return
 	}
 	now := r.now()
 	for npcID := range npcLockQuery.Iter(s.ECS) {
-		lock, ok := stage.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)
+		lock, ok := ecs.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)
 		if !ok {
 			continue
 		}
@@ -208,7 +209,7 @@ func (r *NPCRoutine) ReleaseAllForPlayer(s *stage.Stage, playerID stage.EntityID
 		delete(lock.DialogueLocks, playerID)
 		delete(lock.TimedLocks, playerID)
 		if !lock.HasActiveLocks(now) {
-			rc, _ := stage.Get[stage.NPCRoutineComponent](s.ECS, npcID)
+			rc, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, npcID)
 			lock.PausedUntil = now.Add(graceDuration(rc))
 		}
 	}
@@ -221,9 +222,9 @@ func (r *NPCRoutine) Tick(s *stage.Stage, dt float64) {
 	now := r.now()
 
 	for id := range npcRoutineQuery.Iter(s.ECS) {
-		rc, _ := stage.Get[stage.NPCRoutineComponent](s.ECS, id)
-		tr, _ := stage.Get[stage.Transform](s.ECS, id)
-		mc, _ := stage.Get[stage.MovementComponent](s.ECS, id)
+		rc, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, id)
+		tr, _ := ecs.Get[stage.Transform](s.ECS, id)
+		mc, _ := ecs.Get[stage.MovementComponent](s.ECS, id)
 
 		// 1. Capture home transform once.
 		if !rc.HomeCaptured {
@@ -241,7 +242,7 @@ func (r *NPCRoutine) Tick(s *stage.Stage, dt float64) {
 		}
 
 		// 2. Interaction lock pruning, pause, facing, and grace period.
-		if lock, hasLock := stage.Get[stage.NPCInteractionLockComponent](s.ECS, id); hasLock {
+		if lock, hasLock := ecs.Get[stage.NPCInteractionLockComponent](s.ECS, id); hasLock {
 			if r.handleInteractionLock(s, id, rc, tr, mc, lock, now) {
 				continue
 			}
@@ -280,7 +281,7 @@ func (r *NPCRoutine) Tick(s *stage.Stage, dt float64) {
 
 func (r *NPCRoutine) handleInteractionLock(
 	s *stage.Stage,
-	id stage.EntityID,
+	id ecs.EntityID,
 	rc *stage.NPCRoutineComponent,
 	tr *stage.Transform,
 	mc *stage.MovementComponent,
@@ -293,7 +294,7 @@ func (r *NPCRoutine) handleInteractionLock(
 			delete(lock.TimedLocks, playerID)
 			continue
 		}
-		pTr, ok := stage.Get[stage.Transform](s.ECS, playerID)
+		pTr, ok := ecs.Get[stage.Transform](s.ECS, playerID)
 		if !ok {
 			delete(lock.TimedLocks, playerID)
 			continue
@@ -335,7 +336,7 @@ func (r *NPCRoutine) handleInteractionLock(
 	}
 
 	// Grace elapsed: clear lock component and resume prior behavior.
-	stage.Remove[stage.NPCInteractionLockComponent](s.ECS, id)
+	ecs.Remove[stage.NPCInteractionLockComponent](s.ECS, id)
 	resumeState := rc.ResumeState
 	rc.ResumeState = ""
 	if resumeState == stage.NPCStateMoving && rc.TargetPos != (stage.Vec3{}) {
@@ -430,7 +431,7 @@ func cloneYawPtr(v *float64) *float64 {
 	return &c
 }
 
-func (r *NPCRoutine) startMove(s *stage.Stage, id stage.EntityID, rc *stage.NPCRoutineComponent, tr *stage.Transform, dest stage.Vec3, facing *float64, now time.Time) bool {
+func (r *NPCRoutine) startMove(s *stage.Stage, id ecs.EntityID, rc *stage.NPCRoutineComponent, tr *stage.Transform, dest stage.Vec3, facing *float64, now time.Time) bool {
 	destY := dest.Y
 	if err := r.movement.Move(s, id, dest.X, dest.Z, &destY); err != nil {
 		return false
@@ -443,7 +444,7 @@ func (r *NPCRoutine) startMove(s *stage.Stage, id stage.EntityID, rc *stage.NPCR
 	return true
 }
 
-func (r *NPCRoutine) releaseCurrentPOI(s *stage.Stage, id stage.EntityID, rc *stage.NPCRoutineComponent) {
+func (r *NPCRoutine) releaseCurrentPOI(s *stage.Stage, id ecs.EntityID, rc *stage.NPCRoutineComponent) {
 	if rc.CurrentPOI != "" {
 		rc.LastPOI = rc.CurrentPOI
 		if s.AI != nil {
@@ -453,7 +454,7 @@ func (r *NPCRoutine) releaseCurrentPOI(s *stage.Stage, id stage.EntityID, rc *st
 	}
 }
 
-func (r *NPCRoutine) pickNextDestination(s *stage.Stage, id stage.EntityID, rc *stage.NPCRoutineComponent, tr *stage.Transform, now time.Time) {
+func (r *NPCRoutine) pickNextDestination(s *stage.Stage, id ecs.EntityID, rc *stage.NPCRoutineComponent, tr *stage.Transform, now time.Time) {
 	switch rc.Mode {
 	case stage.NPCRoutineAnchored:
 		if tr.Position.Sub(rc.HomePosition).Length() > npcHomeReturnDist {
@@ -579,7 +580,7 @@ func (r *NPCRoutine) pickNextDestination(s *stage.Stage, id stage.EntityID, rc *
 
 		if rc.HomeRadius > 0 {
 			surfID := -1
-			if sc, ok := stage.Get[stage.TraversalSurfaceComponent](s.ECS, id); ok {
+			if sc, ok := ecs.Get[stage.TraversalSurfaceComponent](s.ECS, id); ok {
 				surfID = sc.SurfaceID
 			}
 			if pt, ok := s.AI.RandomWalkableNear(s.NavGrid, s.Bounds, rc.HomePosition, surfID, rc.HomeRadius, r.rng); ok {

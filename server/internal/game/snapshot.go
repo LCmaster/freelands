@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -14,8 +15,8 @@ func publishPlayerResources(bus *events.Bus, s *stage.Stage, sess *playerSession
 	if bus == nil || s == nil || sess == nil || sess.player == nil || sess.player.EntityID == uuid.Nil {
 		return
 	}
-	sc, hasStam := stage.Get[stage.StaminaComponent](s.ECS, sess.player.EntityID)
-	fc, hasFocus := stage.Get[stage.FocusComponent](s.ECS, sess.player.EntityID)
+	sc, hasStam := ecs.Get[stage.StaminaComponent](s.ECS, sess.player.EntityID)
+	fc, hasFocus := ecs.Get[stage.FocusComponent](s.ECS, sess.player.EntityID)
 	if !hasStam && !hasFocus {
 		return
 	}
@@ -98,8 +99,8 @@ func publishPlayerInventory(bus *events.Bus, s *stage.Stage, sess *playerSession
 	if bus == nil || s == nil || sess == nil || sess.player == nil || sess.player.EntityID == uuid.Nil {
 		return
 	}
-	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
-	eq, hasEq := stage.Get[stage.EquipmentComponent](s.ECS, sess.player.EntityID)
+	inv, hasInv := ecs.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
+	eq, hasEq := ecs.Get[stage.EquipmentComponent](s.ECS, sess.player.EntityID)
 
 	var slots []gameevents.InventorySlotView
 	capacity := stage.DefaultInventoryCapacity
@@ -136,9 +137,9 @@ func publishPlayerInventory(bus *events.Bus, s *stage.Stage, sess *playerSession
 	})
 }
 
-var snapshotQuery = stage.NewQuery(
-	stage.Comp[stage.IdentityComponent](),
-	stage.Comp[stage.Transform](),
+var snapshotQuery = ecs.NewQuery(
+	ecs.Comp[stage.IdentityComponent](),
+	ecs.Comp[stage.Transform](),
 )
 
 func buildStageEntities(s *stage.Stage) []gameevents.EntityView {
@@ -149,8 +150,8 @@ func buildStageEntities(s *stage.Stage) []gameevents.EntityView {
 	return entities
 }
 
-func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
-	ident, _ := stage.Get[stage.IdentityComponent](s.ECS, id)
+func buildEntityView(s *stage.Stage, id ecs.EntityID) gameevents.EntityView {
+	ident, _ := ecs.Get[stage.IdentityComponent](s.ECS, id)
 	var kind stage.EntityKind
 	var archetypeID string
 	if ident != nil {
@@ -160,7 +161,7 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 
 	tr, ok := s.WorldTransform(id)
 	if !ok {
-		if rawTr, hasTr := stage.Get[stage.Transform](s.ECS, id); hasTr {
+		if rawTr, hasTr := ecs.Get[stage.Transform](s.ECS, id); hasTr {
 			tr = *rawTr
 		}
 	}
@@ -182,7 +183,7 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 			W: tr.Rotation.W,
 		},
 	}
-	if ic, ok := stage.Get[stage.InteractableComponent](s.ECS, id); ok {
+	if ic, ok := ecs.Get[stage.InteractableComponent](s.ECS, id); ok {
 		if action, valid := mapStageInteractionAction(ic.Action); valid {
 			view.Interactable = &gameevents.InteractableView{
 				Action: action,
@@ -191,7 +192,7 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 			}
 		}
 	}
-	if door, ok := stage.Get[stage.DoorComponent](s.ECS, id); ok {
+	if door, ok := ecs.Get[stage.DoorComponent](s.ECS, id); ok {
 		view.Door = &gameevents.DoorView{
 			IsOpen: door.IsOpen,
 		}
@@ -210,11 +211,11 @@ func buildEntityView(s *stage.Stage, id stage.EntityID) gameevents.EntityView {
 			}
 		}
 	}
-	if ic, ok := stage.Get[stage.ItemComponent](s.ECS, id); ok {
+	if ic, ok := ecs.Get[stage.ItemComponent](s.ECS, id); ok {
 		view.ItemID = string(ic.Entry.DefinitionID)
 		view.Quantity = ic.Entry.Quantity
 	}
-	if health, ok := stage.Get[stage.HealthComponent](s.ECS, id); ok {
+	if health, ok := ecs.Get[stage.HealthComponent](s.ECS, id); ok {
 		view.Health = &gameevents.HealthView{
 			Current: health.Current,
 			Maximum: health.Maximum,

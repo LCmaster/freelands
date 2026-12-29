@@ -2,6 +2,7 @@ package stage
 
 import (
 	"fmt"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"math"
 	"math/rand/v2"
 	"sort"
@@ -56,7 +57,7 @@ type PointOfInterest struct {
 	DwellMin      time.Duration
 	DwellMax      time.Duration
 	Slots         []Vec3
-	Occupants     map[EntityID]int
+	Occupants     map[ecs.EntityID]int
 }
 
 type PatrolStop struct {
@@ -316,7 +317,7 @@ func BuildAIWorld(poiDefs map[string]PointOfInterestDef, routeDefs map[string]Pa
 			DwellMin:      dwellMin,
 			DwellMax:      dwellMax,
 			Slots:         slots,
-			Occupants:     make(map[EntityID]int, capacity),
+			Occupants:     make(map[ecs.EntityID]int, capacity),
 		}
 		world.POIs[id] = poi
 		for _, tag := range tags {
@@ -418,7 +419,7 @@ func BuildAIWorld(poiDefs map[string]PointOfInterestDef, routeDefs map[string]Pa
 	return world, nil
 }
 
-func (w *AIWorld) ReservePOI(poiID string, entityID EntityID) (Vec3, int, bool) {
+func (w *AIWorld) ReservePOI(poiID string, entityID ecs.EntityID) (Vec3, int, bool) {
 	if w == nil || poiID == "" {
 		return Vec3{}, -1, false
 	}
@@ -427,7 +428,7 @@ func (w *AIWorld) ReservePOI(poiID string, entityID EntityID) (Vec3, int, bool) 
 		return Vec3{}, -1, false
 	}
 	if poi.Occupants == nil {
-		poi.Occupants = make(map[EntityID]int, poi.Capacity)
+		poi.Occupants = make(map[ecs.EntityID]int, poi.Capacity)
 	}
 	if existingIdx, already := poi.Occupants[entityID]; already {
 		return poi.Slots[existingIdx%len(poi.Slots)], existingIdx, true
@@ -450,7 +451,7 @@ func (w *AIWorld) ReservePOI(poiID string, entityID EntityID) (Vec3, int, bool) 
 	return poi.Slots[slotIdx], slotIdx, true
 }
 
-func (w *AIWorld) ReleasePOI(poiID string, entityID EntityID) {
+func (w *AIWorld) ReleasePOI(poiID string, entityID ecs.EntityID) {
 	if w == nil || poiID == "" {
 		return
 	}
@@ -461,7 +462,7 @@ func (w *AIWorld) ReleasePOI(poiID string, entityID EntityID) {
 	delete(poi.Occupants, entityID)
 }
 
-func (w *AIWorld) ReleaseAllPOIs(entityID EntityID) {
+func (w *AIWorld) ReleaseAllPOIs(entityID ecs.EntityID) {
 	if w == nil {
 		return
 	}
@@ -547,9 +548,9 @@ func validateNPCRoutines(s *Stage) error {
 	if s == nil || s.ECS == nil {
 		return nil
 	}
-	q := NewQuery(Comp[NPCRoutineComponent]())
+	q := ecs.NewQuery(ecs.Comp[NPCRoutineComponent]())
 	for eid := range q.Iter(s.ECS) {
-		rc, _ := Get[NPCRoutineComponent](s.ECS, eid)
+		rc, _ := ecs.Get[NPCRoutineComponent](s.ECS, eid)
 		switch rc.Mode {
 		case NPCRoutinePatrol:
 			if s.AI == nil {
@@ -587,7 +588,7 @@ func validateNPCRoutines(s *Stage) error {
 		}
 
 		if rc.Mode != NPCRoutineAnchored {
-			mc, hasMove := Get[MovementComponent](s.ECS, eid)
+			mc, hasMove := ecs.Get[MovementComponent](s.ECS, eid)
 			if !hasMove || mc.Speed <= 0 {
 				return fmt.Errorf("entity %s npc_routine mode %q requires movement component with speed > 0", eid, rc.Mode)
 			}

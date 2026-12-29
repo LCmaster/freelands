@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -182,8 +183,8 @@ func TestStagePlayerLifecyclePreservesEquipment(t *testing.T) {
 	eid := s.AddPlayer(p, stage.DefaultSpawnPoint)
 
 	inst, _ := item.NewItemInstance(uniqueDagger)
-	inv, _ := stage.Get[stage.InventoryComponent](s.ECS, eid)
-	eq, _ := stage.Get[stage.EquipmentComponent](s.ECS, eid)
+	inv, _ := ecs.Get[stage.InventoryComponent](s.ECS, eid)
+	eq, _ := ecs.Get[stage.EquipmentComponent](s.ECS, eid)
 	slot, err := inv.AddInstance(inst, uniqueDagger)
 	if err != nil {
 		t.Fatalf("AddInstance failed: %v", err)
@@ -198,7 +199,7 @@ func TestStagePlayerLifecyclePreservesEquipment(t *testing.T) {
 	}
 
 	eid2 := s.AddPlayer(p, stage.DefaultSpawnPoint)
-	eq2, ok := stage.Get[stage.EquipmentComponent](s.ECS, eid2)
+	eq2, ok := ecs.Get[stage.EquipmentComponent](s.ECS, eid2)
 	if !ok {
 		t.Fatal("expected EquipmentComponent restored on re-entering stage")
 	}
@@ -207,7 +208,7 @@ func TestStagePlayerLifecyclePreservesEquipment(t *testing.T) {
 	}
 
 	// Verify stackable equipment also persists across RemovePlayer/AddPlayer.
-	inv2, _ := stage.Get[stage.InventoryComponent](s.ECS, eid2)
+	inv2, _ := ecs.Get[stage.InventoryComponent](s.ECS, eid2)
 	_, _, _ = inv2.AddStack(sword, 3)
 	if _, _, err := stage.EquipFromSlot(inv2, eq2, cat, 0); err != nil {
 		t.Fatalf("EquipFromSlot(stackable sword) failed: %v", err)

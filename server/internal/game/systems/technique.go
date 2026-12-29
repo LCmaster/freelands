@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/progression"
 )
@@ -37,7 +38,7 @@ type TechniqueUseResult struct {
 
 type Technique struct {
 	Now                  func() time.Time
-	OnProgressionChanged func(s *stage.Stage, entityID stage.EntityID)
+	OnProgressionChanged func(s *stage.Stage, entityID ecs.EntityID)
 }
 
 func NewTechnique() *Technique {
@@ -67,10 +68,10 @@ func (t *Technique) Tick(s *stage.Stage, dt float64) {
 		return
 	}
 	for _, p := range s.Players {
-		if p == nil || p.EntityID == (stage.EntityID{}) {
+		if p == nil || p.EntityID == (ecs.EntityID{}) {
 			continue
 		}
-		progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+		progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
 		if !ok || len(progCmp.State.ActiveEffects) == 0 {
 			continue
 		}
@@ -92,16 +93,16 @@ func (t *Technique) SetSustained(
 	techID progression.TechniqueID,
 	active bool,
 ) (TechniqueUseResult, error) {
-	if s == nil || s.ECS == nil || p == nil || p.EntityID == (stage.EntityID{}) {
+	if s == nil || s.ECS == nil || p == nil || p.EntityID == (ecs.EntityID{}) {
 		return TechniqueUseResult{}, ErrTechniqueProgressionMissing
 	}
-	if health, ok := stage.Get[stage.HealthComponent](s.ECS, p.EntityID); !ok || health.IsDead() {
+	if health, ok := ecs.Get[stage.HealthComponent](s.ECS, p.EntityID); !ok || health.IsDead() {
 		return TechniqueUseResult{}, ErrTechniqueAttackerDead
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, p.EntityID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, p.EntityID) {
 		return TechniqueUseResult{}, ErrTechniqueAttackerDead
 	}
-	progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+	progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
 	if !ok {
 		return TechniqueUseResult{}, ErrTechniqueProgressionMissing
 	}
@@ -127,7 +128,7 @@ func (t *Technique) SetSustained(
 	now := t.now()
 	weaponDisc := resolveWeaponProfile(s, p.EntityID).Discipline
 	var disc progression.Disciplines
-	if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
+	if discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
 		disc = discCmp.Disciplines
 	}
 	var activationCost int32
@@ -139,7 +140,7 @@ func (t *Technique) SetSustained(
 			return TechniqueUseResult{}, ErrTechniqueOnCooldown
 		}
 		if tech.Effect.FocusUpkeepPerSec > 0 {
-			if focus, ok := stage.Get[stage.FocusComponent](s.ECS, p.EntityID); !ok || focus.Current <= 0 {
+			if focus, ok := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID); !ok || focus.Current <= 0 {
 				return TechniqueUseResult{}, ErrTechniqueInsufficientFocus
 			}
 		}
@@ -147,11 +148,11 @@ func (t *Technique) SetSustained(
 			activationCost = progression.EffectiveResourceCost(tech, disc)
 			switch tech.Resource {
 			case progression.ResourceStamina:
-				if stam, ok := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID); !ok || stam.Current < activationCost {
+				if stam, ok := ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID); !ok || stam.Current < activationCost {
 					return TechniqueUseResult{}, ErrTechniqueInsufficientStam
 				}
 			case progression.ResourceFocus:
-				if focus, ok := stage.Get[stage.FocusComponent](s.ECS, p.EntityID); !ok || focus.Current < activationCost {
+				if focus, ok := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID); !ok || focus.Current < activationCost {
 					return TechniqueUseResult{}, ErrTechniqueInsufficientFocus
 				}
 			}
@@ -164,14 +165,14 @@ func (t *Technique) SetSustained(
 	if active && activationCost > 0 {
 		switch tech.Resource {
 		case progression.ResourceStamina:
-			if stam, ok := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID); ok {
+			if stam, ok := ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID); ok {
 				stam.Current -= activationCost
 				stam.RegenResumeAt = now.Add(StaminaRegenDelay)
 				stam.RegenAccum = 0
 				p.Stamina = *stam
 			}
 		case progression.ResourceFocus:
-			if focus, ok := stage.Get[stage.FocusComponent](s.ECS, p.EntityID); ok {
+			if focus, ok := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID); ok {
 				focus.Current -= activationCost
 				p.Focus = *focus
 			}
@@ -199,16 +200,16 @@ func (t *Technique) Use(
 	cat *progression.Catalog,
 	techID progression.TechniqueID,
 ) (TechniqueUseResult, error) {
-	if s == nil || s.ECS == nil || p == nil || p.EntityID == (stage.EntityID{}) {
+	if s == nil || s.ECS == nil || p == nil || p.EntityID == (ecs.EntityID{}) {
 		return TechniqueUseResult{}, ErrTechniqueProgressionMissing
 	}
-	if health, ok := stage.Get[stage.HealthComponent](s.ECS, p.EntityID); !ok || health.IsDead() {
+	if health, ok := ecs.Get[stage.HealthComponent](s.ECS, p.EntityID); !ok || health.IsDead() {
 		return TechniqueUseResult{}, ErrTechniqueAttackerDead
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, p.EntityID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, p.EntityID) {
 		return TechniqueUseResult{}, ErrTechniqueAttackerDead
 	}
-	progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+	progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
 	if !ok {
 		return TechniqueUseResult{}, ErrTechniqueProgressionMissing
 	}
@@ -244,7 +245,7 @@ func (t *Technique) Use(
 	}
 
 	var disc progression.Disciplines
-	if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
+	if discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
 		disc = discCmp.Disciplines
 	}
 
@@ -267,7 +268,7 @@ func (t *Technique) Use(
 
 	case progression.EffectSelfHeal:
 		cost := progression.EffectiveResourceCost(tech, disc)
-		focus, hasFocus := stage.Get[stage.FocusComponent](s.ECS, p.EntityID)
+		focus, hasFocus := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID)
 		if !hasFocus || focus.Current < cost {
 			return TechniqueUseResult{}, ErrTechniqueInsufficientFocus
 		}
@@ -275,7 +276,7 @@ func (t *Technique) Use(
 		p.Focus = *focus
 
 		var acuity int32 = 10
-		if attr, ok := stage.Get[stage.AttributesComponent](s.ECS, p.EntityID); ok {
+		if attr, ok := ecs.Get[stage.AttributesComponent](s.ECS, p.EntityID); ok {
 			acuity = attr.Acuity
 		}
 		restorationBonus, _ := progression.RestorationHealingPotencyBonus(disc.Restoration)
@@ -284,7 +285,7 @@ func (t *Technique) Use(
 			healAmount = 1
 		}
 
-		health, _ := stage.Get[stage.HealthComponent](s.ECS, p.EntityID)
+		health, _ := ecs.Get[stage.HealthComponent](s.ECS, p.EntityID)
 		prev := health.Current
 		next := prev + healAmount
 		if next > health.Maximum {
@@ -318,7 +319,7 @@ func (t *Technique) Use(
 // to a normal basic auto-attack.
 func (t *Technique) ConsumeQueuedWeaponStrike(
 	s *stage.Stage,
-	attackerID stage.EntityID,
+	attackerID ecs.EntityID,
 	cat *progression.Catalog,
 	weaponDisc progression.DisciplineID,
 ) (damageMult, bonusArmorPen float64, consumed bool, failTechID progression.TechniqueID, failReason string) {
@@ -326,7 +327,7 @@ func (t *Technique) ConsumeQueuedWeaponStrike(
 	if s == nil || s.ECS == nil || cat == nil {
 		return damageMult, 0, false, "", ""
 	}
-	progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, attackerID)
+	progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, attackerID)
 	if !ok || progCmp.State.QueuedTechnique == nil {
 		return damageMult, 0, false, "", ""
 	}
@@ -353,12 +354,12 @@ func (t *Technique) ConsumeQueuedWeaponStrike(
 	}
 
 	var disc progression.Disciplines
-	if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, attackerID); ok {
+	if discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, attackerID); ok {
 		disc = discCmp.Disciplines
 	}
 	cost := progression.EffectiveResourceCost(tech, disc)
 	if cost > 0 {
-		stamina, hasStam := stage.Get[stage.StaminaComponent](s.ECS, attackerID)
+		stamina, hasStam := ecs.Get[stage.StaminaComponent](s.ECS, attackerID)
 		if !hasStam || stamina.Current < cost {
 			return damageMult, 0, false, q.TechniqueID, fmt.Sprintf("%s cancelled: not enough Stamina (%d needed).", tech.Name, cost)
 		}
@@ -381,11 +382,11 @@ func (t *Technique) ConsumeQueuedWeaponStrike(
 
 // ClearQueued removes any pending weapon strike technique on attackerID and returns true
 // if a queued technique was actually cleared.
-func (t *Technique) ClearQueued(s *stage.Stage, attackerID stage.EntityID) bool {
+func (t *Technique) ClearQueued(s *stage.Stage, attackerID ecs.EntityID) bool {
 	if s == nil || s.ECS == nil {
 		return false
 	}
-	progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, attackerID)
+	progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, attackerID)
 	if !ok || progCmp.State.QueuedTechnique == nil {
 		return false
 	}
@@ -395,16 +396,16 @@ func (t *Technique) ClearQueued(s *stage.Stage, attackerID stage.EntityID) bool 
 }
 
 // ExpireQueued clears any expired queued weapon strike techniques on players in the stage.
-func (t *Technique) ExpireQueued(s *stage.Stage, onExpired func(s *stage.Stage, entityID stage.EntityID)) {
+func (t *Technique) ExpireQueued(s *stage.Stage, onExpired func(s *stage.Stage, entityID ecs.EntityID)) {
 	if s == nil || s.ECS == nil {
 		return
 	}
 	now := t.now()
 	for _, p := range s.Players {
-		if p == nil || p.EntityID == (stage.EntityID{}) {
+		if p == nil || p.EntityID == (ecs.EntityID{}) {
 			continue
 		}
-		progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+		progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
 		if !ok || progCmp.State.QueuedTechnique == nil {
 			continue
 		}
@@ -422,14 +423,14 @@ func (t *Technique) ExpireQueued(s *stage.Stage, onExpired func(s *stage.Stage, 
 // passive techniques (e.g. Blades Edge Alignment).
 func PassiveWeaponDamageBonus(
 	s *stage.Stage,
-	attackerID stage.EntityID,
+	attackerID ecs.EntityID,
 	cat *progression.Catalog,
 	weaponDisc progression.DisciplineID,
 ) float64 {
 	if s == nil || s.ECS == nil || cat == nil {
 		return 0
 	}
-	progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, attackerID)
+	progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, attackerID)
 	if !ok || len(progCmp.State.Loadout) == 0 {
 		return 0
 	}
@@ -449,7 +450,7 @@ func PassiveWeaponDamageBonus(
 	return total
 }
 
-func syncPlayerProgression(s *stage.Stage, entityID stage.EntityID, progCmp *stage.ProgressionComponent) {
+func syncPlayerProgression(s *stage.Stage, entityID ecs.EntityID, progCmp *stage.ProgressionComponent) {
 	for _, p := range s.Players {
 		if p != nil && p.EntityID == entityID {
 			p.Progression = progCmp.State.Clone()
@@ -458,7 +459,7 @@ func syncPlayerProgression(s *stage.Stage, entityID stage.EntityID, progCmp *sta
 	}
 }
 
-func syncPlayerStamina(s *stage.Stage, entityID stage.EntityID, stamina stage.StaminaComponent) {
+func syncPlayerStamina(s *stage.Stage, entityID ecs.EntityID, stamina stage.StaminaComponent) {
 	for _, p := range s.Players {
 		if p != nil && p.EntityID == entityID {
 			p.Stamina = stamina

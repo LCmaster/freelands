@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/google/uuid"
 )
@@ -14,20 +15,20 @@ const (
 	returnArrivalEpsilon = 0.05
 )
 
-var movingAIQuery = stage.NewQuery(
-	stage.Comp[stage.AIBehaviorComponent](),
-	stage.Comp[stage.AIStateComponent](),
-	stage.Comp[stage.MovementComponent](),
+var movingAIQuery = ecs.NewQuery(
+	ecs.Comp[stage.AIBehaviorComponent](),
+	ecs.Comp[stage.AIStateComponent](),
+	ecs.Comp[stage.MovementComponent](),
 ).Without(
-	stage.Comp[stage.DeathComponent](),
+	ecs.Comp[stage.DeathComponent](),
 )
 
-var aggroTargetQuery = stage.NewQuery(
-	stage.Comp[stage.IdentityComponent](),
-	stage.Comp[stage.Transform](),
-	stage.Comp[stage.AttackableComponent](),
+var aggroTargetQuery = ecs.NewQuery(
+	ecs.Comp[stage.IdentityComponent](),
+	ecs.Comp[stage.Transform](),
+	ecs.Comp[stage.AttackableComponent](),
 ).Without(
-	stage.Comp[stage.DeathComponent](),
+	ecs.Comp[stage.DeathComponent](),
 )
 
 type AI struct {
@@ -49,12 +50,12 @@ func (ai *AI) OnDamaged(s *stage.Stage, evt stage.EntityDamagedEvent) {
 	if evt.SourceID == uuid.Nil || evt.SourceID == evt.EntityID {
 		return
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, evt.EntityID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, evt.EntityID) {
 		return
 	}
 
-	behaviorCmp, hasBehavior := stage.Get[stage.AIBehaviorComponent](s.ECS, evt.EntityID)
-	stateCmp, hasState := stage.Get[stage.AIStateComponent](s.ECS, evt.EntityID)
+	behaviorCmp, hasBehavior := ecs.Get[stage.AIBehaviorComponent](s.ECS, evt.EntityID)
+	stateCmp, hasState := ecs.Get[stage.AIStateComponent](s.ECS, evt.EntityID)
 	if !hasBehavior || !hasState {
 		return
 	}
@@ -64,7 +65,7 @@ func (ai *AI) OnDamaged(s *stage.Stage, evt stage.EntityDamagedEvent) {
 		if ai.attack == nil {
 			return
 		}
-		if stateCmp.State == stage.AIStateCombat || stage.Has[stage.AttackComponent](s.ECS, evt.EntityID) {
+		if stateCmp.State == stage.AIStateCombat || ecs.Has[stage.AttackComponent](s.ECS, evt.EntityID) {
 			return
 		}
 		if behaviorCmp.Behavior == stage.AIBehaviorAggressive {
@@ -78,13 +79,13 @@ func (ai *AI) OnDamaged(s *stage.Stage, evt stage.EntityDamagedEvent) {
 		ai.engageTarget(s, evt.EntityID, evt.SourceID, stateCmp)
 
 	case stage.AIBehaviorFlee:
-		moveCmp, hasMove := stage.Get[stage.MovementComponent](s.ECS, evt.EntityID)
-		creatureTr, hasTr := stage.Get[stage.Transform](s.ECS, evt.EntityID)
+		moveCmp, hasMove := ecs.Get[stage.MovementComponent](s.ECS, evt.EntityID)
+		creatureTr, hasTr := ecs.Get[stage.Transform](s.ECS, evt.EntityID)
 		if !hasMove || moveCmp.Speed <= 0 || !hasTr {
 			return
 		}
 		sourcePos := creatureTr.Position
-		if sourceTr, ok := stage.Get[stage.Transform](s.ECS, evt.SourceID); ok {
+		if sourceTr, ok := ecs.Get[stage.Transform](s.ECS, evt.SourceID); ok {
 			sourcePos = sourceTr.Position
 		}
 		dest := fleeDestination(s, creatureTr.Position, sourcePos, defaultFleeDistance)
@@ -142,14 +143,14 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 	}
 
 	for id := range movingAIQuery.Iter(s.ECS) {
-		behaviorCmp, _ := stage.Get[stage.AIBehaviorComponent](s.ECS, id)
-		moveCmp, _ := stage.Get[stage.MovementComponent](s.ECS, id)
-		aiStateCmp, _ := stage.Get[stage.AIStateComponent](s.ECS, id)
-		selfTr, hasTr := stage.Get[stage.Transform](s.ECS, id)
+		behaviorCmp, _ := ecs.Get[stage.AIBehaviorComponent](s.ECS, id)
+		moveCmp, _ := ecs.Get[stage.MovementComponent](s.ECS, id)
+		aiStateCmp, _ := ecs.Get[stage.AIStateComponent](s.ECS, id)
+		selfTr, hasTr := ecs.Get[stage.Transform](s.ECS, id)
 
 		switch aiStateCmp.State {
 		case stage.AIStateCombat:
-			if !stage.Has[stage.AttackComponent](s.ECS, id) {
+			if !ecs.Has[stage.AttackComponent](s.ECS, id) {
 				if behaviorCmp.Behavior == stage.AIBehaviorAggressive {
 					ai.beginReturnOrIdle(s, id, moveCmp, aiStateCmp)
 				} else {
@@ -182,7 +183,7 @@ func (ai *AI) Tick(s *stage.Stage, dt float64) {
 			}
 			if time.Now().After(aiStateCmp.StateSince.Add(aiStateCmp.StateDuration)) {
 				var dest stage.Vec3
-				if origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, id); ok && origin.Radius > 0 {
+				if origin, ok := ecs.Get[stage.SpawnOriginComponent](s.ECS, id); ok && origin.Radius > 0 {
 					dest = s.RandomPointInRadius(origin.Position, origin.Radius)
 				} else {
 					y := 0.0
@@ -209,7 +210,7 @@ func setIdleState(stateCmp *stage.AIStateComponent) {
 	stateCmp.StateDuration = time.Duration(rand.IntN(3)+1) * time.Second
 }
 
-func (ai *AI) engageTarget(s *stage.Stage, selfID, targetID stage.EntityID, stateCmp *stage.AIStateComponent) bool {
+func (ai *AI) engageTarget(s *stage.Stage, selfID, targetID ecs.EntityID, stateCmp *stage.AIStateComponent) bool {
 	if ai.attack == nil {
 		return false
 	}
@@ -224,7 +225,7 @@ func (ai *AI) engageTarget(s *stage.Stage, selfID, targetID stage.EntityID, stat
 
 func (ai *AI) tryAcquireTarget(
 	s *stage.Stage,
-	id stage.EntityID,
+	id ecs.EntityID,
 	selfTr *stage.Transform,
 	hasTr bool,
 	behaviorCmp *stage.AIBehaviorComponent,
@@ -233,7 +234,7 @@ func (ai *AI) tryAcquireTarget(
 	if ai.attack == nil || !hasTr || behaviorCmp.Behavior != stage.AIBehaviorAggressive || behaviorCmp.DetectionRange <= 0 {
 		return false
 	}
-	if stage.Has[stage.AttackComponent](s.ECS, id) {
+	if ecs.Has[stage.AttackComponent](s.ECS, id) {
 		return false
 	}
 	targetID, ok := ai.findAggressiveTarget(s, id, selfTr.Position, behaviorCmp)
@@ -245,30 +246,30 @@ func (ai *AI) tryAcquireTarget(
 
 func (ai *AI) findAggressiveTarget(
 	s *stage.Stage,
-	selfID stage.EntityID,
+	selfID ecs.EntityID,
 	selfPos stage.Vec3,
 	behaviorCmp *stage.AIBehaviorComponent,
-) (stage.EntityID, bool) {
+) (ecs.EntityID, bool) {
 	maxDistSq := behaviorCmp.DetectionRange * behaviorCmp.DetectionRange
-	origin, hasOrigin := stage.Get[stage.SpawnOriginComponent](s.ECS, selfID)
+	origin, hasOrigin := ecs.Get[stage.SpawnOriginComponent](s.ECS, selfID)
 	hasLeashOrigin := behaviorCmp.LeashRange > 0 && hasOrigin
 	leashSq := behaviorCmp.LeashRange * behaviorCmp.LeashRange
 
-	var bestID stage.EntityID
+	var bestID ecs.EntityID
 	bestDistSq := math.Inf(1)
 
 	for candidateID := range aggroTargetQuery.Iter(s.ECS) {
 		if candidateID == selfID {
 			continue
 		}
-		ident, ok := stage.Get[stage.IdentityComponent](s.ECS, candidateID)
+		ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, candidateID)
 		if !ok || ident.Kind != stage.EntityPlayer {
 			continue
 		}
-		if hc, ok := stage.Get[stage.HealthComponent](s.ECS, candidateID); ok && hc.IsDead() {
+		if hc, ok := ecs.Get[stage.HealthComponent](s.ECS, candidateID); ok && hc.IsDead() {
 			continue
 		}
-		candTr, ok := stage.Get[stage.Transform](s.ECS, candidateID)
+		candTr, ok := ecs.Get[stage.Transform](s.ECS, candidateID)
 		if !ok {
 			continue
 		}
@@ -296,15 +297,15 @@ func (ai *AI) findAggressiveTarget(
 	return bestID, bestID != uuid.Nil
 }
 
-func (ai *AI) isWithinLeash(s *stage.Stage, selfID, targetID stage.EntityID, leashRange float64) bool {
+func (ai *AI) isWithinLeash(s *stage.Stage, selfID, targetID ecs.EntityID, leashRange float64) bool {
 	if leashRange <= 0 {
 		return true
 	}
-	origin, hasOrigin := stage.Get[stage.SpawnOriginComponent](s.ECS, selfID)
+	origin, hasOrigin := ecs.Get[stage.SpawnOriginComponent](s.ECS, selfID)
 	if !hasOrigin {
 		return true
 	}
-	targetTr, hasTargetTr := stage.Get[stage.Transform](s.ECS, targetID)
+	targetTr, hasTargetTr := ecs.Get[stage.Transform](s.ECS, targetID)
 	if !hasTargetTr {
 		return false
 	}
@@ -313,17 +314,17 @@ func (ai *AI) isWithinLeash(s *stage.Stage, selfID, targetID stage.EntityID, lea
 	return dx*dx+dz*dz <= leashRange*leashRange
 }
 
-func (ai *AI) exceedsLeash(s *stage.Stage, id stage.EntityID, selfPos stage.Vec3, leashRange float64) bool {
-	targetCmp, ok := stage.Get[stage.TargetComponent](s.ECS, id)
+func (ai *AI) exceedsLeash(s *stage.Stage, id ecs.EntityID, selfPos stage.Vec3, leashRange float64) bool {
+	targetCmp, ok := ecs.Get[stage.TargetComponent](s.ECS, id)
 	if !ok {
 		return false
 	}
-	targetTr, ok := stage.Get[stage.Transform](s.ECS, targetCmp.TargetID)
+	targetTr, ok := ecs.Get[stage.Transform](s.ECS, targetCmp.TargetID)
 	if !ok {
 		return true
 	}
 	anchor := selfPos
-	if origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, id); ok {
+	if origin, ok := ecs.Get[stage.SpawnOriginComponent](s.ECS, id); ok {
 		anchor = origin.Position
 	}
 	dx := targetTr.Position.X - anchor.X
@@ -331,10 +332,10 @@ func (ai *AI) exceedsLeash(s *stage.Stage, id stage.EntityID, selfPos stage.Vec3
 	return dx*dx+dz*dz > leashRange*leashRange
 }
 
-func (ai *AI) beginReturnOrIdle(s *stage.Stage, id stage.EntityID, moveCmp *stage.MovementComponent, stateCmp *stage.AIStateComponent) {
-	if origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, id); ok {
+func (ai *AI) beginReturnOrIdle(s *stage.Stage, id ecs.EntityID, moveCmp *stage.MovementComponent, stateCmp *stage.AIStateComponent) {
+	if origin, ok := ecs.Get[stage.SpawnOriginComponent](s.ECS, id); ok {
 		home := s.ClampPosition(origin.Position)
-		if selfTr, hasTr := stage.Get[stage.Transform](s.ECS, id); hasTr && moveCmp.Speed > 0 {
+		if selfTr, hasTr := ecs.Get[stage.Transform](s.ECS, id); hasTr && moveCmp.Speed > 0 {
 			if math.Hypot(selfTr.Position.X-home.X, selfTr.Position.Z-home.Z) > returnArrivalEpsilon {
 				assignMovePath(s, id, moveCmp, selfTr.Position, home)
 				stateCmp.State = stage.AIStateReturn
@@ -350,16 +351,16 @@ func (ai *AI) beginReturnOrIdle(s *stage.Stage, id stage.EntityID, moveCmp *stag
 	setIdleState(stateCmp)
 }
 
-func (ai *AI) OnCombatEnded(s *stage.Stage, id stage.EntityID) {
+func (ai *AI) OnCombatEnded(s *stage.Stage, id ecs.EntityID) {
 	if s == nil || s.ECS == nil || id == uuid.Nil {
 		return
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, id) {
+	if ecs.Has[stage.DeathComponent](s.ECS, id) {
 		return
 	}
-	behaviorCmp, hasBehavior := stage.Get[stage.AIBehaviorComponent](s.ECS, id)
-	stateCmp, hasState := stage.Get[stage.AIStateComponent](s.ECS, id)
-	moveCmp, hasMove := stage.Get[stage.MovementComponent](s.ECS, id)
+	behaviorCmp, hasBehavior := ecs.Get[stage.AIBehaviorComponent](s.ECS, id)
+	stateCmp, hasState := ecs.Get[stage.AIStateComponent](s.ECS, id)
+	moveCmp, hasMove := ecs.Get[stage.MovementComponent](s.ECS, id)
 	if !hasBehavior || !hasState || !hasMove || stateCmp.State != stage.AIStateCombat {
 		return
 	}
@@ -377,7 +378,7 @@ func hasActivePath(mc *stage.MovementComponent) bool {
 	return len(mc.Path) > 0 || len(mc.Waypoints) > 0
 }
 
-func assignMovePath(s *stage.Stage, entityID stage.EntityID, mc *stage.MovementComponent, curPos, dest stage.Vec3) {
+func assignMovePath(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComponent, curPos, dest stage.Vec3) {
 	if s.NavGrid != nil {
 		surfID := resolveEntitySurface(s, entityID, curPos)
 		dy := dest.Y

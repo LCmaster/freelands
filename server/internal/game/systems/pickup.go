@@ -3,6 +3,7 @@ package systems
 import (
 	"fmt"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 )
@@ -16,7 +17,7 @@ func (p *Pickup) Name() string { return "pickup" }
 // Pickup validates interaction range and collectibility, transfers the world item
 // into the actor's InventoryComponent, removes the world entity, and returns an undo
 // closure that restores both inventory and the world entity on rollback.
-func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID stage.EntityID) (stage.ItemEntry, func(), error) {
+func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID ecs.EntityID) (stage.ItemEntry, func(), error) {
 	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
 		return stage.ItemEntry{}, nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
 	}
@@ -25,7 +26,7 @@ func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID stage.EntityID) (stage
 		return stage.ItemEntry{}, nil, err
 	}
 
-	itemCmp, ok := stage.Get[stage.ItemComponent](s.ECS, targetID)
+	itemCmp, ok := ecs.Get[stage.ItemComponent](s.ECS, targetID)
 	if !ok {
 		return stage.ItemEntry{}, nil, fmt.Errorf("%w: target is not a collectible item", stage.ErrNotInteractable)
 	}
@@ -37,15 +38,15 @@ func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID stage.EntityID) (stage
 		return stage.ItemEntry{}, nil, fmt.Errorf("%w: unknown item definition %q", stage.ErrInvalidItem, itemCmp.Entry.DefinitionID)
 	}
 
-	inv, ok := stage.Get[stage.InventoryComponent](s.ECS, actorID)
+	inv, ok := ecs.Get[stage.InventoryComponent](s.ECS, actorID)
 	if !ok {
 		return stage.ItemEntry{}, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
 
 	prevInv := inv.Clone()
-	prevIdent, hadIdent := stage.Get[stage.IdentityComponent](s.ECS, targetID)
-	prevTr, hadTr := stage.Get[stage.Transform](s.ECS, targetID)
-	prevInteract, hadInteract := stage.Get[stage.InteractableComponent](s.ECS, targetID)
+	prevIdent, hadIdent := ecs.Get[stage.IdentityComponent](s.ECS, targetID)
+	prevTr, hadTr := ecs.Get[stage.Transform](s.ECS, targetID)
+	prevInteract, hadInteract := ecs.Get[stage.InteractableComponent](s.ECS, targetID)
 	savedItem := *itemCmp
 
 	if def.IsStackable() {
@@ -77,9 +78,9 @@ func (p *Pickup) Pickup(s *stage.Stage, actorID, targetID stage.EntityID) (stage
 		*inv = prevInv
 		if hadIdent && hadTr && !s.ECS.HasEntity(targetID) {
 			s.SpawnEntity(targetID, prevIdent.Name, prevIdent.Kind, prevIdent.ArchetypeID, *prevTr)
-			stage.Set(s.ECS, targetID, savedItem)
+			ecs.Set(s.ECS, targetID, savedItem)
 			if hadInteract {
-				stage.Set(s.ECS, targetID, *prevInteract)
+				ecs.Set(s.ECS, targetID, *prevInteract)
 			}
 		}
 	}

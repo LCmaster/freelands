@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
@@ -22,7 +23,7 @@ func TestResourceRegenStaminaDelayFocusAndSustainedDrain(t *testing.T) {
 	var deactivated []progression.TechniqueID
 	regen := NewResourceRegen(cat)
 	regen.Now = func() time.Time { return now }
-	regen.OnSustainedDeactivated = func(_ *stage.Stage, _ stage.EntityID, techID progression.TechniqueID) {
+	regen.OnSustainedDeactivated = func(_ *stage.Stage, _ ecs.EntityID, techID progression.TechniqueID) {
 		deactivated = append(deactivated, techID)
 	}
 
@@ -32,27 +33,27 @@ func TestResourceRegenStaminaDelayFocusAndSustainedDrain(t *testing.T) {
 			ID:         character.NewCharacterID(),
 			Attributes: character.CharacterAttributes{Vigor: 10, Might: 10, Quickness: 10, Acuity: 10, Resolve: 10},
 		},
-		EntityID: uuid.New(),
+		EntityID:    uuid.New(),
 		Progression: progression.NewCharacterState(),
 	}
 	p.Progression.Loadout = []progression.TechniqueID{"/unarmed/steadfast_breath"}
 	p.Progression.ActiveSustained["/unarmed/steadfast_breath"] = true
 	s.Players[p.ID] = p
 	s.ECS.CreateEntity(p.EntityID)
-	stage.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 100, Maximum: 100})
-	stage.Set(s.ECS, p.EntityID, stage.StaminaComponent{
+	ecs.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 100, Maximum: 100})
+	ecs.Set(s.ECS, p.EntityID, stage.StaminaComponent{
 		Current:       50,
 		Maximum:       100,
 		Regen:         10,
 		RegenResumeAt: now.Add(StaminaRegenDelay),
 	})
-	stage.Set(s.ECS, p.EntityID, stage.FocusComponent{Current: 10, Maximum: 100, Regen: 2.5})
-	stage.Set(s.ECS, p.EntityID, stage.ProgressionComponent{State: p.Progression.Clone()})
+	ecs.Set(s.ECS, p.EntityID, stage.FocusComponent{Current: 10, Maximum: 100, Regen: 2.5})
+	ecs.Set(s.ECS, p.EntityID, stage.ProgressionComponent{State: p.Progression.Clone()})
 
 	// During 1.5s delay, Stamina does not regenerate, while Focus drains by net (2.5 - 4.5 = -2.0/s).
 	regen.Tick(s, 1.0)
-	sc, _ := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID)
-	fc, _ := stage.Get[stage.FocusComponent](s.ECS, p.EntityID)
+	sc, _ := ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID)
+	fc, _ := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID)
 	if sc.Current != 50 {
 		t.Fatalf("expected Stamina held at 50 during delay, got %d", sc.Current)
 	}
@@ -63,15 +64,15 @@ func TestResourceRegenStaminaDelayFocusAndSustainedDrain(t *testing.T) {
 	// After delay passes, Steadfast Breath boosts Stamina regen by +35% (13.5/s -> +27 over 2s).
 	now = now.Add(2 * time.Second)
 	regen.Tick(s, 2.0)
-	sc, _ = stage.Get[stage.StaminaComponent](s.ECS, p.EntityID)
+	sc, _ = ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID)
 	if sc.Current != 77 {
 		t.Fatalf("expected Stamina 77 (50 + 27 boosted regen), got %d", sc.Current)
 	}
 
 	// Draining Focus to 0 auto-deactivates Steadfast Breath.
 	regen.Tick(s, 8.0)
-	fc, _ = stage.Get[stage.FocusComponent](s.ECS, p.EntityID)
-	prog, _ := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+	fc, _ = ecs.Get[stage.FocusComponent](s.ECS, p.EntityID)
+	prog, _ := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
 	if fc.Current != 0 {
 		t.Fatalf("expected Focus clamped to 0, got %d", fc.Current)
 	}
@@ -120,14 +121,14 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 	}
 	s.Players[p.ID] = p
 	s.ECS.CreateEntity(p.EntityID)
-	stage.Set(s.ECS, p.EntityID, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
-	stage.Set(s.ECS, p.EntityID, stage.Transform{Position: stage.Vec3{X: 1, Z: 1}})
-	stage.Set(s.ECS, p.EntityID, stage.AttributesComponent{Vigor: 10, Might: 10, Quickness: 10, Acuity: 15, Resolve: 10})
-	stage.Set(s.ECS, p.EntityID, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Blades: 0, Restoration: 0}})
-	stage.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 40, Maximum: 100})
-	stage.Set(s.ECS, p.EntityID, stage.StaminaComponent{Current: 100, Maximum: 100, Regen: 10})
-	stage.Set(s.ECS, p.EntityID, stage.FocusComponent{Current: 100, Maximum: 100, Regen: 2.5})
-	stage.Set(s.ECS, p.EntityID, stage.ProgressionComponent{State: p.Progression.Clone()})
+	ecs.Set(s.ECS, p.EntityID, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
+	ecs.Set(s.ECS, p.EntityID, stage.Transform{Position: stage.Vec3{X: 1, Z: 1}})
+	ecs.Set(s.ECS, p.EntityID, stage.AttributesComponent{Vigor: 10, Might: 10, Quickness: 10, Acuity: 15, Resolve: 10})
+	ecs.Set(s.ECS, p.EntityID, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Blades: 0, Restoration: 0}})
+	ecs.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 40, Maximum: 100})
+	ecs.Set(s.ECS, p.EntityID, stage.StaminaComponent{Current: 100, Maximum: 100, Regen: 10})
+	ecs.Set(s.ECS, p.EntityID, stage.FocusComponent{Current: 100, Maximum: 100, Regen: 2.5})
+	ecs.Set(s.ECS, p.EntityID, stage.ProgressionComponent{State: p.Progression.Clone()})
 
 	// Equip sword (blades).
 	swordDef, _ := items.Get("/weapons/worn_shortsword")
@@ -136,7 +137,7 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 		DefinitionID: swordDef.ID,
 		Quantity:     1,
 	}, items)
-	stage.Set(s.ECS, p.EntityID, eq)
+	ecs.Set(s.ECS, p.EntityID, eq)
 
 	// Passive cannot be manually activated.
 	if _, err := techSys.Use(s, p, cat, "/blades/edge_alignment"); !errors.Is(err, ErrTechniquePassiveNotUsable) {
@@ -161,8 +162,8 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 	if err != nil || healRes.RestoredHealth != 28 {
 		t.Fatalf("expected Mend restoring 28 HP (Acuity 15), got (%+v, %v)", healRes, err)
 	}
-	hc, _ := stage.Get[stage.HealthComponent](s.ECS, p.EntityID)
-	fc, _ := stage.Get[stage.FocusComponent](s.ECS, p.EntityID)
+	hc, _ := ecs.Get[stage.HealthComponent](s.ECS, p.EntityID)
+	fc, _ := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID)
 	if hc.Current != 68 || fc.Current != 80 {
 		t.Fatalf("expected HP=68 Focus=80 after Mend, got HP=%d Focus=%d", hc.Current, fc.Current)
 	}
@@ -172,19 +173,19 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 
 	// Attack system applies Edge Alignment passive (+10%) + Quick Slash (1.35x) and deducts Stamina.
 	target := s.ECS.CreateEntity(uuid.New())
-	stage.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 2, Z: 1}})
-	stage.Set(s.ECS, target, stage.AttackableComponent{})
-	stage.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3})
+	ecs.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 2, Z: 1}})
+	ecs.Set(s.ECS, target, stage.AttackableComponent{})
+	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3})
 
 	attackSys := &Attack{Catalog: cat, TechniqueSys: techSys}
 	var failMsg string
-	attackSys.OnQueuedTechniqueFailed = func(_ *stage.Stage, _ stage.EntityID, _ progression.TechniqueID, reason string) {
+	attackSys.OnQueuedTechniqueFailed = func(_ *stage.Stage, _ ecs.EntityID, _ progression.TechniqueID, reason string) {
 		failMsg = reason
 	}
 	if err := attackSys.Attack(s, p.EntityID, target); err != nil {
 		t.Fatalf("Attack: %v", err)
 	}
-	stage.Set(s.ECS, p.EntityID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-5 * time.Second)})
+	ecs.Set(s.ECS, p.EntityID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-5 * time.Second)})
 	attackSys.Tick(s, 0.05)
 	s.Events.Flush()
 
@@ -192,7 +193,7 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 	if math.Abs(lastDmg.RawAmount-20.79) > 0.05 {
 		t.Fatalf("expected boosted swing ~20.79, got %v", lastDmg.RawAmount)
 	}
-	sc, _ := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID)
+	sc, _ := ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID)
 	if sc.Current != 85 {
 		t.Fatalf("expected Stamina deducted to 85, got %d", sc.Current)
 	}
@@ -203,7 +204,7 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 		t.Fatalf("queue Quick Slash for fallback test: %v", err)
 	}
 	sc.Current = 5
-	stage.Set(s.ECS, p.EntityID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-5 * time.Second)})
+	ecs.Set(s.ECS, p.EntityID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-5 * time.Second)})
 	attackSys.Tick(s, 0.05)
 	s.Events.Flush()
 
@@ -213,7 +214,7 @@ func TestTechniqueQueueFallbackMendAndPassive(t *testing.T) {
 	if math.Abs(lastDmg.RawAmount-15.4) > 0.05 {
 		t.Fatalf("expected fallback normal swing 14*1.1=15.4, got %v", lastDmg.RawAmount)
 	}
-	sc, _ = stage.Get[stage.StaminaComponent](s.ECS, p.EntityID)
+	sc, _ = ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID)
 	if sc.Current != 5 {
 		t.Fatalf("expected stamina untouched on fallback, got %d", sc.Current)
 	}
@@ -240,16 +241,16 @@ func TestTechniqueCostReductionsAndRestorationHealingMastery(t *testing.T) {
 	p.Progression.Loadout = []progression.TechniqueID{"/blades/quick_slash", "/unarmed/palm_strike", "/restoration/mend"}
 	s.Players[p.ID] = p
 	s.ECS.CreateEntity(p.EntityID)
-	stage.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 100, Maximum: 100})
-	stage.Set(s.ECS, p.EntityID, stage.StaminaComponent{Current: 100, Maximum: 100, Regen: 10})
-	stage.Set(s.ECS, p.EntityID, stage.FocusComponent{Current: 100, Maximum: 100, Regen: 2.5})
-	stage.Set(s.ECS, p.EntityID, stage.AttributesComponent{Vigor: 10, Might: 10, Quickness: 10, Acuity: 20, Resolve: 10})
-	stage.Set(s.ECS, p.EntityID, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
+	ecs.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 100, Maximum: 100})
+	ecs.Set(s.ECS, p.EntityID, stage.StaminaComponent{Current: 100, Maximum: 100, Regen: 10})
+	ecs.Set(s.ECS, p.EntityID, stage.FocusComponent{Current: 100, Maximum: 100, Regen: 2.5})
+	ecs.Set(s.ECS, p.EntityID, stage.AttributesComponent{Vigor: 10, Might: 10, Quickness: 10, Acuity: 20, Resolve: 10})
+	ecs.Set(s.ECS, p.EntityID, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
 		Blades:      999,
 		Unarmed:     999,
 		Restoration: 999,
 	}})
-	stage.Set(s.ECS, p.EntityID, stage.ProgressionComponent{State: p.Progression.Clone()})
+	ecs.Set(s.ECS, p.EntityID, stage.ProgressionComponent{State: p.Progression.Clone()})
 
 	// Full-health Mend returns RestoredHealth == 0 (never awards Restoration).
 	fullHeal, err := techSys.Use(s, p, cat, "/restoration/mend")
@@ -257,14 +258,14 @@ func TestTechniqueCostReductionsAndRestorationHealingMastery(t *testing.T) {
 		t.Fatalf("expected full-health Mend RestoredHealth=0, got (%+v, %v)", fullHeal, err)
 	}
 	// Restoration 999 gives -25% Focus cost (20 * 0.75 = 15 -> 85 remaining).
-	fc, _ := stage.Get[stage.FocusComponent](s.ECS, p.EntityID)
+	fc, _ := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID)
 	if fc.Current != 85 {
 		t.Fatalf("expected Focus 85 after -25%% discount on Mend, got %d", fc.Current)
 	}
 
 	// Injured Mend stacks Restoration +35% additively with Acuity 20 (+20%): round(25 * 1.55) = 39.
 	now = now.Add(10 * time.Second)
-	hc, _ := stage.Get[stage.HealthComponent](s.ECS, p.EntityID)
+	hc, _ := ecs.Get[stage.HealthComponent](s.ECS, p.EntityID)
 	hc.Current = 20
 	healRes, err := techSys.Use(s, p, cat, "/restoration/mend")
 	if err != nil || healRes.RestoredHealth != 39 {
@@ -272,13 +273,13 @@ func TestTechniqueCostReductionsAndRestorationHealingMastery(t *testing.T) {
 	}
 
 	// Blades 999 Quick Slash costs round(15 * 0.75) = 11 Stamina.
-	progCmp, _ := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+	progCmp, _ := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
 	progCmp.State.QueuedTechnique = &progression.QueuedTechnique{TechniqueID: "/blades/quick_slash", ExpiresAt: now.Add(5 * time.Second)}
 	_, _, consumed, _, failReason := techSys.ConsumeQueuedWeaponStrike(s, p.EntityID, cat, progression.DisciplineBlades)
 	if !consumed || failReason != "" {
 		t.Fatalf("expected Quick Slash consumed, got consumed=%v reason=%q", consumed, failReason)
 	}
-	sc, _ := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID)
+	sc, _ := ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID)
 	if sc.Current != 89 {
 		t.Fatalf("expected Stamina 89 (100 - 11), got %d", sc.Current)
 	}
@@ -289,7 +290,7 @@ func TestTechniqueCostReductionsAndRestorationHealingMastery(t *testing.T) {
 	if !consumed || failReason != "" {
 		t.Fatalf("expected Palm Strike consumed, got consumed=%v reason=%q", consumed, failReason)
 	}
-	sc, _ = stage.Get[stage.StaminaComponent](s.ECS, p.EntityID)
+	sc, _ = ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID)
 	if sc.Current != 78 {
 		t.Fatalf("expected Stamina 78 (89 - 11), got %d", sc.Current)
 	}
@@ -314,22 +315,22 @@ func TestSetSustainedValidationReactiveAndActiveEffectTick(t *testing.T) {
 	var changedCount int
 	techSys := NewTechnique()
 	techSys.Now = func() time.Time { return now }
-	techSys.OnProgressionChanged = func(_ *stage.Stage, _ stage.EntityID) {
+	techSys.OnProgressionChanged = func(_ *stage.Stage, _ ecs.EntityID) {
 		changedCount++
 	}
 
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	p := &stage.Player{
-		Character: character.Character{ID: character.NewCharacterID()},
-		EntityID:  uuid.New(),
+		Character:   character.Character{ID: character.NewCharacterID()},
+		EntityID:    uuid.New(),
 		Progression: progression.NewCharacterState(),
 	}
 	p.Progression.Loadout = []progression.TechniqueID{"/unarmed/steadfast_breath", "/blades/test_reactive"}
 	s.Players[p.ID] = p
 	s.ECS.CreateEntity(p.EntityID)
-	stage.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 100, Maximum: 100})
-	stage.Set(s.ECS, p.EntityID, stage.FocusComponent{Current: 0, Maximum: 100, Regen: 2.5})
-	stage.Set(s.ECS, p.EntityID, stage.ProgressionComponent{State: p.Progression.Clone()})
+	ecs.Set(s.ECS, p.EntityID, stage.HealthComponent{Current: 100, Maximum: 100})
+	ecs.Set(s.ECS, p.EntityID, stage.FocusComponent{Current: 0, Maximum: 100, Regen: 2.5})
+	ecs.Set(s.ECS, p.EntityID, stage.ProgressionComponent{State: p.Progression.Clone()})
 
 	// Reactive technique rejected cleanly.
 	if _, err := techSys.Use(s, p, cat, "/blades/test_reactive"); !errors.Is(err, ErrTechniqueReactiveNotImplemented) {
@@ -340,13 +341,13 @@ func TestSetSustainedValidationReactiveAndActiveEffectTick(t *testing.T) {
 	if _, err := techSys.SetSustained(s, p, cat, "/unarmed/steadfast_breath", true); !errors.Is(err, ErrTechniqueInsufficientFocus) {
 		t.Fatalf("expected ErrTechniqueInsufficientFocus, got %v", err)
 	}
-	progCmp, _ := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+	progCmp, _ := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
 	if progCmp.State.ActiveSustained["/unarmed/steadfast_breath"] || !progCmp.State.Cooldowns["/unarmed/steadfast_breath"].IsZero() {
 		t.Fatalf("failed activation must leave state untouched, got %+v", progCmp.State)
 	}
 
 	// Activate with Focus > 0 -> succeeds and starts 2s cooldown.
-	fc, _ := stage.Get[stage.FocusComponent](s.ECS, p.EntityID)
+	fc, _ := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID)
 	fc.Current = 20
 	res, err := techSys.SetSustained(s, p, cat, "/unarmed/steadfast_breath", true)
 	if err != nil || !res.Active || res.CooldownMs != 2000 {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/quest"
@@ -44,7 +45,7 @@ func (q *Quest) Catalog() *quest.Catalog {
 
 func playerQuestState(s *stage.Stage, p *stage.Player) quest.CharacterState {
 	if s != nil && s.ECS != nil && p != nil && p.EntityID != uuid.Nil {
-		if qc, ok := stage.Get[stage.QuestComponent](s.ECS, p.EntityID); ok {
+		if qc, ok := ecs.Get[stage.QuestComponent](s.ECS, p.EntityID); ok {
 			if qc.State.Quests == nil {
 				qc.State.Quests = make(map[quest.QuestID]*quest.Progress)
 			}
@@ -67,9 +68,9 @@ func setPlayerQuestProgress(s *stage.Stage, p *stage.Player, prog *quest.Progres
 	p.Quests.Quests[prog.QuestID] = prog.Clone()
 
 	if s != nil && s.ECS != nil && p.EntityID != uuid.Nil {
-		qc, ok := stage.Get[stage.QuestComponent](s.ECS, p.EntityID)
+		qc, ok := ecs.Get[stage.QuestComponent](s.ECS, p.EntityID)
 		if !ok {
-			stage.Set(s.ECS, p.EntityID, stage.QuestComponent{State: p.Quests.Clone()})
+			ecs.Set(s.ECS, p.EntityID, stage.QuestComponent{State: p.Quests.Clone()})
 			return
 		}
 		if qc.State.Quests == nil {
@@ -81,7 +82,7 @@ func setPlayerQuestProgress(s *stage.Stage, p *stage.Player, prog *quest.Progres
 
 func carriedInventory(s *stage.Stage, p *stage.Player) stage.InventoryComponent {
 	if s != nil && s.ECS != nil && p != nil && p.EntityID != uuid.Nil {
-		if inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
+		if inv, ok := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
 			return inv.Clone()
 		}
 	}
@@ -93,7 +94,7 @@ func carriedInventory(s *stage.Stage, p *stage.Player) stage.InventoryComponent 
 
 func playerEquipment(s *stage.Stage, p *stage.Player) stage.EquipmentComponent {
 	if s != nil && s.ECS != nil && p != nil && p.EntityID != uuid.Nil {
-		if eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, p.EntityID); ok {
+		if eq, ok := ecs.Get[stage.EquipmentComponent](s.ECS, p.EntityID); ok {
 			return eq.Clone()
 		}
 	}
@@ -448,7 +449,7 @@ func (q *Quest) ApplyTurnIn(s *stage.Stage, p *stage.Player, plan TurnInPlan) {
 	invCopy := plan.NextInventory.Clone()
 	p.Inventory = invCopy.Clone()
 	if s != nil && s.ECS != nil && p.EntityID != uuid.Nil {
-		stage.Set(s.ECS, p.EntityID, invCopy)
+		ecs.Set(s.ECS, p.EntityID, invCopy)
 	}
 	setPlayerQuestProgress(s, p, plan.NextProgress)
 }

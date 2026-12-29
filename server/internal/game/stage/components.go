@@ -3,6 +3,7 @@ package stage
 import (
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/LCmaster/freelands/server/internal/quest"
 )
@@ -42,8 +43,8 @@ type LootContainerComponent struct {
 func (LootContainerComponent) ComponentName() string { return "loot_container" }
 
 type HierarchyComponent struct {
-	Parent   EntityID
-	Children []EntityID
+	Parent   ecs.EntityID
+	Children []ecs.EntityID
 }
 
 func (HierarchyComponent) ComponentName() string { return "hierarchy" }
@@ -125,7 +126,7 @@ type ContemplationComponent struct {
 func (ContemplationComponent) ComponentName() string { return "contemplation" }
 
 type DeathComponent struct {
-	KilledBy         EntityID
+	KilledBy         ecs.EntityID
 	RespawnAt        time.Time
 	RespawnStage     StageID
 	SpawnPoint       SpawnPointID
@@ -254,7 +255,7 @@ type AttackStatsComponent struct {
 func (AttackStatsComponent) ComponentName() string { return "attack_stats" }
 
 type TargetComponent struct {
-	TargetID EntityID
+	TargetID ecs.EntityID
 }
 
 func (TargetComponent) ComponentName() string { return "target" }
@@ -319,9 +320,9 @@ type NPCRoutineComponent struct {
 func (NPCRoutineComponent) ComponentName() string { return "npc_routine" }
 
 type NPCInteractionLockComponent struct {
-	DialogueLocks map[EntityID]int
-	TimedLocks    map[EntityID]time.Time
-	LastSpeaker   EntityID
+	DialogueLocks map[ecs.EntityID]int
+	TimedLocks    map[ecs.EntityID]time.Time
+	LastSpeaker   ecs.EntityID
 	PausedUntil   time.Time
 }
 
@@ -344,11 +345,11 @@ func (l *NPCInteractionLockComponent) HasActiveLocks(now time.Time) bool {
 	return false
 }
 
-func (l *NPCInteractionLockComponent) ActiveSpeaker(now time.Time) (EntityID, bool) {
+func (l *NPCInteractionLockComponent) ActiveSpeaker(now time.Time) (ecs.EntityID, bool) {
 	if l == nil {
-		return EntityID{}, false
+		return ecs.EntityID{}, false
 	}
-	if l.LastSpeaker != (EntityID{}) {
+	if l.LastSpeaker != (ecs.EntityID{}) {
 		if l.DialogueLocks[l.LastSpeaker] > 0 {
 			return l.LastSpeaker, true
 		}
@@ -366,5 +367,5 @@ func (l *NPCInteractionLockComponent) ActiveSpeaker(now time.Time) (EntityID, bo
 			return id, true
 		}
 	}
-	return EntityID{}, false
+	return ecs.EntityID{}, false
 }

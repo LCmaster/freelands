@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/dialogue"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
@@ -71,15 +72,15 @@ type LootEntryDef struct {
 }
 
 type ArchetypeDef struct {
-	ID         string                     `json:"id"`
-	Name       string                     `json:"name"`
-	Kind       EntityKind                 `json:"kind"`
-	Category   string                     `json:"category,omitempty"`
+	ID                string                     `json:"id"`
+	Name              string                     `json:"name"`
+	Kind              EntityKind                 `json:"kind"`
+	Category          string                     `json:"category,omitempty"`
 	Model             string                     `json:"model,omitempty"`
 	Thumbnail         string                     `json:"thumbnail,omitempty"`
 	ProficiencyReward uint16                     `json:"proficiency_reward,omitempty"`
 	Loot              []LootEntryDef             `json:"loot,omitempty"`
-	Components map[string]json.RawMessage `json:"components,omitempty"`
+	Components        map[string]json.RawMessage `json:"components,omitempty"`
 }
 
 type ArchetypeCatalogFile struct {
@@ -122,22 +123,22 @@ type TraversalSeamDef struct {
 }
 
 type StageFile struct {
-	Version        int                             `json:"version"`
-	ID             string                          `json:"id"`
-	Slug           string                          `json:"slug"`
-	Name           string                          `json:"name"`
-	Width          float32                         `json:"width,omitempty"`
-	Height         float32                         `json:"height,omitempty"`
-	Bounds         *StageBoundsData                `json:"bounds,omitempty"`
-	VisualAsset    string                          `json:"visual_asset,omitempty"`
-	CollisionAsset string                          `json:"collision_asset,omitempty"`
+	Version          int                             `json:"version"`
+	ID               string                          `json:"id"`
+	Slug             string                          `json:"slug"`
+	Name             string                          `json:"name"`
+	Width            float32                         `json:"width,omitempty"`
+	Height           float32                         `json:"height,omitempty"`
+	Bounds           *StageBoundsData                `json:"bounds,omitempty"`
+	VisualAsset      string                          `json:"visual_asset,omitempty"`
+	CollisionAsset   string                          `json:"collision_asset,omitempty"`
 	TraversalAsset   string                          `json:"traversal_asset,omitempty"`
 	TraversalSeams   []TraversalSeamDef              `json:"traversal_seams,omitempty"`
 	PointsOfInterest map[string]PointOfInterestDef   `json:"points_of_interest,omitempty"`
 	PatrolRoutes     map[string]PatrolRouteDef       `json:"patrol_routes,omitempty"`
 	SpawnPoints      map[SpawnPointID]SpawnPointData `json:"spawn_points,omitempty"`
-	SpawnSources   []SpawnSourceDefinition         `json:"spawn_sources,omitempty"`
-	Entities       []StageEntityDef                `json:"entities,omitempty"`
+	SpawnSources     []SpawnSourceDefinition         `json:"spawn_sources,omitempty"`
+	Entities         []StageEntityDef                `json:"entities,omitempty"`
 }
 
 type Catalog struct {
@@ -160,7 +161,7 @@ func (c *Catalog) ResolveStage(slugOrID string) (*Stage, error) {
 	return nil, fmt.Errorf("stage %q not found", slugOrID)
 }
 
-type componentApplier func(store *Store, id EntityID, raw json.RawMessage) error
+type componentApplier func(store *ecs.Store, id ecs.EntityID, raw json.RawMessage) error
 
 func newComponentRegistry() map[string]componentApplier {
 	reg := make(map[string]componentApplier)
@@ -183,15 +184,15 @@ func newComponentRegistry() map[string]componentApplier {
 	return reg
 }
 
-func registerDataComponent[T Component](reg map[string]componentApplier) {
+func registerDataComponent[T ecs.Component](reg map[string]componentApplier) {
 	var zero T
 	name := zero.ComponentName()
-	reg[name] = func(store *Store, id EntityID, raw json.RawMessage) error {
+	reg[name] = func(store *ecs.Store, id ecs.EntityID, raw json.RawMessage) error {
 		var comp T
 		if err := decodeStrictJSON(raw, &comp); err != nil {
 			return fmt.Errorf("component %q: %w", name, err)
 		}
-		Set(store, id, comp)
+		ecs.Set(store, id, comp)
 		return nil
 	}
 }
@@ -274,7 +275,7 @@ func ValidateDialogueReferences(cat *Catalog, dialogues *dialogue.Catalog) error
 	if cat == nil {
 		return nil
 	}
-	dialogueQuery := NewQuery(Comp[DialogueComponent]())
+	dialogueQuery := ecs.NewQuery(ecs.Comp[DialogueComponent]())
 	for archID, arch := range cat.Archetypes {
 		raw, ok := arch.Components["dialogue"]
 		if !ok {
@@ -296,7 +297,7 @@ func ValidateDialogueReferences(cat *Catalog, dialogues *dialogue.Catalog) error
 			continue
 		}
 		for entityID := range dialogueQuery.Iter(s.ECS) {
-			dlg, _ := Get[DialogueComponent](s.ECS, entityID)
+			dlg, _ := ecs.Get[DialogueComponent](s.ECS, entityID)
 			if strings.TrimSpace(dlg.DialogueID) == "" {
 				return fmt.Errorf("stage %q entity %s dialogue_id cannot be empty", s.Slug, entityID)
 			}
@@ -341,7 +342,7 @@ func loadArchetypes(root string, items *item.Catalog, reg map[string]componentAp
 				return fmt.Errorf("archetypes %q: unsupported version %d", path, catalog.Version)
 			}
 
-			scratchStore := NewStore()
+			scratchStore := ecs.NewStore()
 			for _, arch := range catalog.Archetypes {
 				if arch.ID == "" {
 					return fmt.Errorf("archetypes %q: archetype id cannot be empty", path)
@@ -479,8 +480,8 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		stage.SetSpawnSource(ssDef)
 	}
 
-	entityIDs := make(map[EntityID]struct{}, len(sf.Entities))
-	parents := make(map[EntityID]EntityID)
+	entityIDs := make(map[ecs.EntityID]struct{}, len(sf.Entities))
+	parents := make(map[ecs.EntityID]ecs.EntityID)
 
 	for _, ent := range sf.Entities {
 		eid, err := uuid.Parse(ent.ID)
@@ -543,10 +544,10 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 
 			if kind == "npc" {
 				npc := &NPC{
-					ID:          NewNPCID(),
-					EntityID:    eid,
-					ArchetypeID: ent.ArchetypeID,
-					Name:        ent.Name,
+					ID:           NewNPCID(),
+					EntityID: eid,
+					ArchetypeID:  ent.ArchetypeID,
+					Name:         ent.Name,
 				}
 				stage.AddNPC(npc, ent.Transform.toTransform())
 			} else {
@@ -562,7 +563,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		if err := applyComponents(stage.ECS, eid, ent.Components, reg); err != nil {
 			return nil, fmt.Errorf("entity %s: %w", eid, err)
 		}
-		if lc, hasLC := Get[LootContainerComponent](stage.ECS, eid); hasLC {
+		if lc, hasLC := ecs.Get[LootContainerComponent](stage.ECS, eid); hasLC {
 			for i := range lc.Items {
 				entry := &lc.Items[i]
 				if entry.IsEmpty() {
@@ -623,8 +624,8 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 	return stage, nil
 }
 
-func checkParentCycle(start EntityID, parents map[EntityID]EntityID) error {
-	seen := map[EntityID]struct{}{start: {}}
+func checkParentCycle(start ecs.EntityID, parents map[ecs.EntityID]ecs.EntityID) error {
+	seen := map[ecs.EntityID]struct{}{start: {}}
 	cur := start
 	for {
 		parent, ok := parents[cur]
@@ -639,7 +640,7 @@ func checkParentCycle(start EntityID, parents map[EntityID]EntityID) error {
 	}
 }
 
-func applyComponents(store *Store, id EntityID, comps map[string]json.RawMessage, reg map[string]componentApplier) error {
+func applyComponents(store *ecs.Store, id ecs.EntityID, comps map[string]json.RawMessage, reg map[string]componentApplier) error {
 	for name, raw := range comps {
 		apply, ok := reg[name]
 		if !ok {
@@ -649,7 +650,7 @@ func applyComponents(store *Store, id EntityID, comps map[string]json.RawMessage
 			return err
 		}
 		if name == "dialogue" {
-			if dlg, ok := Get[DialogueComponent](store, id); ok && strings.TrimSpace(dlg.DialogueID) == "" {
+			if dlg, ok := ecs.Get[DialogueComponent](store, id); ok && strings.TrimSpace(dlg.DialogueID) == "" {
 				return fmt.Errorf("component %q: dialogue_id cannot be empty", name)
 			}
 		}

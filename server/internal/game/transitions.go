@@ -2,6 +2,7 @@ package game
 
 import (
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
@@ -9,13 +10,13 @@ import (
 	"github.com/google/uuid"
 )
 
-func clearRespawnRequested(s *stage.Stage, entityID stage.EntityID) {
+func clearRespawnRequested(s *stage.Stage, entityID ecs.EntityID) {
 	if s == nil || s.ECS == nil || entityID == uuid.Nil {
 		return
 	}
-	if death, ok := stage.Get[stage.DeathComponent](s.ECS, entityID); ok && death.RespawnRequested {
+	if death, ok := ecs.Get[stage.DeathComponent](s.ECS, entityID); ok && death.RespawnRequested {
 		death.RespawnRequested = false
-		stage.Set(s.ECS, entityID, *death)
+		ecs.Set(s.ECS, entityID, *death)
 	}
 }
 
@@ -33,7 +34,7 @@ func (g *Game) handleEntityDied(evt stage.EntityDiedEvent) {
 			if sess, ok := g.sessions.getByPlayer(p.ID); ok {
 				g.router.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
 			}
-			if progCmp, ok := stage.Get[stage.ProgressionComponent](stg.ECS, evt.EntityID); ok {
+			if progCmp, ok := ecs.Get[stage.ProgressionComponent](stg.ECS, evt.EntityID); ok {
 				changed := len(progCmp.State.ActiveSustained) > 0 || progCmp.State.QueuedTechnique != nil
 				clear(progCmp.State.ActiveSustained)
 				progCmp.State.QueuedTechnique = nil
@@ -137,7 +138,7 @@ func (g *Game) relocateInStage(s *stage.Stage, sess *playerSession, spawn stage.
 		return
 	}
 
-	tr, ok := stage.Get[stage.Transform](s.ECS, entityID)
+	tr, ok := ecs.Get[stage.Transform](s.ECS, entityID)
 	if !ok {
 		return
 	}

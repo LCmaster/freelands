@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -49,37 +50,37 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 	s.Events = stage.NewEventBus()
 
 	attacker := s.ECS.CreateEntity(uuid.Nil)
-	stage.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
-	stage.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
-	stage.Set(s.ECS, attacker, stage.AttributesComponent{Vigor: 10, Might: 20, Quickness: 10, Acuity: 10, Resolve: 10})
-	stage.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{HeavyArms: 999}})
+	ecs.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
+	ecs.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
+	ecs.Set(s.ECS, attacker, stage.AttributesComponent{Vigor: 10, Might: 20, Quickness: 10, Acuity: 10, Resolve: 10})
+	ecs.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{HeavyArms: 999}})
 	eqAttacker := stage.NewEquipment()
 	_ = eqAttacker.SetEntry(item.EquipmentMainHandSlot, stage.ItemEntry{
 		DefinitionID: "/weapons/axe",
 		InstanceID:   item.NewItemID(),
 		Quantity:     1,
 	}, cat)
-	stage.Set(s.ECS, attacker, eqAttacker)
+	ecs.Set(s.ECS, attacker, eqAttacker)
 
 	target := s.ECS.CreateEntity(uuid.Nil)
-	stage.Set(s.ECS, target, stage.IdentityComponent{Kind: stage.EntityCreature, Name: "Dummy"})
-	stage.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
-	stage.Set(s.ECS, target, stage.HealthComponent{Current: 100, Maximum: 100})
-	stage.Set(s.ECS, target, stage.AttackableComponent{})
-	stage.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
+	ecs.Set(s.ECS, target, stage.IdentityComponent{Kind: stage.EntityCreature, Name: "Dummy"})
+	ecs.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
+	ecs.Set(s.ECS, target, stage.HealthComponent{Current: 100, Maximum: 100})
+	ecs.Set(s.ECS, target, stage.AttackableComponent{})
+	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
 	eqTarget := stage.NewEquipment()
 	_ = eqTarget.SetEntry(item.EquipmentBodySlot, stage.ItemEntry{
 		DefinitionID: "/armor/plate",
 		InstanceID:   item.NewItemID(),
 		Quantity:     1,
 	}, cat)
-	stage.Set(s.ECS, target, eqTarget)
+	ecs.Set(s.ECS, target, eqTarget)
 
 	atkSys := systems.NewAttack()
 	if err := atkSys.Attack(s, attacker, target); err != nil {
 		t.Fatalf("Attack failed: %v", err)
 	}
-	atkCmp, ok := stage.Get[stage.AttackComponent](s.ECS, attacker)
+	atkCmp, ok := ecs.Get[stage.AttackComponent](s.ECS, attacker)
 	if !ok {
 		t.Fatal("missing AttackComponent")
 	}
@@ -103,7 +104,7 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 		WeaponDiscipline: atkCmp.WeaponDiscipline,
 		FromAttack:       true,
 	})
-	hp, _ := stage.Get[stage.HealthComponent](s.ECS, target)
+	hp, _ := ecs.Get[stage.HealthComponent](s.ECS, target)
 	if hp.Current != 74 {
 		t.Fatalf("target HP after 25%% armor pen = %d, want 74 (applied 26)", hp.Current)
 	}
@@ -111,8 +112,8 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 	// Unarmed scaling hook with configured endpoints applies Might afterward.
 	atkSys.UnarmedNoviceBase = 10
 	atkSys.UnarmedEliteBase = 20
-	stage.Set(s.ECS, attacker, stage.NewEquipment())
-	stage.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Unarmed: 999}})
+	ecs.Set(s.ECS, attacker, stage.NewEquipment())
+	ecs.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Unarmed: 999}})
 	atkSys.RefreshActiveAttackStats(s, attacker)
 	// Base 20 * Might 20 Light (0.5 => 1.10) = 22.0
 	if math.Abs(atkCmp.Damage-22.0) > 1e-6 {
@@ -125,25 +126,25 @@ func TestUnarmedScalingIsolationAndFallback(t *testing.T) {
 	s.ItemCatalog = &item.Catalog{ItemDefinitions: map[item.ItemDefinitionID]item.ItemDefinition{}}
 
 	attacker := s.ECS.CreateEntity(uuid.Nil)
-	stage.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Monk"})
-	stage.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
-	stage.Set(s.ECS, attacker, stage.NewEquipment())
+	ecs.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Monk"})
+	ecs.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
+	ecs.Set(s.ECS, attacker, stage.NewEquipment())
 
 	target := s.ECS.CreateEntity(uuid.Nil)
-	stage.Set(s.ECS, target, stage.IdentityComponent{Kind: stage.EntityCreature, Name: "Dummy"})
-	stage.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
-	stage.Set(s.ECS, target, stage.AttackableComponent{})
-	stage.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
+	ecs.Set(s.ECS, target, stage.IdentityComponent{Kind: stage.EntityCreature, Name: "Dummy"})
+	ecs.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
+	ecs.Set(s.ECS, target, stage.AttackableComponent{})
+	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
 
 	atkSys := systems.NewAttack()
 	if err := atkSys.Attack(s, attacker, target); err != nil {
 		t.Fatalf("Attack failed: %v", err)
 	}
-	atkCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attacker)
+	atkCmp, _ := ecs.Get[stage.AttackComponent](s.ECS, attacker)
 
 	// Unconfigured endpoints fall back to built-in 7.5 base * Might scaling.
-	stage.Set(s.ECS, attacker, stage.AttributesComponent{Might: 15})
-	stage.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Unarmed: 999, HeavyArms: 999, Blades: 999}})
+	ecs.Set(s.ECS, attacker, stage.AttributesComponent{Might: 15})
+	ecs.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Unarmed: 999, HeavyArms: 999, Blades: 999}})
 	atkSys.RefreshActiveAttackStats(s, attacker)
 	// Fallback 7.5 * (1 + 0.5 * 0.02 * 5) = 7.5 * 1.05 = 7.875; zero armor pen.
 	if math.Abs(atkCmp.Damage-7.875) > 1e-6 {
@@ -165,8 +166,8 @@ func TestUnarmedScalingIsolationAndFallback(t *testing.T) {
 		{500, 15},
 		{999, 25},
 	} {
-		stage.Set(s.ECS, attacker, stage.AttributesComponent{Might: tc.might})
-		stage.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
+		ecs.Set(s.ECS, attacker, stage.AttributesComponent{Might: tc.might})
+		ecs.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
 			Unarmed:   tc.prof,
 			HeavyArms: 999,
 			Blades:    999,
@@ -220,29 +221,29 @@ func TestBladesAndMarksmanshipMasteryAdditiveAndNoArmorPen(t *testing.T) {
 	s := stage.New(stage.NewStageID(), "arena", "Arena", 20, 20, nil, nil)
 	s.ItemCatalog = cat
 	attacker := s.ECS.CreateEntity(uuid.Nil)
-	stage.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
-	stage.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
-	stage.Set(s.ECS, attacker, stage.AttributesComponent{Might: 20})
-	stage.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
+	ecs.Set(s.ECS, attacker, stage.IdentityComponent{Kind: stage.EntityPlayer, Name: "Hero"})
+	ecs.Set(s.ECS, attacker, stage.Transform{Position: stage.Vec3{X: 5, Z: 5}})
+	ecs.Set(s.ECS, attacker, stage.AttributesComponent{Might: 20})
+	ecs.Set(s.ECS, attacker, stage.DisciplinesComponent{Disciplines: progression.Disciplines{
 		Blades:       999,
 		Marksmanship: 999,
 		HeavyArms:    999,
 	}})
 
 	target := s.ECS.CreateEntity(uuid.Nil)
-	stage.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
-	stage.Set(s.ECS, target, stage.AttackableComponent{})
-	stage.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
+	ecs.Set(s.ECS, target, stage.Transform{Position: stage.Vec3{X: 6, Z: 5}})
+	ecs.Set(s.ECS, target, stage.AttackableComponent{})
+	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
 
 	eq := stage.NewEquipment()
 	_ = eq.SetEntry(item.EquipmentMainHandSlot, stage.ItemEntry{DefinitionID: "/weapons/blade", Quantity: 1}, cat)
-	stage.Set(s.ECS, attacker, eq)
+	ecs.Set(s.ECS, attacker, eq)
 
 	atkSys := systems.NewAttack()
 	if err := atkSys.Attack(s, attacker, target); err != nil {
 		t.Fatalf("Attack blade failed: %v", err)
 	}
-	atkCmp, _ := stage.Get[stage.AttackComponent](s.ECS, attacker)
+	atkCmp, _ := ecs.Get[stage.AttackComponent](s.ECS, attacker)
 	// Might 20 W=1.0 (+0.20) + Blades 999 (+0.30) = 1.50 * 20 = 30.0
 	if math.Abs(atkCmp.Damage-30.0) > 1e-6 || atkCmp.ArmorPenetration != 0 {
 		t.Fatalf("Blade mastery = (dmg=%.4f, pen=%.4f), want (30.0, 0)", atkCmp.Damage, atkCmp.ArmorPenetration)
@@ -250,7 +251,7 @@ func TestBladesAndMarksmanshipMasteryAdditiveAndNoArmorPen(t *testing.T) {
 
 	eqBow := stage.NewEquipment()
 	_ = eqBow.SetEntry(item.EquipmentMainHandSlot, stage.ItemEntry{DefinitionID: "/weapons/bow", Quantity: 1}, cat)
-	stage.Set(s.ECS, attacker, eqBow)
+	ecs.Set(s.ECS, attacker, eqBow)
 	atkSys.RefreshActiveAttackStats(s, attacker)
 	// Might 20 W=0.5 (+0.10) + Marksmanship 999 (+0.30) = 1.40 * 20 = 28.0
 	if math.Abs(atkCmp.Damage-28.0) > 1e-6 || atkCmp.ArmorPenetration != 0 {

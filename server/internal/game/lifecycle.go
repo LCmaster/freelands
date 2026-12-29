@@ -3,6 +3,7 @@ package game
 import (
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/logger"
@@ -130,7 +131,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 				prevStageID := prev.stageID
 				wasDead := false
 				if prevStage, exists := g.stages[prevStageID]; exists && prev.player != nil {
-					wasDead = stage.Has[stage.DeathComponent](prevStage.ECS, prev.player.EntityID)
+					wasDead = ecs.Has[stage.DeathComponent](prevStage.ECS, prev.player.EntityID)
 				}
 				g.removePlayerFromStage(prev)
 				if prev.player != nil {
@@ -291,7 +292,7 @@ func (g *Game) removePlayerFromStage(sess *playerSession) {
 	)
 }
 
-func (g *Game) cleanupCombatForDepartedPlayer(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID) {
+func (g *Game) cleanupCombatForDepartedPlayer(s *stage.Stage, departedID ecs.EntityID, recipients []uuid.UUID) {
 	if s == nil || departedID == uuid.Nil {
 		return
 	}

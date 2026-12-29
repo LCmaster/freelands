@@ -12,6 +12,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/dialogue"
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
@@ -53,7 +54,7 @@ type Options struct {
 }
 
 type proficiencyAwardKey struct {
-	actorID    stage.EntityID
+	actorID    ecs.EntityID
 	discipline progression.DisciplineID
 	actionID   uuid.UUID
 }
@@ -83,9 +84,9 @@ type Game struct {
 	logger             *logger.Logger
 	bus                *events.Bus
 
-	stages         map[stage.StageID]*stage.Stage
-	defaultStageID stage.StageID
-	respawnStageID stage.StageID
+	stages             map[stage.StageID]*stage.Stage
+	defaultStageID     stage.StageID
+	respawnStageID     stage.StageID
 	items              *item.Catalog
 	itemStore          character.ItemStore
 	characterRepo      character.CharacterRepository
@@ -98,21 +99,21 @@ type Game struct {
 	unarmedEliteBase   float64
 	awardedActions     map[proficiencyAwardKey]struct{}
 	sessions           *sessionRegistry
-	events         *stage.EventBus
-	router         *router
-	tickSystems    []tickSystem
-	attackSys      *systems.Attack
-	aiSys          *systems.AI
-	npcRoutineSys  *systems.NPCRoutine
-	damageSys      *systems.Damage
-	dialogueSys    *systems.Dialogue
-	questSys       *systems.Quest
-	lootSys        *systems.Loot
-	merchantSys    *systems.Merchant
-	consumableSys  *systems.Consumable
-	techniqueSys   *systems.Technique
-	resourceRegen  *systems.ResourceRegen
-	inbox          *gameInbox
+	events             *stage.EventBus
+	router             *router
+	tickSystems        []tickSystem
+	attackSys          *systems.Attack
+	aiSys              *systems.AI
+	npcRoutineSys      *systems.NPCRoutine
+	damageSys          *systems.Damage
+	dialogueSys        *systems.Dialogue
+	questSys           *systems.Quest
+	lootSys            *systems.Loot
+	merchantSys        *systems.Merchant
+	consumableSys      *systems.Consumable
+	techniqueSys       *systems.Technique
+	resourceRegen      *systems.ResourceRegen
+	inbox              *gameInbox
 
 	mu                   sync.Mutex
 	state                gameState
@@ -218,14 +219,14 @@ func New(opts Options, bus *events.Bus) *Game {
 		faultedWakeCh: make(chan struct{}, 1),
 	}
 	techniqueSys.OnProgressionChanged = g.publishProgressionForEntity
-	resourceRegen.OnSustainedDeactivated = func(s *stage.Stage, entityID stage.EntityID, _ progression.TechniqueID) {
+	resourceRegen.OnSustainedDeactivated = func(s *stage.Stage, entityID ecs.EntityID, _ progression.TechniqueID) {
 		g.publishProgressionForEntity(s, entityID)
 	}
-	attackSys.OnQueuedTechniqueConsumed = func(s *stage.Stage, attackerID stage.EntityID) {
+	attackSys.OnQueuedTechniqueConsumed = func(s *stage.Stage, attackerID ecs.EntityID) {
 		g.publishProgressionForEntity(s, attackerID)
 		g.publishResourcesForEntity(s, attackerID, true)
 	}
-	attackSys.OnQueuedTechniqueFailed = func(s *stage.Stage, attackerID stage.EntityID, _ progression.TechniqueID, reason string) {
+	attackSys.OnQueuedTechniqueFailed = func(s *stage.Stage, attackerID ecs.EntityID, _ progression.TechniqueID, reason string) {
 		g.publishProgressionForEntity(s, attackerID)
 		if sess := g.sessionByEntity(s, attackerID); sess != nil {
 			g.router.reject(sess.sessionID, "", gameevents.RejectionNotInteractable, reason)
@@ -995,7 +996,7 @@ func (g *Game) step(dt float64) {
 	g.broadcastSnapshots()
 }
 
-func (g *Game) sessionByEntity(s *stage.Stage, entityID stage.EntityID) *playerSession {
+func (g *Game) sessionByEntity(s *stage.Stage, entityID ecs.EntityID) *playerSession {
 	for _, p := range s.Players {
 		if p != nil && p.EntityID == entityID {
 			if sess, ok := g.sessions.getByPlayer(p.ID); ok && sess.disconnectedAt.IsZero() {
@@ -1007,13 +1008,13 @@ func (g *Game) sessionByEntity(s *stage.Stage, entityID stage.EntityID) *playerS
 	return nil
 }
 
-func (g *Game) publishProgressionForEntity(s *stage.Stage, entityID stage.EntityID) {
+func (g *Game) publishProgressionForEntity(s *stage.Stage, entityID ecs.EntityID) {
 	if sess := g.sessionByEntity(s, entityID); sess != nil {
 		publishPlayerProgression(g.bus, s, sess, g.progressionCatalog, false, g.unarmedNoviceBase, g.unarmedEliteBase)
 	}
 }
 
-func (g *Game) publishResourcesForEntity(s *stage.Stage, entityID stage.EntityID, reliable bool) {
+func (g *Game) publishResourcesForEntity(s *stage.Stage, entityID ecs.EntityID, reliable bool) {
 	if sess := g.sessionByEntity(s, entityID); sess != nil {
 		publishPlayerResources(g.bus, s, sess, reliable, false)
 	}
@@ -1023,7 +1024,7 @@ func (g *Game) awardPlayerHealProficiency(s *stage.Stage, player *stage.Player, 
 	if g.awardTable.HealRestored == 0 || restoredHealth <= 0 || player == nil {
 		return
 	}
-	discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, player.EntityID)
+	discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, player.EntityID)
 	if !ok {
 		return
 	}
@@ -1034,7 +1035,7 @@ func (g *Game) awardPlayerHealProficiency(s *stage.Stage, player *stage.Player, 
 	g.applyPlayerDisciplineAward(s, player, discCmp)
 }
 
-func (g *Game) markActionAwarded(actorID stage.EntityID, disc progression.DisciplineID, actionID uuid.UUID) bool {
+func (g *Game) markActionAwarded(actorID ecs.EntityID, disc progression.DisciplineID, actionID uuid.UUID) bool {
 	if actionID == uuid.Nil {
 		return true
 	}
@@ -1052,11 +1053,11 @@ func (g *Game) markActionAwarded(actorID stage.EntityID, disc progression.Discip
 	return true
 }
 
-func (g *Game) hasCreatureKillReward(s *stage.Stage, entityID stage.EntityID) bool {
+func (g *Game) hasCreatureKillReward(s *stage.Stage, entityID ecs.EntityID) bool {
 	if s == nil || s.ECS == nil || entityID == uuid.Nil {
 		return false
 	}
-	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, entityID)
+	ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, entityID)
 	if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID == "" {
 		return false
 	}
@@ -1082,7 +1083,7 @@ func (g *Game) applyPlayerDisciplineAward(s *stage.Stage, player *stage.Player, 
 	}
 }
 
-func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.EntityID, weaponDisc progression.DisciplineID, dealtDamage int32, actionID uuid.UUID) {
+func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID ecs.EntityID, weaponDisc progression.DisciplineID, dealtDamage int32, actionID uuid.UUID) {
 	if g.awardTable.WeaponHit == 0 && g.awardTable.UnarmedHit == 0 {
 		return
 	}
@@ -1096,7 +1097,7 @@ func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.Ent
 	if player == nil {
 		return
 	}
-	discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, attackerID)
+	discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, attackerID)
 	if !ok {
 		return
 	}
@@ -1110,11 +1111,11 @@ func (g *Game) awardPlayerAttackProficiency(s *stage.Stage, attackerID stage.Ent
 	g.applyPlayerDisciplineAward(s, player, discCmp)
 }
 
-func (g *Game) awardPlayerKillProficiency(s *stage.Stage, killerID, victimID stage.EntityID, weaponDisc progression.DisciplineID, actionID uuid.UUID) {
+func (g *Game) awardPlayerKillProficiency(s *stage.Stage, killerID, victimID ecs.EntityID, weaponDisc progression.DisciplineID, actionID uuid.UUID) {
 	if s == nil || s.ECS == nil || killerID == uuid.Nil || victimID == uuid.Nil {
 		return
 	}
-	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, victimID)
+	ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, victimID)
 	if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID == "" {
 		return
 	}
@@ -1132,7 +1133,7 @@ func (g *Game) awardPlayerKillProficiency(s *stage.Stage, killerID, victimID sta
 	if player == nil {
 		return
 	}
-	discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, killerID)
+	discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, killerID)
 	if !ok {
 		return
 	}

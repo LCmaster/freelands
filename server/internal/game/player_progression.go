@@ -7,6 +7,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -75,11 +76,11 @@ func loadPlayerProgressionState(store character.ProgressionStore, cat *progressi
 	return state, nil
 }
 
-func resolveEquippedWeaponDiscipline(s *stage.Stage, entityID stage.EntityID) progression.DisciplineID {
+func resolveEquippedWeaponDiscipline(s *stage.Stage, entityID ecs.EntityID) progression.DisciplineID {
 	if s == nil || s.ECS == nil || s.ItemCatalog == nil || entityID == uuid.Nil {
 		return progression.DisciplineUnarmed
 	}
-	eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, entityID)
+	eq, ok := ecs.Get[stage.EquipmentComponent](s.ECS, entityID)
 	if !ok {
 		return progression.DisciplineUnarmed
 	}
@@ -197,11 +198,11 @@ func publishPlayerProgression(bus *events.Bus, s *stage.Stage, sess *playerSessi
 		return
 	}
 	disc := sess.player.Character.Disciplines
-	if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID); ok {
+	if discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID); ok {
 		disc = discCmp.Disciplines
 	}
 	progState := sess.player.Progression
-	if progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID); ok {
+	if progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID); ok {
 		progState = progCmp.State
 	}
 

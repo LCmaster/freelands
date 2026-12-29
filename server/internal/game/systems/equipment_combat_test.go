@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -19,23 +20,23 @@ func TestEquippedWeaponOverridesUnarmedCombatProfile(t *testing.T) {
 	s.ItemCatalog = cat
 
 	playerID := s.SpawnEntity(uuid.New(), "Fighter", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 10, Z: 10}))
-	stage.Set(s.ECS, playerID, stage.AttributesComponent{Vigor: 15, Might: 20, Quickness: 15, Acuity: 10, Resolve: 15})
+	ecs.Set(s.ECS, playerID, stage.AttributesComponent{Vigor: 15, Might: 20, Quickness: 15, Acuity: 10, Resolve: 15})
 	inv := stage.NewInventory(10)
 	eq := stage.NewEquipment()
-	stage.Set(s.ECS, playerID, inv)
-	stage.Set(s.ECS, playerID, eq)
+	ecs.Set(s.ECS, playerID, inv)
+	ecs.Set(s.ECS, playerID, eq)
 
 	targetID := s.SpawnEntity(uuid.New(), "Dummy", stage.EntityCreature, "/creatures/wildlife/rat", stage.NewTransform(stage.Vec3{X: 11, Z: 10}))
-	stage.Set(s.ECS, targetID, stage.HealthComponent{Current: 100, Maximum: 100})
-	stage.Set(s.ECS, targetID, stage.AttackableComponent{})
-	stage.Set(s.ECS, targetID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Range: 3.5})
+	ecs.Set(s.ECS, targetID, stage.HealthComponent{Current: 100, Maximum: 100})
+	ecs.Set(s.ECS, targetID, stage.AttackableComponent{})
+	ecs.Set(s.ECS, targetID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Range: 3.5})
 
 	atk := NewAttack()
 	if err := atk.Attack(s, playerID, targetID); err != nil {
 		t.Fatalf("Attack failed: %v", err)
 	}
 
-	unarmedCmp, ok := stage.Get[stage.AttackComponent](s.ECS, playerID)
+	unarmedCmp, ok := ecs.Get[stage.AttackComponent](s.ECS, playerID)
 	if !ok {
 		t.Fatal("expected AttackComponent")
 	}
@@ -46,8 +47,8 @@ func TestEquippedWeaponOverridesUnarmedCombatProfile(t *testing.T) {
 	if !ok {
 		t.Fatal("expected worn_shortsword in catalog")
 	}
-	invPtr, _ := stage.Get[stage.InventoryComponent](s.ECS, playerID)
-	eqPtr, _ := stage.Get[stage.EquipmentComponent](s.ECS, playerID)
+	invPtr, _ := ecs.Get[stage.InventoryComponent](s.ECS, playerID)
+	eqPtr, _ := ecs.Get[stage.EquipmentComponent](s.ECS, playerID)
 	if _, _, err := invPtr.AddStack(swordDef, 1); err != nil {
 		t.Fatalf("AddStack failed: %v", err)
 	}
@@ -56,7 +57,7 @@ func TestEquippedWeaponOverridesUnarmedCombatProfile(t *testing.T) {
 	}
 	atk.RefreshActiveAttackStats(s, playerID)
 
-	armedCmp, _ := stage.Get[stage.AttackComponent](s.ECS, playerID)
+	armedCmp, _ := ecs.Get[stage.AttackComponent](s.ECS, playerID)
 	// Might=20, scaling=1.0 -> 14 * (1 + 1.0*0.02*10) = 16.8 vs unarmed 7.5 * (1 + 0.5*0.02*10) = 8.25.
 	if armedCmp.Damage <= unarmedDamage {
 		t.Fatalf("expected equipped sword damage (%v) > unarmed damage (%v)", armedCmp.Damage, unarmedDamage)
@@ -70,7 +71,7 @@ func TestEquippedWeaponOverridesUnarmedCombatProfile(t *testing.T) {
 		t.Fatalf("UnequipToInventory failed: %v", err)
 	}
 	atk.RefreshActiveAttackStats(s, playerID)
-	restoredCmp, _ := stage.Get[stage.AttackComponent](s.ECS, playerID)
+	restoredCmp, _ := ecs.Get[stage.AttackComponent](s.ECS, playerID)
 	if restoredCmp.Damage != unarmedDamage || restoredCmp.Range != unarmedProfile.AttackRange {
 		t.Fatalf("expected unarmed fallback restored (dmg=%v range=%v), got (%v, %v)",
 			unarmedDamage, unarmedProfile.AttackRange, restoredCmp.Damage, restoredCmp.Range)
@@ -88,17 +89,17 @@ func TestEquippedArmorMitigatesIncomingDamage(t *testing.T) {
 	s.ItemCatalog = cat
 
 	defender := s.SpawnEntity(uuid.New(), "Defender", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 10, Z: 10}))
-	stage.Set(s.ECS, defender, stage.HealthComponent{Current: 100, Maximum: 100})
+	ecs.Set(s.ECS, defender, stage.HealthComponent{Current: 100, Maximum: 100})
 	inv := stage.NewInventory(10)
 	eq := stage.NewEquipment()
-	stage.Set(s.ECS, defender, inv)
-	stage.Set(s.ECS, defender, eq)
+	ecs.Set(s.ECS, defender, inv)
+	ecs.Set(s.ECS, defender, eq)
 
 	capDef, _ := cat.Get("/armor/leather_cap")              // mitigation 6
 	jerkinDef, _ := cat.Get("/armor/boiled_leather_jerkin") // mitigation 18
 
-	invPtr, _ := stage.Get[stage.InventoryComponent](s.ECS, defender)
-	eqPtr, _ := stage.Get[stage.EquipmentComponent](s.ECS, defender)
+	invPtr, _ := ecs.Get[stage.InventoryComponent](s.ECS, defender)
+	eqPtr, _ := ecs.Get[stage.EquipmentComponent](s.ECS, defender)
 
 	_, _, _ = invPtr.AddStack(capDef, 1)
 	_, _, _ = invPtr.AddStack(jerkinDef, 1)
@@ -108,7 +109,7 @@ func TestEquippedArmorMitigatesIncomingDamage(t *testing.T) {
 
 	// Unarmored hit of 20 -> 20 damage (HP 100 -> 80).
 	damage.Apply(s, stage.DamageEvent{StageID: s.ID, Target: defender, RawAmount: 20, FromAttack: true})
-	hc, _ := stage.Get[stage.HealthComponent](s.ECS, defender)
+	hc, _ := ecs.Get[stage.HealthComponent](s.ECS, defender)
 	if hc.Current != 80 {
 		t.Fatalf("expected unarmored HP 80, got %d", hc.Current)
 	}
@@ -117,7 +118,7 @@ func TestEquippedArmorMitigatesIncomingDamage(t *testing.T) {
 	_, _, _ = stage.EquipFromSlot(invPtr, eqPtr, cat, slotCap)
 	_, _, _ = stage.EquipFromSlot(invPtr, eqPtr, cat, slotJerkin)
 	damage.Apply(s, stage.DamageEvent{StageID: s.ID, Target: defender, RawAmount: 20, FromAttack: true})
-	hc, _ = stage.Get[stage.HealthComponent](s.ECS, defender)
+	hc, _ = ecs.Get[stage.HealthComponent](s.ECS, defender)
 	if hc.Current != 64 {
 		t.Fatalf("expected armored HP 64 (16 mitigated dmg), got %d", hc.Current)
 	}

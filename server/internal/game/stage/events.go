@@ -2,6 +2,7 @@ package stage
 
 import (
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
 )
@@ -9,8 +10,8 @@ import (
 type DamageEvent struct {
 	ActionID         uuid.UUID
 	StageID          StageID
-	Target           EntityID
-	Source           EntityID
+	Target           ecs.EntityID
+	Source           ecs.EntityID
 	RawAmount        float64
 	ArmorPenetration float64
 	WeaponDiscipline progression.DisciplineID
@@ -19,15 +20,15 @@ type DamageEvent struct {
 
 type AttackStartedEvent struct {
 	StageID  StageID
-	SourceID EntityID
-	TargetID EntityID
+	SourceID ecs.EntityID
+	TargetID ecs.EntityID
 }
 
 type AttackExecutedEvent struct {
 	ActionID         uuid.UUID
 	StageID          StageID
-	SourceID         EntityID
-	TargetID         EntityID
+	SourceID         ecs.EntityID
+	TargetID         ecs.EntityID
 	Damage           int32
 	WeaponDiscipline progression.DisciplineID
 	Lethal           bool
@@ -35,15 +36,15 @@ type AttackExecutedEvent struct {
 
 type AttackStoppedEvent struct {
 	StageID  StageID
-	SourceID EntityID
-	TargetID EntityID
+	SourceID ecs.EntityID
+	TargetID ecs.EntityID
 }
 
 type EntityDiedEvent struct {
 	ActionID         uuid.UUID
 	StageID          StageID
-	EntityID         EntityID
-	KillerEntityID   EntityID
+	EntityID         ecs.EntityID
+	KillerEntityID   ecs.EntityID
 	WeaponDiscipline progression.DisciplineID
 	ArchetypeID      string
 	Kind             EntityKind
@@ -51,22 +52,22 @@ type EntityDiedEvent struct {
 
 type EntityDamagedEvent struct {
 	StageID  StageID
-	EntityID EntityID
-	SourceID EntityID
+	EntityID ecs.EntityID
+	SourceID ecs.EntityID
 	Damage   int32
 }
 
 type StageTransitionEvent struct {
 	FromStage     *Stage
 	CharacterID   character.CharacterID
-	TargetID      EntityID
+	TargetID      ecs.EntityID
 	TargetStageID StageID
 	TargetSpawn   SpawnPointID
 }
 
 type PlayerRespawnEvent struct {
 	CharacterID  character.CharacterID
-	EntityID     EntityID
+	EntityID     ecs.EntityID
 	FromStage    *Stage
 	ToStageID    StageID
 	ToSpawnPoint SpawnPointID

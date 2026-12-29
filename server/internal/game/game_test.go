@@ -13,6 +13,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -363,12 +364,12 @@ func TestGameSameStageRespawnAndHealthResetRegression(t *testing.T) {
 	}
 
 	// Fast-forward DeathComponent.RespawnAt so next tick triggers respawn.
-	death, ok := stage.Get[stage.DeathComponent](town.ECS, origEntityID)
+	death, ok := ecs.Get[stage.DeathComponent](town.ECS, origEntityID)
 	if !ok {
 		t.Fatal("expected DeathComponent on dead player")
 	}
 	death.RespawnAt = time.Now().Add(-time.Second)
-	stage.Set(town.ECS, origEntityID, *death)
+	ecs.Set(town.ECS, origEntityID, *death)
 
 	loadsBefore := len(rec.stageLoads)
 	g.step(0.05)
@@ -379,18 +380,18 @@ func TestGameSameStageRespawnAndHealthResetRegression(t *testing.T) {
 	if sess.state != sessionStateStageLoaded || sess.player.EntityID != origEntityID {
 		t.Fatalf("expected preserved entity ID %s and StageLoaded state, got %s state=%d", origEntityID, sess.player.EntityID, sess.state)
 	}
-	if stage.Has[stage.DeathComponent](town.ECS, origEntityID) {
+	if ecs.Has[stage.DeathComponent](town.ECS, origEntityID) {
 		t.Fatal("expected DeathComponent removed after same-stage respawn")
 	}
-	hc, _ := stage.Get[stage.HealthComponent](town.ECS, origEntityID)
+	hc, _ := ecs.Get[stage.HealthComponent](town.ECS, origEntityID)
 	if hc.Current != 125 || hc.Maximum != 125 || sess.player.Health.Current != 125 || sess.player.Health.Maximum != 125 {
 		t.Fatalf("expected full health 125/125 in ECS and Player, got ecs=%+v player=%+v", hc, sess.player.Health)
 	}
-	mc, _ := stage.Get[stage.MovementComponent](town.ECS, origEntityID)
+	mc, _ := ecs.Get[stage.MovementComponent](town.ECS, origEntityID)
 	if len(mc.Path) != 0 {
 		t.Fatalf("expected movement path reset on respawn, got %+v", mc)
 	}
-	tr, _ := stage.Get[stage.Transform](town.ECS, origEntityID)
+	tr, _ := ecs.Get[stage.Transform](town.ECS, origEntityID)
 	defSpawn := town.ResolveSpawnPoint(stage.DefaultSpawnPoint)
 	if tr.Position != defSpawn.Position {
 		t.Fatalf("expected relocation to %+v, got %+v", defSpawn.Position, tr.Position)
@@ -427,12 +428,12 @@ func TestGameCrossStageRespawnAndHealthResetRegression(t *testing.T) {
 	g.events.Emit(stage.DamageEvent{StageID: town.ID, Target: oldEntityID, RawAmount: 100})
 	g.step(0.05)
 
-	death, ok := stage.Get[stage.DeathComponent](town.ECS, oldEntityID)
+	death, ok := ecs.Get[stage.DeathComponent](town.ECS, oldEntityID)
 	if !ok {
 		t.Fatal("expected DeathComponent after lethal damage")
 	}
 	death.RespawnAt = time.Now().Add(-time.Second)
-	stage.Set(town.ECS, oldEntityID, *death)
+	ecs.Set(town.ECS, oldEntityID, *death)
 
 	leftBefore := len(rec.left)
 	g.step(0.05)
@@ -460,7 +461,7 @@ func TestGameCrossStageRespawnAndHealthResetRegression(t *testing.T) {
 	if sess.player.EntityID == uuid.Nil || sess.player.EntityID == oldEntityID {
 		t.Fatalf("expected new destination entity ID, got %s (old %s)", sess.player.EntityID, oldEntityID)
 	}
-	hc, ok := stage.Get[stage.HealthComponent](inn.ECS, sess.player.EntityID)
+	hc, ok := ecs.Get[stage.HealthComponent](inn.ECS, sess.player.EntityID)
 	if !ok || hc.Current != 125 || hc.Maximum != 125 || sess.player.Health.Current != 125 {
 		t.Fatalf("expected restored 125/125 health after cross-stage respawn, got ecs=%+v player=%+v", hc, sess.player.Health)
 	}
@@ -502,7 +503,7 @@ func TestGameLivingRelocationPreservesHealthAndComponents(t *testing.T) {
 	})
 	g.step(0.05)
 
-	hc, _ := stage.Get[stage.HealthComponent](town.ECS, sess.player.EntityID)
+	hc, _ := ecs.Get[stage.HealthComponent](town.ECS, sess.player.EntityID)
 	if hc.Current != 75 || hc.Maximum != 125 || sess.player.Health.Current != 75 {
 		t.Fatalf("expected living relocation to keep 75/125 health, got ecs=%+v player=%+v", hc, sess.player.Health)
 	}
@@ -530,17 +531,17 @@ func TestGameFailedRespawnResetsRequestedAndRecovers(t *testing.T) {
 	g.step(0.05)
 
 	// Configure an invalid spawn point so respawn fails cleanly.
-	death, _ := stage.Get[stage.DeathComponent](town.ECS, eid)
+	death, _ := ecs.Get[stage.DeathComponent](town.ECS, eid)
 	death.RespawnAt = time.Now().Add(-time.Second)
 	death.SpawnPoint = "missing_spawn"
-	stage.Set(town.ECS, eid, *death)
+	ecs.Set(town.ECS, eid, *death)
 
 	g.step(0.05)
 
 	if len(rec.respawned) != 0 {
 		t.Fatalf("failed respawn must NOT publish PlayerRespawned, got %+v", rec.respawned)
 	}
-	deathAfterFail, ok := stage.Get[stage.DeathComponent](town.ECS, eid)
+	deathAfterFail, ok := ecs.Get[stage.DeathComponent](town.ECS, eid)
 	if !ok {
 		t.Fatal("expected DeathComponent retained after failed respawn")
 	}
@@ -550,13 +551,13 @@ func TestGameFailedRespawnResetsRequestedAndRecovers(t *testing.T) {
 
 	// Repair spawn point and verify retry succeeds.
 	deathAfterFail.SpawnPoint = stage.DefaultSpawnPoint
-	stage.Set(town.ECS, eid, *deathAfterFail)
+	ecs.Set(town.ECS, eid, *deathAfterFail)
 	g.step(0.05)
 
 	if len(rec.respawned) != 1 {
 		t.Fatalf("expected retry respawn to publish PlayerRespawned, got %+v", rec.respawned)
 	}
-	if stage.Has[stage.DeathComponent](town.ECS, eid) {
+	if ecs.Has[stage.DeathComponent](town.ECS, eid) {
 		t.Fatal("expected DeathComponent removed after retry succeeded")
 	}
 }
@@ -802,17 +803,17 @@ func TestMoveCancelsActiveAttack(t *testing.T) {
 		t.Fatal("expected active session")
 	}
 	town := g.findStageBySlug("town_square")
-	playerTr, _ := stage.Get[stage.Transform](town.ECS, sess.player.EntityID)
+	playerTr, _ := ecs.Get[stage.Transform](town.ECS, sess.player.EntityID)
 
 	targetPos := stage.Vec3{X: playerTr.Position.X + 1.5, Y: playerTr.Position.Y, Z: playerTr.Position.Z}
 	targetID := town.SpawnEntity(uuid.New(), "Dummy", stage.EntityCreature, "", stage.NewTransform(targetPos))
-	stage.Set(town.ECS, targetID, stage.AttackableComponent{})
-	stage.Set(town.ECS, targetID, stage.InteractableComponent{
+	ecs.Set(town.ECS, targetID, stage.AttackableComponent{})
+	ecs.Set(town.ECS, targetID, stage.InteractableComponent{
 		Action: stage.ActionTargetAttack,
 		Label:  "Attack",
 		Range:  3.5,
 	})
-	stage.Set(town.ECS, targetID, stage.HealthComponent{Current: 50, Maximum: 50})
+	ecs.Set(town.ECS, targetID, stage.HealthComponent{Current: 50, Maximum: 50})
 
 	bus.Publish(gameevents.TargetAttackRequested{
 		SessionID:     sid,
@@ -821,7 +822,7 @@ func TestMoveCancelsActiveAttack(t *testing.T) {
 	})
 	g.step(0.05)
 
-	if !stage.Has[stage.AttackComponent](town.ECS, sess.player.EntityID) {
+	if !ecs.Has[stage.AttackComponent](town.ECS, sess.player.EntityID) {
 		t.Fatal("expected AttackComponent on player after TargetAttackRequested")
 	}
 
@@ -833,10 +834,10 @@ func TestMoveCancelsActiveAttack(t *testing.T) {
 	})
 	g.step(0.05)
 
-	if stage.Has[stage.AttackComponent](town.ECS, sess.player.EntityID) || stage.Has[stage.TargetComponent](town.ECS, sess.player.EntityID) {
+	if ecs.Has[stage.AttackComponent](town.ECS, sess.player.EntityID) || ecs.Has[stage.TargetComponent](town.ECS, sess.player.EntityID) {
 		t.Fatal("expected AttackComponent and TargetComponent removed after MoveRequested")
 	}
-	mc, ok := stage.Get[stage.MovementComponent](town.ECS, sess.player.EntityID)
+	mc, ok := ecs.Get[stage.MovementComponent](town.ECS, sess.player.EntityID)
 	if !ok || len(mc.Path) != 1 || mc.Path[0].X != 30 || mc.Path[0].Z != 30 {
 		t.Fatalf("expected requested move path preserved, got %+v", mc)
 	}
@@ -855,17 +856,17 @@ func TestLockedDoorReturnsSoftFailure(t *testing.T) {
 		t.Fatal("expected active session")
 	}
 	town := g.findStageBySlug("town_square")
-	playerTr, _ := stage.Get[stage.Transform](town.ECS, sess.player.EntityID)
+	playerTr, _ := ecs.Get[stage.Transform](town.ECS, sess.player.EntityID)
 
 	doorPos := stage.Vec3{X: playerTr.Position.X + 1.5, Y: playerTr.Position.Y, Z: playerTr.Position.Z}
 	doorID := town.SpawnEntity(uuid.New(), "Locked Gate", stage.EntityObject, "/structures/doors/wooden/inn_door", stage.NewTransform(doorPos))
-	stage.Set(town.ECS, doorID, stage.DoorComponent{})
-	stage.Set(town.ECS, doorID, stage.InteractableComponent{
+	ecs.Set(town.ECS, doorID, stage.DoorComponent{})
+	ecs.Set(town.ECS, doorID, stage.InteractableComponent{
 		Action: stage.ActionDoorOpen,
 		Label:  "Open Locked Gate",
 		Range:  3.5,
 	})
-	stage.Set(town.ECS, doorID, stage.LockComponent{
+	ecs.Set(town.ECS, doorID, stage.LockComponent{
 		Locked:        true,
 		LockedMessage: "The gate is bolted shut.",
 	})
@@ -919,12 +920,12 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 
 	sess, _ := g.sessions.getBySession(sid)
 	playerID := sess.player.EntityID
-	playerTr, _ := stage.Get[stage.Transform](cellar.ECS, playerID)
+	playerTr, _ := ecs.Get[stage.Transform](cellar.ECS, playerID)
 
 	// Find a spawned rat and place it 3.0 units from the player (within player range 3.5, outside rat range 2.5).
-	var ratID stage.EntityID
+	var ratID ecs.EntityID
 	for id := range cellar.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
 			ratID = id
 			break
 		}
@@ -932,7 +933,7 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 	if ratID == uuid.Nil {
 		t.Fatal("expected spawned rat in inn_cellar")
 	}
-	ratTr, _ := stage.Get[stage.Transform](cellar.ECS, ratID)
+	ratTr, _ := ecs.Get[stage.Transform](cellar.ECS, ratID)
 	ratTr.Position = stage.Vec3{X: playerTr.Position.X + 3.0, Y: playerTr.Position.Y, Z: playerTr.Position.Z}
 
 	bus.Publish(gameevents.TargetAttackRequested{
@@ -940,7 +941,7 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 		CorrelationID: "atk-rat",
 		TargetID:      uuid.UUID(ratID),
 	})
-	ratHealth, _ := stage.Get[stage.HealthComponent](cellar.ECS, ratID)
+	ratHealth, _ := ecs.Get[stage.HealthComponent](cellar.ECS, ratID)
 	// Player starts 3.0 units away (within 3.5 interact range, outside 2.5 attack range) and closes in to land the hit.
 	for i := 0; i < 15 && ratHealth.Current == 15; i++ {
 		g.step(0.05)
@@ -948,11 +949,11 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 	if ratHealth.Current != 7 {
 		t.Fatalf("expected rat HP reduced from 15 to 7, got %d", ratHealth.Current)
 	}
-	ratState, _ := stage.Get[stage.AIStateComponent](cellar.ECS, ratID)
+	ratState, _ := ecs.Get[stage.AIStateComponent](cellar.ECS, ratID)
 	if ratState.State != stage.AIStateCombat {
 		t.Fatalf("expected rat to enter combat state after taking damage, got %q", ratState.State)
 	}
-	ratTarget, ok := stage.Get[stage.TargetComponent](cellar.ECS, ratID)
+	ratTarget, ok := ecs.Get[stage.TargetComponent](cellar.ECS, ratID)
 	if !ok || ratTarget.TargetID != playerID {
 		t.Fatalf("expected rat to target player %s, got %+v", playerID, ratTarget)
 	}
@@ -961,10 +962,10 @@ func TestDefensiveRatRetaliatesInGameLoop(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		g.step(0.05)
 	}
-	stage.Set(cellar.ECS, ratID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
+	ecs.Set(cellar.ECS, ratID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
 	g.step(0.05)
 
-	playerHealth, _ := stage.Get[stage.HealthComponent](cellar.ECS, playerID)
+	playerHealth, _ := ecs.Get[stage.HealthComponent](cellar.ECS, playerID)
 	if playerHealth.Current != 120 {
 		t.Fatalf("expected rat counter-hit to reduce player HP from 125 to 120, got %d", playerHealth.Current)
 	}
@@ -1003,12 +1004,12 @@ func TestFleeingRabbitBoltsInGameLoop(t *testing.T) {
 
 	sess, _ := g.sessions.getBySession(sid)
 	playerID := sess.player.EntityID
-	playerTr, _ := stage.Get[stage.Transform](forest.ECS, playerID)
+	playerTr, _ := ecs.Get[stage.Transform](forest.ECS, playerID)
 	playerTr.Position = stage.Vec3{X: 20, Y: 0, Z: 20}
 
-	var rabbitID stage.EntityID
+	var rabbitID ecs.EntityID
 	for id := range forest.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rabbit" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rabbit" {
 			rabbitID = id
 			break
 		}
@@ -1016,9 +1017,9 @@ func TestFleeingRabbitBoltsInGameLoop(t *testing.T) {
 	if rabbitID == uuid.Nil {
 		t.Fatal("expected spawned rabbit in town_skirt_forest")
 	}
-	rabbitTr, _ := stage.Get[stage.Transform](forest.ECS, rabbitID)
+	rabbitTr, _ := ecs.Get[stage.Transform](forest.ECS, rabbitID)
 	rabbitTr.Position = stage.Vec3{X: 22, Y: 0, Z: 20}
-	if rabbitMove, ok := stage.Get[stage.MovementComponent](forest.ECS, rabbitID); ok {
+	if rabbitMove, ok := ecs.Get[stage.MovementComponent](forest.ECS, rabbitID); ok {
 		rabbitMove.Path = nil
 		rabbitMove.NextWaypoint = 0
 	}
@@ -1028,7 +1029,7 @@ func TestFleeingRabbitBoltsInGameLoop(t *testing.T) {
 		CorrelationID: "atk-rabbit",
 		TargetID:      uuid.UUID(rabbitID),
 	})
-	rabbitHealth, _ := stage.Get[stage.HealthComponent](forest.ECS, rabbitID)
+	rabbitHealth, _ := ecs.Get[stage.HealthComponent](forest.ECS, rabbitID)
 	for i := 0; i < 10 && rabbitHealth.Current == 20; i++ {
 		g.step(0.05)
 	}
@@ -1036,14 +1037,14 @@ func TestFleeingRabbitBoltsInGameLoop(t *testing.T) {
 		t.Fatalf("expected rabbit HP reduced from 20 to 12, got %d", rabbitHealth.Current)
 	}
 
-	rabbitState, _ := stage.Get[stage.AIStateComponent](forest.ECS, rabbitID)
+	rabbitState, _ := ecs.Get[stage.AIStateComponent](forest.ECS, rabbitID)
 	if rabbitState.State != stage.AIStateFlee {
 		t.Fatalf("expected rabbit AIState=flee after taking damage, got %q", rabbitState.State)
 	}
-	if stage.Has[stage.AttackComponent](forest.ECS, rabbitID) {
+	if ecs.Has[stage.AttackComponent](forest.ECS, rabbitID) {
 		t.Fatal("expected fleeing rabbit not to gain AttackComponent")
 	}
-	rabbitMove, _ := stage.Get[stage.MovementComponent](forest.ECS, rabbitID)
+	rabbitMove, _ := ecs.Get[stage.MovementComponent](forest.ECS, rabbitID)
 	if len(rabbitMove.Path) != 1 || rabbitMove.Path[0].X <= rabbitTr.Position.X {
 		t.Fatalf("expected rabbit to bolt east away from player, got path=%+v from %v", rabbitMove.Path, rabbitTr.Position)
 	}
@@ -1105,9 +1106,9 @@ func TestAggressiveWolfInForestGameLoop(t *testing.T) {
 	playerID := sess.player.EntityID
 
 	// Find the single wolf in forest.
-	var wolfID stage.EntityID
+	var wolfID ecs.EntityID
 	for id := range forest.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
 			wolfID = id
 			break
 		}
@@ -1120,26 +1121,26 @@ func TestAggressiveWolfInForestGameLoop(t *testing.T) {
 	for range 10 {
 		g.step(0.05)
 	}
-	if stage.Has[stage.AttackComponent](forest.ECS, wolfID) {
+	if ecs.Has[stage.AttackComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf not to aggro on player entering at forest spawn point")
 	}
 
 	// Move player to wolf's spawn origin (guaranteed within detection range 8 of any point in radius 5).
-	wolfTr, _ := stage.Get[stage.Transform](forest.ECS, wolfID)
-	wolfOrigin, _ := stage.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
+	wolfTr, _ := ecs.Get[stage.Transform](forest.ECS, wolfID)
+	wolfOrigin, _ := ecs.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
 	bus.Publish(gameevents.MoveRequested{
 		SessionID:     sid,
 		CorrelationID: "mv-aggro",
 		X:             wolfOrigin.Position.X,
 		Z:             wolfOrigin.Position.Z,
 	})
-	for i := 0; i < 100 && !stage.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
+	for i := 0; i < 100 && !ecs.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
 		g.step(0.05)
 	}
-	if !stage.Has[stage.AttackComponent](forest.ECS, wolfID) {
+	if !ecs.Has[stage.AttackComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf to aggro once player moved inside detection range")
 	}
-	wolfState, _ := stage.Get[stage.AIStateComponent](forest.ECS, wolfID)
+	wolfState, _ := ecs.Get[stage.AIStateComponent](forest.ECS, wolfID)
 	if wolfState.State != stage.AIStateCombat {
 		t.Fatalf("expected wolf AIStateCombat, got %q", wolfState.State)
 	}
@@ -1159,10 +1160,10 @@ func TestAggressiveWolfInForestGameLoop(t *testing.T) {
 	for range 60 {
 		g.step(0.05)
 	}
-	stage.Set(forest.ECS, wolfID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-1500 * time.Millisecond)})
+	ecs.Set(forest.ECS, wolfID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-1500 * time.Millisecond)})
 	g.step(0.05)
 
-	playerHealth, _ := stage.Get[stage.HealthComponent](forest.ECS, playerID)
+	playerHealth, _ := ecs.Get[stage.HealthComponent](forest.ECS, playerID)
 	if playerHealth.Current != 117 {
 		t.Fatalf("expected wolf attack to reduce player HP from 125 to 117, got %d", playerHealth.Current)
 	}
@@ -1179,10 +1180,10 @@ func TestAggressiveWolfInForestGameLoop(t *testing.T) {
 
 	// Move player back past wolf leash range (16) -> wolf disengages, returns to spawn origin, and becomes idle.
 	bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "mv-escape", X: 20, Z: 38})
-	for i := 0; i < 120 && stage.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
+	for i := 0; i < 120 && ecs.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
 		g.step(0.05)
 	}
-	if stage.Has[stage.AttackComponent](forest.ECS, wolfID) {
+	if ecs.Has[stage.AttackComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf to disengage once player exceeded leash range")
 	}
 	foundStop := false
@@ -1245,9 +1246,9 @@ func TestForestReturnPortalAndCombatCleanupOnStageExit(t *testing.T) {
 	bus.Publish(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load-forest", StageID: uuid.UUID(forest.ID)})
 	g.step(0.05)
 
-	var wolfID stage.EntityID
+	var wolfID ecs.EntityID
 	for id := range forest.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
 			wolfID = id
 			break
 		}
@@ -1257,18 +1258,18 @@ func TestForestReturnPortalAndCombatCleanupOnStageExit(t *testing.T) {
 	}
 
 	// Engage the wolf by moving to its spawn origin (guaranteed within detection range 8 of radius 5).
-	wolfTr, _ := stage.Get[stage.Transform](forest.ECS, wolfID)
-	wolfOrigin, _ := stage.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
+	wolfTr, _ := ecs.Get[stage.Transform](forest.ECS, wolfID)
+	wolfOrigin, _ := ecs.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
 	bus.Publish(gameevents.MoveRequested{
 		SessionID:     sid,
 		CorrelationID: "mv-aggro",
 		X:             wolfOrigin.Position.X,
 		Z:             wolfOrigin.Position.Z,
 	})
-	for i := 0; i < 100 && !stage.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
+	for i := 0; i < 100 && !ecs.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
 		g.step(0.05)
 	}
-	if !stage.Has[stage.AttackComponent](forest.ECS, wolfID) {
+	if !ecs.Has[stage.AttackComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf to engage player")
 	}
 	for range 20 {
@@ -1291,11 +1292,11 @@ func TestForestReturnPortalAndCombatCleanupOnStageExit(t *testing.T) {
 		t.Fatalf("expected player returned to town_skirt_forest, got stage %s", sess.stageID)
 	}
 	returnedPlayerID := sess.player.EntityID
-	returnedTr, _ := stage.Get[stage.Transform](skirt.ECS, returnedPlayerID)
+	returnedTr, _ := ecs.Get[stage.Transform](skirt.ECS, returnedPlayerID)
 	if math.Abs(returnedTr.Position.X-20) > 1e-6 || math.Abs(returnedTr.Position.Z-2) > 1e-6 {
 		t.Fatalf("expected player at forest_entrance spawn (20, 0, 2), got %+v", returnedTr.Position)
 	}
-	if stage.Has[stage.AttackComponent](skirt.ECS, returnedPlayerID) || stage.Has[stage.TargetComponent](skirt.ECS, returnedPlayerID) {
+	if ecs.Has[stage.AttackComponent](skirt.ECS, returnedPlayerID) || ecs.Has[stage.TargetComponent](skirt.ECS, returnedPlayerID) {
 		t.Fatal("expected no stale Attack/Target components on returned player")
 	}
 
@@ -1312,10 +1313,10 @@ func TestForestReturnPortalAndCombatCleanupOnStageExit(t *testing.T) {
 	for i := 0; i < 120; i++ {
 		g.step(0.05)
 	}
-	if stage.Has[stage.AttackComponent](forest.ECS, wolfID) || stage.Has[stage.TargetComponent](forest.ECS, wolfID) {
+	if ecs.Has[stage.AttackComponent](forest.ECS, wolfID) || ecs.Has[stage.TargetComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf to have no stale combat components after player re-entered")
 	}
-	wolfState, _ := stage.Get[stage.AIStateComponent](forest.ECS, wolfID)
+	wolfState, _ := ecs.Get[stage.AIStateComponent](forest.ECS, wolfID)
 	if wolfState.State != stage.AIStateIdle && wolfState.State != stage.AIStateWander {
 		t.Fatalf("expected wolf back in normal idle/wander state, got %q", wolfState.State)
 	}
@@ -1384,13 +1385,13 @@ func TestMoveCancelAndImmediateReattackPreservesCooldownInGameLoop(t *testing.T)
 	sess, _ := g.sessions.getBySession(sid)
 	town := g.findStageBySlug("town_square")
 	playerID := sess.player.EntityID
-	playerTr, _ := stage.Get[stage.Transform](town.ECS, playerID)
+	playerTr, _ := ecs.Get[stage.Transform](town.ECS, playerID)
 
 	targetPos := stage.Vec3{X: playerTr.Position.X + 1.5, Y: playerTr.Position.Y, Z: playerTr.Position.Z}
 	targetID := town.SpawnEntity(uuid.New(), "Dummy", stage.EntityCreature, "", stage.NewTransform(targetPos))
-	stage.Set(town.ECS, targetID, stage.AttackableComponent{})
-	stage.Set(town.ECS, targetID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
-	stage.Set(town.ECS, targetID, stage.HealthComponent{Current: 50, Maximum: 50})
+	ecs.Set(town.ECS, targetID, stage.AttackableComponent{})
+	ecs.Set(town.ECS, targetID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
+	ecs.Set(town.ECS, targetID, stage.HealthComponent{Current: 50, Maximum: 50})
 
 	// Initial attack executes hit #1 immediately.
 	bus.Publish(gameevents.TargetAttackRequested{SessionID: sid, CorrelationID: "atk-1", TargetID: uuid.UUID(targetID)})
@@ -1402,10 +1403,10 @@ func TestMoveCancelAndImmediateReattackPreservesCooldownInGameLoop(t *testing.T)
 	// Cancel via move (just 0.2 units so player remains within attack range) and immediately re-attack.
 	bus.Publish(gameevents.MoveRequested{SessionID: sid, CorrelationID: "mv-cancel", X: playerTr.Position.X + 0.2, Z: playerTr.Position.Z})
 	g.step(0.05)
-	if stage.Has[stage.AttackComponent](town.ECS, playerID) || stage.Has[stage.TargetComponent](town.ECS, playerID) {
+	if ecs.Has[stage.AttackComponent](town.ECS, playerID) || ecs.Has[stage.TargetComponent](town.ECS, playerID) {
 		t.Fatal("expected AttackComponent and TargetComponent removed on MoveRequested")
 	}
-	if !stage.Has[stage.AttackCooldownComponent](town.ECS, playerID) {
+	if !ecs.Has[stage.AttackCooldownComponent](town.ECS, playerID) {
 		t.Fatal("expected AttackCooldownComponent preserved after MoveRequested")
 	}
 
@@ -1416,7 +1417,7 @@ func TestMoveCancelAndImmediateReattackPreservesCooldownInGameLoop(t *testing.T)
 	}
 
 	// Once cooldown elapses, the next hit lands.
-	stage.Set(town.ECS, playerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
+	ecs.Set(town.ECS, playerID, stage.AttackCooldownComponent{LastAttackedAt: time.Now().Add(-2 * time.Second)})
 	g.step(0.05)
 	if len(executed) != 2 {
 		t.Fatalf("expected 2nd hit after cooldown elapsed, got %+v", executed)
@@ -1436,9 +1437,9 @@ func TestWolfCombatCleanedUpWhenPlayerLeavesEmptyForest(t *testing.T) {
 	enterForestFromTownSquare(t, g, bus, sidA)
 
 	forest := g.findStageBySlug("forest")
-	var wolfID stage.EntityID
+	var wolfID ecs.EntityID
 	for id := range forest.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
 			wolfID = id
 			break
 		}
@@ -1447,16 +1448,16 @@ func TestWolfCombatCleanedUpWhenPlayerLeavesEmptyForest(t *testing.T) {
 		t.Fatal("expected wolf in forest")
 	}
 
-	wolfTr, _ := stage.Get[stage.Transform](forest.ECS, wolfID)
-	wolfOrigin, _ := stage.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
-	wolfState, _ := stage.Get[stage.AIStateComponent](forest.ECS, wolfID)
+	wolfTr, _ := ecs.Get[stage.Transform](forest.ECS, wolfID)
+	wolfOrigin, _ := ecs.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
+	wolfState, _ := ecs.Get[stage.AIStateComponent](forest.ECS, wolfID)
 
 	// Engage wolf and lure it south of SpawnOrigin so it is actively pursuing away from home.
 	bus.Publish(gameevents.MoveRequested{SessionID: sidA, CorrelationID: "mv-aggro", X: wolfOrigin.Position.X, Z: wolfOrigin.Position.Z})
-	for i := 0; i < 100 && !stage.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
+	for i := 0; i < 100 && !ecs.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
 		g.step(0.05)
 	}
-	if !stage.Has[stage.AttackComponent](forest.ECS, wolfID) {
+	if !ecs.Has[stage.AttackComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf to engage player A")
 	}
 	bus.Publish(gameevents.MoveRequested{SessionID: sidA, CorrelationID: "mv-lure", X: wolfOrigin.Position.X, Z: wolfOrigin.Position.Z + 8})
@@ -1478,13 +1479,13 @@ func TestWolfCombatCleanedUpWhenPlayerLeavesEmptyForest(t *testing.T) {
 		t.Fatalf("expected forest empty after player A expired, got %d", forest.PlayerCount())
 	}
 	// Immediately verify cleanup while forest is empty & inactive (no ticking occurred on forest after removal).
-	if stage.Has[stage.AttackComponent](forest.ECS, wolfID) || stage.Has[stage.TargetComponent](forest.ECS, wolfID) {
+	if ecs.Has[stage.AttackComponent](forest.ECS, wolfID) || ecs.Has[stage.TargetComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf AttackComponent and TargetComponent cleaned up immediately on empty stage departure")
 	}
 	if wolfState.State != stage.AIStateReturn {
 		t.Fatalf("expected wolf to transition to AIStateReturn immediately, got %q", wolfState.State)
 	}
-	wolfMove, _ := stage.Get[stage.MovementComponent](forest.ECS, wolfID)
+	wolfMove, _ := ecs.Get[stage.MovementComponent](forest.ECS, wolfID)
 	if len(wolfMove.Path) != 1 || wolfMove.Path[0] != wolfOrigin.Position {
 		t.Fatalf("expected wolf return path to SpawnOrigin %v, got %+v", wolfOrigin.Position, wolfMove.Path)
 	}
@@ -1511,10 +1512,10 @@ func TestWolfCombatCleanedUpWhenPlayerLeavesEmptyForest(t *testing.T) {
 	sessB, _ := g.sessions.getBySession(sidB)
 	playerBID := sessB.player.EntityID
 	bus.Publish(gameevents.MoveRequested{SessionID: sidB, CorrelationID: "mv-aggro-b", X: wolfOrigin.Position.X, Z: wolfOrigin.Position.Z})
-	for i := 0; i < 100 && !stage.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
+	for i := 0; i < 100 && !ecs.Has[stage.AttackComponent](forest.ECS, wolfID); i++ {
 		g.step(0.05)
 	}
-	targetCmp, ok := stage.Get[stage.TargetComponent](forest.ECS, wolfID)
+	targetCmp, ok := ecs.Get[stage.TargetComponent](forest.ECS, wolfID)
 	if !ok || targetCmp.TargetID != playerBID {
 		t.Fatalf("expected wolf to acquire player B %s normally, got %+v (pos=%v)", playerBID, targetCmp, wolfTr.Position)
 	}
@@ -1537,9 +1538,9 @@ func TestRatCombatCleanedUpWhenSolePlayerExitsEmptyCellar(t *testing.T) {
 	sessA, _ := g.sessions.getBySession(sidA)
 	playerAID := sessA.player.EntityID
 
-	var ratID stage.EntityID
+	var ratID ecs.EntityID
 	for id := range cellar.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
 			ratID = id
 			break
 		}
@@ -1549,19 +1550,19 @@ func TestRatCombatCleanedUpWhenSolePlayerExitsEmptyCellar(t *testing.T) {
 	}
 
 	// Position rat near the cellar exit stairs (player is at (2.5, 10), exit door at (1, 10)).
-	ratTr, _ := stage.Get[stage.Transform](cellar.ECS, ratID)
+	ratTr, _ := ecs.Get[stage.Transform](cellar.ECS, ratID)
 	ratTr.Position = stage.Vec3{X: 5.5, Y: 0, Z: 10}
-	if mc, ok := stage.Get[stage.MovementComponent](cellar.ECS, ratID); ok {
+	if mc, ok := ecs.Get[stage.MovementComponent](cellar.ECS, ratID); ok {
 		mc.Path = nil
 		mc.NextWaypoint = 0
 	}
 
 	bus.Publish(gameevents.TargetAttackRequested{SessionID: sidA, CorrelationID: "atk-rat", TargetID: uuid.UUID(ratID)})
-	ratHealth, _ := stage.Get[stage.HealthComponent](cellar.ECS, ratID)
+	ratHealth, _ := ecs.Get[stage.HealthComponent](cellar.ECS, ratID)
 	for i := 0; i < 15 && ratHealth.Current == 15; i++ {
 		g.step(0.05)
 	}
-	ratState, _ := stage.Get[stage.AIStateComponent](cellar.ECS, ratID)
+	ratState, _ := ecs.Get[stage.AIStateComponent](cellar.ECS, ratID)
 	if ratState.State != stage.AIStateCombat {
 		t.Fatalf("expected rat in AIStateCombat targeting player A, got %q", ratState.State)
 	}
@@ -1574,13 +1575,13 @@ func TestRatCombatCleanedUpWhenSolePlayerExitsEmptyCellar(t *testing.T) {
 	if cellar.PlayerCount() != 0 {
 		t.Fatalf("expected inn_cellar empty after player A exited, got %d", cellar.PlayerCount())
 	}
-	if stage.Has[stage.AttackComponent](cellar.ECS, ratID) || stage.Has[stage.TargetComponent](cellar.ECS, ratID) {
+	if ecs.Has[stage.AttackComponent](cellar.ECS, ratID) || ecs.Has[stage.TargetComponent](cellar.ECS, ratID) {
 		t.Fatal("expected rat AttackComponent and TargetComponent cleared when sole player left cellar")
 	}
 	if ratState.State != stage.AIStateIdle {
 		t.Fatalf("expected rat AIStateIdle after player departure, got %q", ratState.State)
 	}
-	if mc, _ := stage.Get[stage.MovementComponent](cellar.ECS, ratID); len(mc.Path) != 0 {
+	if mc, _ := ecs.Get[stage.MovementComponent](cellar.ECS, ratID); len(mc.Path) != 0 {
 		t.Fatalf("expected rat movement path cleared, got %+v", mc.Path)
 	}
 	for _, ev := range stopped[stoppedBeforeExit:] {
@@ -1602,7 +1603,7 @@ func TestRatCombatCleanedUpWhenSolePlayerExitsEmptyCellar(t *testing.T) {
 	}
 
 	// Restore rat health in ECS before Player B's hit so an 11-damage unarmed strike leaves it alive to retaliate.
-	ratHealth = stage.Set(cellar.ECS, ratID, stage.HealthComponent{Current: ratHealth.Maximum, Maximum: ratHealth.Maximum})
+	ratHealth = ecs.Set(cellar.ECS, ratID, stage.HealthComponent{Current: ratHealth.Maximum, Maximum: ratHealth.Maximum})
 	sessB, _ := g.sessions.getBySession(sidB)
 	playerBID := sessB.player.EntityID
 	ratTr.Position = stage.Vec3{X: 4.5, Y: 0, Z: 10}
@@ -1613,7 +1614,7 @@ func TestRatCombatCleanedUpWhenSolePlayerExitsEmptyCellar(t *testing.T) {
 	if ratState.State != stage.AIStateCombat {
 		t.Fatalf("expected rat to retaliate against player B, got %q", ratState.State)
 	}
-	ratTarget, ok := stage.Get[stage.TargetComponent](cellar.ECS, ratID)
+	ratTarget, ok := ecs.Get[stage.TargetComponent](cellar.ECS, ratID)
 	if !ok || ratTarget.TargetID != playerBID {
 		t.Fatalf("expected rat to target player B %s, got %+v", playerBID, ratTarget)
 	}
@@ -1640,18 +1641,18 @@ func TestDepartingPlayerCombatCleanupNotifiesRemainingStagePlayer(t *testing.T) 
 	sessA, _ := g.sessions.getBySession(sidA)
 	playerAID := sessA.player.EntityID
 
-	var ratID stage.EntityID
+	var ratID ecs.EntityID
 	for id := range cellar.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
 			ratID = id
 			break
 		}
 	}
-	ratTr, _ := stage.Get[stage.Transform](cellar.ECS, ratID)
+	ratTr, _ := ecs.Get[stage.Transform](cellar.ECS, ratID)
 	ratTr.Position = stage.Vec3{X: 5.0, Y: 0, Z: 10}
 
 	bus.Publish(gameevents.TargetAttackRequested{SessionID: sidA, CorrelationID: "atk-a", TargetID: uuid.UUID(ratID)})
-	ratHealth, _ := stage.Get[stage.HealthComponent](cellar.ECS, ratID)
+	ratHealth, _ := ecs.Get[stage.HealthComponent](cellar.ECS, ratID)
 	for i := 0; i < 15 && ratHealth.Current == 15; i++ {
 		g.step(0.05)
 	}
@@ -1719,9 +1720,9 @@ func TestPlayerAttributesAffectCombatInGameLoop(t *testing.T) {
 	enterForestFromTownSquare(t, g, bus, sidHigh)
 
 	forest := g.findStageBySlug("forest")
-	var wolfID stage.EntityID
+	var wolfID ecs.EntityID
 	for id := range forest.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](forest.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/wolf" {
 			wolfID = id
 			break
 		}
@@ -1730,29 +1731,29 @@ func TestPlayerAttributesAffectCombatInGameLoop(t *testing.T) {
 		t.Fatal("expected wolf in forest")
 	}
 
-	wolfTr, _ := stage.Get[stage.Transform](forest.ECS, wolfID)
-	wolfOrigin, _ := stage.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
-	wolfHealth, _ := stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+	wolfTr, _ := ecs.Get[stage.Transform](forest.ECS, wolfID)
+	wolfOrigin, _ := ecs.Get[stage.SpawnOriginComponent](forest.ECS, wolfID)
+	wolfHealth, _ := ecs.Get[stage.HealthComponent](forest.ECS, wolfID)
 	wolfTr.Position = wolfOrigin.Position
-	if mc, ok := stage.Get[stage.MovementComponent](forest.ECS, wolfID); ok {
+	if mc, ok := ecs.Get[stage.MovementComponent](forest.ECS, wolfID); ok {
 		mc.Path = nil
 		mc.NextWaypoint = 0
 	}
 
 	sessLow, _ := g.sessions.getBySession(sidLow)
 	lowID := sessLow.player.EntityID
-	lowTr, _ := stage.Get[stage.Transform](forest.ECS, lowID)
+	lowTr, _ := ecs.Get[stage.Transform](forest.ECS, lowID)
 	lowTr.Position = stage.Vec3{X: wolfOrigin.Position.X - 1.5, Y: 0, Z: wolfOrigin.Position.Z}
 
 	bus.Publish(gameevents.TargetAttackRequested{SessionID: sidLow, CorrelationID: "atk-low", TargetID: uuid.UUID(wolfID)})
 	for i := 0; i < 10 && wolfHealth.Current == 50; i++ {
 		g.step(0.05)
-		wolfHealth, _ = stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+		wolfHealth, _ = ecs.Get[stage.HealthComponent](forest.ECS, wolfID)
 	}
 	if wolfHealth.Current != 42 {
 		t.Fatalf("expected Might 10 hit to reduce wolf HP from 50 to 42, got %d", wolfHealth.Current)
 	}
-	atkLow, ok := stage.Get[stage.AttackComponent](forest.ECS, lowID)
+	atkLow, ok := ecs.Get[stage.AttackComponent](forest.ECS, lowID)
 	if !ok || atkLow.Cooldown != 1500*time.Millisecond {
 		t.Fatalf("expected Quickness 10 AttackComponent cooldown 1500ms, got %+v ok=%v", atkLow, ok)
 	}
@@ -1764,21 +1765,21 @@ func TestPlayerAttributesAffectCombatInGameLoop(t *testing.T) {
 
 	sessHigh, _ := g.sessions.getBySession(sidHigh)
 	highID := sessHigh.player.EntityID
-	highTr, _ := stage.Get[stage.Transform](forest.ECS, highID)
+	highTr, _ := ecs.Get[stage.Transform](forest.ECS, highID)
 	wolfTr.Position = wolfOrigin.Position
 	highTr.Position = stage.Vec3{X: wolfOrigin.Position.X + 1.5, Y: 0, Z: wolfOrigin.Position.Z}
 
-	wolfHealth, _ = stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+	wolfHealth, _ = ecs.Get[stage.HealthComponent](forest.ECS, wolfID)
 	beforeHP := wolfHealth.Current
 	bus.Publish(gameevents.TargetAttackRequested{SessionID: sidHigh, CorrelationID: "atk-high", TargetID: uuid.UUID(wolfID)})
 	for i := 0; i < 10 && wolfHealth.Current == beforeHP; i++ {
 		g.step(0.05)
-		wolfHealth, _ = stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+		wolfHealth, _ = ecs.Get[stage.HealthComponent](forest.ECS, wolfID)
 	}
 	if beforeHP-wolfHealth.Current != 9 {
 		t.Fatalf("expected Might 25 hit to deal 9 damage (%d -> %d), got delta %d", beforeHP, beforeHP-9, beforeHP-wolfHealth.Current)
 	}
-	atkHigh, ok := stage.Get[stage.AttackComponent](forest.ECS, highID)
+	atkHigh, ok := ecs.Get[stage.AttackComponent](forest.ECS, highID)
 	wantHighCD := 1363636364 * time.Nanosecond
 	if !ok || atkHigh.Cooldown != wantHighCD {
 		t.Fatalf("expected Quickness 20 AttackComponent cooldown %v, got %+v ok=%v", wantHighCD, atkHigh, ok)
@@ -1860,7 +1861,7 @@ func TestPlayerResourcesPrivateReplicationAndPublicHealth(t *testing.T) {
 	// Runtime stamina change (with regen pause delay) emits an unreliable private update only to the owner, without duplicates.
 	town := g.findStageBySlug("town_square")
 	beforeMutCount := len(rec.resources)
-	scA, _ := stage.Get[stage.StaminaComponent](town.ECS, idA)
+	scA, _ := ecs.Get[stage.StaminaComponent](town.ECS, idA)
 	scA.Current = 80
 	scA.RegenResumeAt = time.Now().Add(time.Second)
 	g.step(0.05)
@@ -1884,13 +1885,13 @@ func TestPlayerResourcesPrivateReplicationAndPublicHealth(t *testing.T) {
 	walkAndTransitionStage(t, g, bus, sidA, innDoorID, 26, 16, 40, inn.ID)
 
 	innPlayerID := sessA.player.EntityID
-	innStam, _ := stage.Get[stage.StaminaComponent](inn.ECS, innPlayerID)
+	innStam, _ := ecs.Get[stage.StaminaComponent](inn.ECS, innPlayerID)
 	innStam.Current = 25
 	beforeRespawnCount := len(rec.resources)
 	g.events.Emit(stage.DamageEvent{StageID: inn.ID, Target: innPlayerID, RawAmount: 200})
 	g.step(0.05)
 
-	deathCmp, ok := stage.Get[stage.DeathComponent](inn.ECS, innPlayerID)
+	deathCmp, ok := ecs.Get[stage.DeathComponent](inn.ECS, innPlayerID)
 	if !ok {
 		t.Fatal("expected DeathComponent after lethal damage in inn")
 	}
@@ -2038,9 +2039,9 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	cellar := g.findStageBySlug("inn_cellar")
 
 	// Find a living rat, kill it, locate its spawned loot bag, open it, and take rat_tail.
-	var ratID stage.EntityID
+	var ratID ecs.EntityID
 	for id := range cellar.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == "/creatures/wildlife/rat" {
 			ratID = id
 			break
 		}
@@ -2048,15 +2049,15 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	if ratID == uuid.Nil {
 		t.Fatal("expected cellar rat")
 	}
-	ratTr, _ := stage.Get[stage.Transform](cellar.ECS, ratID)
-	stage.Set(cellar.ECS, sess.player.EntityID, stage.NewTransform(ratTr.Position))
+	ratTr, _ := ecs.Get[stage.Transform](cellar.ECS, ratID)
+	ecs.Set(cellar.ECS, sess.player.EntityID, stage.NewTransform(ratTr.Position))
 
 	g.events.Emit(stage.DamageEvent{StageID: cellar.ID, Target: ratID, Source: sess.player.EntityID, RawAmount: 50, FromAttack: true})
 	g.step(0.05)
 
-	var lootBagID stage.EntityID
+	var lootBagID ecs.EntityID
 	for id := range cellar.ECS.Entities() {
-		if ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == stage.ArchetypeLootBag {
+		if ident, ok := ecs.Get[stage.IdentityComponent](cellar.ECS, id); ok && ident.ArchetypeID == stage.ArchetypeLootBag {
 			lootBagID = id
 			break
 		}
@@ -2082,8 +2083,8 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 
 	// Open static Supply Crate (slot 1 has rusty_dagger) and take both rat_tail (merges!) and dagger.
 	crateID := uuid.MustParse("33333333-0000-4000-8000-000000000006")
-	crateTr, _ := stage.Get[stage.Transform](cellar.ECS, crateID)
-	stage.Set(cellar.ECS, sess.player.EntityID, stage.NewTransform(crateTr.Position))
+	crateTr, _ := ecs.Get[stage.Transform](cellar.ECS, crateID)
+	ecs.Set(cellar.ECS, sess.player.EntityID, stage.NewTransform(crateTr.Position))
 	bus.Publish(gameevents.ContainerOpenRequested{SessionID: sid, CorrelationID: "open-crate", TargetID: crateID})
 	g.step(0.05)
 	bus.Publish(gameevents.ContainerTakeRequested{SessionID: sid, CorrelationID: "take-crate-tail", TargetID: crateID, Slot: 0})
@@ -2092,7 +2093,7 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	g.step(0.05)
 
 	// Player inventory now has slot 0 = 3x /materials/rat_tail, slot 1 = 1x stackable Rusty Dagger.
-	inv, _ := stage.Get[stage.InventoryComponent](cellar.ECS, sess.player.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](cellar.ECS, sess.player.EntityID)
 	if inv.Slots[0].Quantity != 3 || inv.Slots[1].DefinitionID != "/weapons/rusty_dagger" || !inv.Slots[1].InstanceID.IsNil() || inv.Slots[1].Quantity != 1 {
 		t.Fatalf("expected 3x rat_tail + stackable dagger in inventory, got slots %+v", inv.Slots[:2])
 	}
@@ -2100,7 +2101,7 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	// Equip Rusty Dagger in slot 1 -> moves out of slot 1 into EquipmentComponent[main_hand].
 	bus.Publish(gameevents.InventoryEquipRequested{SessionID: sid, CorrelationID: "equip-dagger", Slot: 1})
 	g.step(0.05)
-	eq, _ := stage.Get[stage.EquipmentComponent](cellar.ECS, sess.player.EntityID)
+	eq, _ := ecs.Get[stage.EquipmentComponent](cellar.ECS, sess.player.EntityID)
 	if got, ok := eq.Get("/weapons/rusty_dagger"); ok {
 		t.Fatalf("unexpected key %+v", got)
 	}
@@ -2123,13 +2124,13 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 
 	// In Outfitter: pick up world Rusty Dagger -> slot 1 gets unique InstanceID != equipped dagger.
 	worldDaggerID := uuid.MustParse("55555555-0000-4000-8000-000000000007")
-	stage.Set(outfitter.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
+	ecs.Set(outfitter.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
 	bus.Publish(gameevents.ItemPickupRequested{SessionID: sid, CorrelationID: "pickup-world-dagger", TargetID: worldDaggerID})
 	g.step(0.05)
 
 	// Walk to Shop Keeper at (10, 5): sell 3x rat_tail in slot 0 (+9 gold -> 59 gold) and buy Leather Cap (-15 gold -> 44 gold).
 	shopkeeperID := uuid.MustParse("55555555-0000-4000-8000-000000000002")
-	stage.Set(outfitter.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 6.5}))
+	ecs.Set(outfitter.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 6.5}))
 	bus.Publish(gameevents.MerchantOpenRequested{SessionID: sid, CorrelationID: "open-shop", TargetID: shopkeeperID})
 	g.step(0.05)
 	if len(rec.merchants) == 0 || rec.merchants[len(rec.merchants)-1].Action != gameevents.MerchantActionOpen || len(rec.merchants[len(rec.merchants)-1].Offers) != 6 {
@@ -2144,8 +2145,8 @@ func TestItemInventoryEquipmentLootMerchantSQLiteLoop(t *testing.T) {
 	bus.Publish(gameevents.InventoryEquipRequested{SessionID: sid, CorrelationID: "equip-cap", Slot: 0})
 	g.step(0.05)
 
-	outInv, _ := stage.Get[stage.InventoryComponent](outfitter.ECS, sess.player.EntityID)
-	outEq, _ := stage.Get[stage.EquipmentComponent](outfitter.ECS, sess.player.EntityID)
+	outInv, _ := ecs.Get[stage.InventoryComponent](outfitter.ECS, sess.player.EntityID)
+	outEq, _ := ecs.Get[stage.EquipmentComponent](outfitter.ECS, sess.player.EntityID)
 	capEq, hasCap := outEq.Get("head")
 	if !hasCap || outInv.TotalQuantity64(item.GoldCoinDefinitionID) != 44 || outInv.Slots[1].DefinitionID != "/weapons/rusty_dagger" {
 		t.Fatalf("unexpected pre-restart state: gold=%d eqCap=%+v invSlot1=%+v", outInv.TotalQuantity64(item.GoldCoinDefinitionID), capEq, outInv.Slots[1])
@@ -2369,7 +2370,7 @@ func TestInnkeeperConsumablesBuyUseCooldownAndPersistence(t *testing.T) {
 	inn := g.findStageBySlug("inn")
 
 	innkeeperID := uuid.MustParse("22222222-0000-4000-8000-000000000002")
-	stage.Set(inn.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 7.5}))
+	ecs.Set(inn.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 10, Z: 7.5}))
 
 	bus.Publish(gameevents.MerchantOpenRequested{SessionID: sid, CorrelationID: "open-inn", TargetID: innkeeperID})
 	g.step(0.05)
@@ -2387,7 +2388,7 @@ func TestInnkeeperConsumablesBuyUseCooldownAndPersistence(t *testing.T) {
 	})
 	g.step(0.05)
 
-	inv, _ := stage.Get[stage.InventoryComponent](inn.ECS, sess.player.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](inn.ECS, sess.player.EntityID)
 	if inv.Slots[1].DefinitionID != "/consumables/minor_healing_potion" || inv.Slots[1].Quantity != 2 || inv.TotalQuantity64(item.GoldCoinDefinitionID) != 6 {
 		t.Fatalf("unexpected inventory after buying potions: %+v", inv.Slots[:2])
 	}
@@ -2401,7 +2402,7 @@ func TestInnkeeperConsumablesBuyUseCooldownAndPersistence(t *testing.T) {
 	}
 
 	// Apply 50 damage -> use 1 potion -> heals +35 HP, consumes 1 potion, sets 5s cooldown.
-	health, _ := stage.Get[stage.HealthComponent](inn.ECS, sess.player.EntityID)
+	health, _ := ecs.Get[stage.HealthComponent](inn.ECS, sess.player.EntityID)
 	startHP := health.Current - 50
 	health.Current = startHP
 	sess.player.Health = *health
@@ -2536,7 +2537,7 @@ func TestInventoryDropGathersNearbySplitsFarAndReLoots(t *testing.T) {
 	bag1ID := rec.drops[0].BagID
 
 	// Move across square to (30, 30) and drop remaining 15 coins -> distinct 2nd bag.
-	stage.Set(town.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 30, Z: 30}))
+	ecs.Set(town.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 30, Z: 30}))
 	bus.Publish(gameevents.InventoryDropRequested{SessionID: sid, CorrelationID: "drop-3", Slot: 1})
 	g.step(0.05)
 
@@ -2545,12 +2546,12 @@ func TestInventoryDropGathersNearbySplitsFarAndReLoots(t *testing.T) {
 	}
 
 	// Walk back to bag 1 and re-loot dagger -> persists cleanly as stackable equipment.
-	stage.Set(town.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 20, Z: 20}))
+	ecs.Set(town.ECS, sess.player.EntityID, stage.NewTransform(stage.Vec3{X: 20, Z: 20}))
 	bus.Publish(gameevents.ContainerOpenRequested{SessionID: sid, CorrelationID: "open-drop-bag", TargetID: bag1ID})
 	bus.Publish(gameevents.ContainerTakeRequested{SessionID: sid, CorrelationID: "take-dagger", TargetID: bag1ID, Slot: 0})
 	g.step(0.05)
 
-	inv, _ := stage.Get[stage.InventoryComponent](town.ECS, sess.player.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](town.ECS, sess.player.EntityID)
 	if inv.TotalQuantity("/weapons/rusty_dagger") != 1 {
 		t.Fatalf("expected re-looted dagger in inventory, got %+v", inv.Slots)
 	}

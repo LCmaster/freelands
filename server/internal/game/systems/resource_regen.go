@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/progression"
 )
@@ -14,7 +15,7 @@ import (
 type ResourceRegen struct {
 	Catalog                *progression.Catalog
 	Now                    func() time.Time
-	OnSustainedDeactivated func(s *stage.Stage, entityID stage.EntityID, techID progression.TechniqueID)
+	OnSustainedDeactivated func(s *stage.Stage, entityID ecs.EntityID, techID progression.TechniqueID)
 }
 
 func NewResourceRegen(cat *progression.Catalog) *ResourceRegen {
@@ -39,22 +40,22 @@ func (r *ResourceRegen) Tick(s *stage.Stage, dt float64) {
 	}
 	now := r.now()
 	for _, p := range s.Players {
-		if p == nil || p.EntityID == (stage.EntityID{}) {
+		if p == nil || p.EntityID == (ecs.EntityID{}) {
 			continue
 		}
-		if health, ok := stage.Get[stage.HealthComponent](s.ECS, p.EntityID); ok && health.IsDead() {
+		if health, ok := ecs.Get[stage.HealthComponent](s.ECS, p.EntityID); ok && health.IsDead() {
 			continue
 		}
-		if stage.Has[stage.DeathComponent](s.ECS, p.EntityID) {
+		if ecs.Has[stage.DeathComponent](s.ECS, p.EntityID) {
 			continue
 		}
 
 		var disc progression.Disciplines
-		if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
+		if discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
 			disc = discCmp.Disciplines
 		}
 
-		progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
+		progCmp, hasProg := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID)
 		var totalFocusUpkeep float64
 		var staminaRegenBonus float64
 		var upkeepTechIDs []progression.TechniqueID
@@ -77,7 +78,7 @@ func (r *ResourceRegen) Tick(s *stage.Stage, dt float64) {
 			}
 		}
 
-		if focus, ok := stage.Get[stage.FocusComponent](s.ECS, p.EntityID); ok {
+		if focus, ok := ecs.Get[stage.FocusComponent](s.ECS, p.EntityID); ok {
 			if totalFocusUpkeep > 0 {
 				netRate := focus.Regen - totalFocusUpkeep
 				if netRate < 0 && focus.Current == 0 && focus.RegenAccum <= 0 {
@@ -125,7 +126,7 @@ func (r *ResourceRegen) Tick(s *stage.Stage, dt float64) {
 			p.Focus = *focus
 		}
 
-		if stamina, ok := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID); ok {
+		if stamina, ok := ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID); ok {
 			if stamina.Current < stamina.Maximum && stamina.Regen > 0 && !now.Before(stamina.RegenResumeAt) {
 				rate := stamina.Regen * (1.0 + staminaRegenBonus)
 				stamina.RegenAccum += rate * dt

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
@@ -104,22 +105,22 @@ func formatInstanceID(id item.ItemID) string {
 }
 
 func syncPlayerStateFromECS(s *stage.Stage, p *stage.Player) {
-	if p == nil || s == nil || s.ECS == nil || p.EntityID == (stage.EntityID{}) {
+	if p == nil || s == nil || s.ECS == nil || p.EntityID == (ecs.EntityID{}) {
 		return
 	}
-	if inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
+	if inv, ok := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
 		p.Inventory = inv.Clone()
 	}
-	if eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, p.EntityID); ok {
+	if eq, ok := ecs.Get[stage.EquipmentComponent](s.ECS, p.EntityID); ok {
 		p.Equipment = eq.Clone()
 	}
-	if disc, ok := stage.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
+	if disc, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
 		p.Character.Disciplines = disc.Disciplines
 	}
-	if prog, ok := stage.Get[stage.ProgressionComponent](s.ECS, p.EntityID); ok {
+	if prog, ok := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID); ok {
 		p.Progression = prog.State.Clone()
 	}
-	if qc, ok := stage.Get[stage.QuestComponent](s.ECS, p.EntityID); ok {
+	if qc, ok := ecs.Get[stage.QuestComponent](s.ECS, p.EntityID); ok {
 		p.Quests = qc.State.Clone()
 	}
 }

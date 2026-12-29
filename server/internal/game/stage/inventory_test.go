@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -196,7 +197,7 @@ func TestStagePlayerLifecycleInitializesAndPreservesInventory(t *testing.T) {
 
 	p := &stage.Player{Character: ch}
 	eid := s.AddPlayer(p, stage.DefaultSpawnPoint)
-	ecsInv, ok := stage.Get[stage.InventoryComponent](s.ECS, eid)
+	ecsInv, ok := ecs.Get[stage.InventoryComponent](s.ECS, eid)
 	if !ok || ecsInv.Capacity() != stage.DefaultInventoryCapacity {
 		t.Fatalf("expected default %d-slot InventoryComponent on player, got %+v ok=%v", stage.DefaultInventoryCapacity, ecsInv, ok)
 	}
@@ -212,7 +213,7 @@ func TestStagePlayerLifecycleInitializesAndPreservesInventory(t *testing.T) {
 	}
 
 	eid2 := s.AddPlayer(p, stage.DefaultSpawnPoint)
-	ecsInv2, ok := stage.Get[stage.InventoryComponent](s.ECS, eid2)
+	ecsInv2, ok := ecs.Get[stage.InventoryComponent](s.ECS, eid2)
 	if !ok || ecsInv2.TotalQuantity(ratTail.ID) != 3 {
 		t.Fatalf("expected re-entering stage to restore inventory on ECS, got %+v", ecsInv2)
 	}

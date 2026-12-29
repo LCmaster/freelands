@@ -7,6 +7,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -172,8 +173,8 @@ func buildQuestEntryView(def quest.Definition, prog *quest.Progress, items *item
 }
 
 func currentPlayerInventory(s *stage.Stage, p *stage.Player) stage.InventoryComponent {
-	if s != nil && s.ECS != nil && p != nil && p.EntityID != (stage.EntityID{}) {
-		if inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
+	if s != nil && s.ECS != nil && p != nil && p.EntityID != (ecs.EntityID{}) {
+		if inv, ok := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID); ok {
 			return inv.Clone()
 		}
 	}
@@ -184,8 +185,8 @@ func currentPlayerInventory(s *stage.Stage, p *stage.Player) stage.InventoryComp
 }
 
 func currentPlayerQuestState(s *stage.Stage, p *stage.Player) quest.CharacterState {
-	if s != nil && s.ECS != nil && p != nil && p.EntityID != (stage.EntityID{}) {
-		if qc, ok := stage.Get[stage.QuestComponent](s.ECS, p.EntityID); ok && qc.State.Quests != nil {
+	if s != nil && s.ECS != nil && p != nil && p.EntityID != (ecs.EntityID{}) {
+		if qc, ok := ecs.Get[stage.QuestComponent](s.ECS, p.EntityID); ok && qc.State.Quests != nil {
 			return qc.State
 		}
 	}
@@ -242,7 +243,7 @@ func publishQuestUpdated(bus *events.Bus, s *stage.Stage, sess *playerSession, c
 }
 
 func (g *Game) onEntityKilledForQuests(s *stage.Stage, evt stage.EntityDiedEvent) {
-	if g.questSys == nil || evt.KillerEntityID == (stage.EntityID{}) {
+	if g.questSys == nil || evt.KillerEntityID == (ecs.EntityID{}) {
 		return
 	}
 	var killer *stage.Player
@@ -257,7 +258,7 @@ func (g *Game) onEntityKilledForQuests(s *stage.Stage, evt stage.EntityDiedEvent
 	}
 	archID := evt.ArchetypeID
 	if archID == "" && s.ECS != nil {
-		if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, evt.EntityID); ok {
+		if ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, evt.EntityID); ok {
 			archID = ident.ArchetypeID
 		}
 	}

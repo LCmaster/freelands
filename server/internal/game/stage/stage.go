@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/LCmaster/freelands/server/internal/quest"
@@ -26,11 +27,11 @@ const (
 	interactRangeTolerance                 = 0.15
 	MaxInteractElevationDelta              = 2.0
 
-	ActionDoorOpen      = "door.open"
-	ActionDoorClose     = "door.close"
-	ActionNPCTalk       = "npc.talk"
-	ActionTargetAttack  = "target.attack"
-	ActionItemPickup    = "item.pickup"
+	ActionDoorOpen          = "door.open"
+	ActionDoorClose         = "door.close"
+	ActionNPCTalk           = "npc.talk"
+	ActionTargetAttack      = "target.attack"
+	ActionItemPickup        = "item.pickup"
 	ActionContainerOpen     = "container.open"
 	ActionMerchantOpen      = "merchant.open"
 	ActionContemplationOpen = "contemplation.open"
@@ -82,7 +83,7 @@ type SpawnSource struct {
 // its ephemeral in-world ECS entity representation (EntityID) inside a Stage.
 type Player struct {
 	character.Character
-	EntityID          EntityID
+	EntityID          ecs.EntityID
 	Health            HealthComponent
 	Stamina           StaminaComponent
 	Focus             FocusComponent
@@ -101,7 +102,7 @@ func NewNPCID() NPCID {
 
 type NPC struct {
 	ID          NPCID
-	EntityID    EntityID
+	EntityID    ecs.EntityID
 	ArchetypeID string
 	Name        string
 }
@@ -167,7 +168,7 @@ type Stage struct {
 	SpawnPoints  map[SpawnPointID]Transform
 	SpawnSources []*SpawnSource
 
-	ECS         *Store
+	ECS         *ecs.Store
 	Events      *EventBus
 	Archetypes  map[string]ArchetypeDef
 	ItemCatalog *item.Catalog
@@ -198,7 +199,7 @@ func New(id StageID, slug, name string, width, height float32, archetypes map[st
 		Players:      make(map[character.CharacterID]*Player),
 		SpawnPoints:  make(map[SpawnPointID]Transform),
 		SpawnSources: make([]*SpawnSource, 0),
-		ECS:          NewStore(),
+		ECS:          ecs.NewStore(),
 		Events:       NewEventBus(),
 		Archetypes:   archetypes,
 		Appliers:     appliers,
@@ -298,20 +299,20 @@ func (s *Stage) ResolveRandomSpawnLocation(arch string) (Transform, bool) {
 	return NewTransform(chosen.Locations[rand.IntN(len(chosen.Locations))]), true
 }
 
-func (s *Stage) SpawnEntity(id EntityID, name string, kind EntityKind, archetypeID string, tr Transform) EntityID {
+func (s *Stage) SpawnEntity(id ecs.EntityID, name string, kind EntityKind, archetypeID string, tr Transform) ecs.EntityID {
 	id = s.ECS.CreateEntity(id)
-	idCmp := Set(s.ECS, id, IdentityComponent{
+	idCmp := ecs.Set(s.ECS, id, IdentityComponent{
 		Kind:        kind,
 		ArchetypeID: archetypeID,
 	})
 	if name != "" {
 		idCmp.Name = name
 	}
-	Set(s.ECS, id, tr)
+	ecs.Set(s.ECS, id, tr)
 	return id
 }
 
-func (s *Stage) SpawnItem(id EntityID, name string, def item.ItemDefinition, quantity int32, tr Transform) EntityID {
+func (s *Stage) SpawnItem(id ecs.EntityID, name string, def item.ItemDefinition, quantity int32, tr Transform) ecs.EntityID {
 	if name == "" {
 		name = def.Name
 	}
@@ -327,7 +328,7 @@ func (s *Stage) SpawnItem(id EntityID, name string, def item.ItemDefinition, qua
 		instID = item.NewItemID()
 	}
 	id = s.SpawnEntity(id, name, EntityItem, "", tr)
-	Set(s.ECS, id, ItemComponent{
+	ecs.Set(s.ECS, id, ItemComponent{
 		Entry: ItemEntry{
 			DefinitionID: def.ID,
 			InstanceID:   instID,
@@ -337,14 +338,14 @@ func (s *Stage) SpawnItem(id EntityID, name string, def item.ItemDefinition, qua
 	return id
 }
 
-func (s *Stage) SetParent(childID, parentID EntityID) {
+func (s *Stage) SetParent(childID, parentID ecs.EntityID) {
 	if !s.ECS.HasEntity(childID) {
 		return
 	}
 
-	if childHier, ok := Get[HierarchyComponent](s.ECS, childID); ok && childHier.Parent != uuid.Nil {
-		if oldParentHier, exists := Get[HierarchyComponent](s.ECS, childHier.Parent); exists {
-			oldParentHier.Children = slices.DeleteFunc(oldParentHier.Children, func(cid EntityID) bool {
+	if childHier, ok := ecs.Get[HierarchyComponent](s.ECS, childID); ok && childHier.Parent != uuid.Nil {
+		if oldParentHier, exists := ecs.Get[HierarchyComponent](s.ECS, childHier.Parent); exists {
+			oldParentHier.Children = slices.DeleteFunc(oldParentHier.Children, func(cid ecs.EntityID) bool {
 				return cid == childID
 			})
 		}
@@ -355,36 +356,36 @@ func (s *Stage) SetParent(childID, parentID EntityID) {
 		return
 	}
 
-	childHier, ok := Get[HierarchyComponent](s.ECS, childID)
+	childHier, ok := ecs.Get[HierarchyComponent](s.ECS, childID)
 	if !ok {
-		childHier = Set(s.ECS, childID, HierarchyComponent{})
+		childHier = ecs.Set(s.ECS, childID, HierarchyComponent{})
 	}
 	childHier.Parent = parentID
 
-	parentHier, ok := Get[HierarchyComponent](s.ECS, parentID)
+	parentHier, ok := ecs.Get[HierarchyComponent](s.ECS, parentID)
 	if !ok {
-		parentHier = Set(s.ECS, parentID, HierarchyComponent{})
+		parentHier = ecs.Set(s.ECS, parentID, HierarchyComponent{})
 	}
 	if !slices.Contains(parentHier.Children, childID) {
 		parentHier.Children = append(parentHier.Children, childID)
 	}
 }
 
-func (s *Stage) RemoveEntity(id EntityID) {
+func (s *Stage) RemoveEntity(id ecs.EntityID) {
 	if !s.ECS.HasEntity(id) {
 		return
 	}
 
-	if h, ok := Get[HierarchyComponent](s.ECS, id); ok {
+	if h, ok := ecs.Get[HierarchyComponent](s.ECS, id); ok {
 		if h.Parent != uuid.Nil {
-			if parentHier, exists := Get[HierarchyComponent](s.ECS, h.Parent); exists {
-				parentHier.Children = slices.DeleteFunc(parentHier.Children, func(cid EntityID) bool {
+			if parentHier, exists := ecs.Get[HierarchyComponent](s.ECS, h.Parent); exists {
+				parentHier.Children = slices.DeleteFunc(parentHier.Children, func(cid ecs.EntityID) bool {
 					return cid == id
 				})
 			}
 		}
 		for _, cid := range h.Children {
-			if childHier, exists := Get[HierarchyComponent](s.ECS, cid); exists && childHier.Parent == id {
+			if childHier, exists := ecs.Get[HierarchyComponent](s.ECS, cid); exists && childHier.Parent == id {
 				childHier.Parent = uuid.Nil
 			}
 		}
@@ -393,26 +394,26 @@ func (s *Stage) RemoveEntity(id EntityID) {
 	s.ECS.DestroyEntity(id)
 }
 
-func (s *Stage) WorldTransform(id EntityID) (Transform, bool) {
-	trPtr, ok := Get[Transform](s.ECS, id)
+func (s *Stage) WorldTransform(id ecs.EntityID) (Transform, bool) {
+	trPtr, ok := ecs.Get[Transform](s.ECS, id)
 	if !ok {
 		return Transform{}, false
 	}
 
 	tr := *trPtr
-	h, hasHier := Get[HierarchyComponent](s.ECS, id)
+	h, hasHier := ecs.Get[HierarchyComponent](s.ECS, id)
 	for depth := 0; hasHier && h.Parent != uuid.Nil && depth < 32; depth++ {
-		parentTr, ok := Get[Transform](s.ECS, h.Parent)
+		parentTr, ok := ecs.Get[Transform](s.ECS, h.Parent)
 		if !ok {
 			break
 		}
 		tr = tr.Combine(*parentTr)
-		h, hasHier = Get[HierarchyComponent](s.ECS, h.Parent)
+		h, hasHier = ecs.Get[HierarchyComponent](s.ECS, h.Parent)
 	}
 	return tr, true
 }
 
-func (s *Stage) AddNPC(npc *NPC, transform Transform) EntityID {
+func (s *Stage) AddNPC(npc *NPC, transform Transform) ecs.EntityID {
 	if npc == nil {
 		return uuid.Nil
 	}
@@ -442,7 +443,7 @@ func (s *Stage) RemoveNPC(id NPCID) {
 	delete(s.NPCs, id)
 }
 
-func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
+func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) ecs.EntityID {
 	if p == nil {
 		return uuid.Nil
 	}
@@ -465,16 +466,16 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 
 	entityID = s.SpawnEntity(entityID, "", EntityPlayer, "", spawn)
 	if spawnSurfID >= 0 {
-		Set(s.ECS, entityID, TraversalSurfaceComponent{SurfaceID: spawnSurfID})
+		ecs.Set(s.ECS, entityID, TraversalSurfaceComponent{SurfaceID: spawnSurfID})
 	}
 
 	if p.Health.Maximum > 0 && !p.Health.IsDead() {
-		Set(s.ECS, entityID, p.Health)
+		ecs.Set(s.ECS, entityID, p.Health)
 		if p.Stamina.Maximum > 0 {
-			Set(s.ECS, entityID, p.Stamina)
+			ecs.Set(s.ECS, entityID, p.Stamina)
 		}
 		if p.Focus.Maximum > 0 {
-			Set(s.ECS, entityID, p.Focus)
+			ecs.Set(s.ECS, entityID, p.Focus)
 		}
 	}
 
@@ -483,42 +484,42 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 		s.RemoveEntity(entityID)
 		return uuid.Nil
 	}
-	if health, ok := Get[HealthComponent](s.ECS, entityID); ok {
+	if health, ok := ecs.Get[HealthComponent](s.ECS, entityID); ok {
 		p.Health = *health
 	}
-	if stamina, ok := Get[StaminaComponent](s.ECS, entityID); ok {
+	if stamina, ok := ecs.Get[StaminaComponent](s.ECS, entityID); ok {
 		p.Stamina = *stamina
 	}
-	if focus, ok := Get[FocusComponent](s.ECS, entityID); ok {
+	if focus, ok := ecs.Get[FocusComponent](s.ECS, entityID); ok {
 		p.Focus = *focus
 	}
 
-	Set(s.ECS, entityID, DisciplinesComponent{Disciplines: p.Character.Disciplines})
+	ecs.Set(s.ECS, entityID, DisciplinesComponent{Disciplines: p.Character.Disciplines})
 	p.Progression = p.Progression.Clone()
-	Set(s.ECS, entityID, ProgressionComponent{State: p.Progression.Clone()})
+	ecs.Set(s.ECS, entityID, ProgressionComponent{State: p.Progression.Clone()})
 
 	if p.Quests.Quests == nil {
 		p.Quests = quest.NewCharacterState()
 	} else {
 		p.Quests = p.Quests.Clone()
 	}
-	Set(s.ECS, entityID, QuestComponent{State: p.Quests.Clone()})
+	ecs.Set(s.ECS, entityID, QuestComponent{State: p.Quests.Clone()})
 
-	Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
-	Set(s.ECS, entityID, AttackableComponent{})
+	ecs.Set(s.ECS, entityID, MovementComponent{Speed: 5.0})
+	ecs.Set(s.ECS, entityID, AttackableComponent{})
 
 	if len(p.Inventory.Slots) == 0 {
 		p.Inventory = NewInventory(DefaultInventoryCapacity)
 	}
-	Set(s.ECS, entityID, p.Inventory.Clone())
+	ecs.Set(s.ECS, entityID, p.Inventory.Clone())
 
 	if p.Equipment.Slots == nil {
 		p.Equipment = NewEquipment()
 	}
-	Set(s.ECS, entityID, p.Equipment.Clone())
+	ecs.Set(s.ECS, entityID, p.Equipment.Clone())
 
 	if !p.ConsumableReadyAt.IsZero() {
-		Set(s.ECS, entityID, ConsumableCooldownComponent{ReadyAt: p.ConsumableReadyAt})
+		ecs.Set(s.ECS, entityID, ConsumableCooldownComponent{ReadyAt: p.ConsumableReadyAt})
 	}
 
 	p.EntityID = entityID
@@ -526,14 +527,14 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) EntityID {
 	return entityID
 }
 
-var contemplationQuery = NewQuery(
-	Comp[ContemplationComponent](),
-	Comp[Transform](),
+var contemplationQuery = ecs.NewQuery(
+	ecs.Comp[ContemplationComponent](),
+	ecs.Comp[Transform](),
 )
 
 // IsAtPlaceOfContemplation reports whether entityID is within the radius of any
 // Place of Contemplation entity in the stage.
-func IsAtPlaceOfContemplation(s *Stage, entityID EntityID) bool {
+func IsAtPlaceOfContemplation(s *Stage, entityID ecs.EntityID) bool {
 	if s == nil || s.ECS == nil || entityID == uuid.Nil {
 		return false
 	}
@@ -542,7 +543,7 @@ func IsAtPlaceOfContemplation(s *Stage, entityID EntityID) bool {
 		return false
 	}
 	for spotID := range contemplationQuery.Iter(s.ECS) {
-		spot, ok := Get[ContemplationComponent](s.ECS, spotID)
+		spot, ok := ecs.Get[ContemplationComponent](s.ECS, spotID)
 		if !ok || spot.Radius <= 0 {
 			continue
 		}
@@ -576,7 +577,7 @@ func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {
 	if entityID == uuid.Nil || !s.ECS.HasEntity(entityID) {
 		return fmt.Errorf("stage: player entity not found")
 	}
-	if _, hasTr := Get[Transform](s.ECS, entityID); !hasTr {
+	if _, hasTr := ecs.Get[Transform](s.ECS, entityID); !hasTr {
 		return fmt.Errorf("stage: player entity transform not found")
 	}
 
@@ -592,36 +593,36 @@ func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {
 		sy := spawn.Position.Y
 		if sid, exactY, ok := s.Traversal.ResolvePoint(spawn.Position.X, spawn.Position.Z, &sy, 1.0); ok {
 			spawn.Position.Y = exactY
-			Set(s.ECS, entityID, TraversalSurfaceComponent{SurfaceID: sid})
+			ecs.Set(s.ECS, entityID, TraversalSurfaceComponent{SurfaceID: sid})
 		}
 	}
 
-	Set(s.ECS, entityID, spawn)
+	ecs.Set(s.ECS, entityID, spawn)
 
-	if _, isDead := Get[DeathComponent](s.ECS, entityID); isDead {
+	if _, isDead := ecs.Get[DeathComponent](s.ECS, entityID); isDead {
 		speed := 5.0
-		if mc, ok := Get[MovementComponent](s.ECS, entityID); ok && mc.Speed > 0 {
+		if mc, ok := ecs.Get[MovementComponent](s.ECS, entityID); ok && mc.Speed > 0 {
 			speed = mc.Speed
 		}
-		Set(s.ECS, entityID, MovementComponent{Speed: speed})
+		ecs.Set(s.ECS, entityID, MovementComponent{Speed: speed})
 		err := s.RecalculateCharacterStats(entityID, player.Character.Attributes)
 		if err != nil {
 			return err
 		}
-		if health, ok := Get[HealthComponent](s.ECS, entityID); ok {
+		if health, ok := ecs.Get[HealthComponent](s.ECS, entityID); ok {
 			health.Current = health.Maximum
 			player.Health = *health
 		}
-		if stamina, ok := Get[StaminaComponent](s.ECS, entityID); ok {
+		if stamina, ok := ecs.Get[StaminaComponent](s.ECS, entityID); ok {
 			stamina.Current = stamina.Maximum
 			player.Stamina = *stamina
 		}
-		if focus, ok := Get[FocusComponent](s.ECS, entityID); ok {
+		if focus, ok := ecs.Get[FocusComponent](s.ECS, entityID); ok {
 			focus.Current = focus.Maximum
 			player.Focus = *focus
 		}
 
-		Remove[DeathComponent](s.ECS, entityID)
+		ecs.Remove[DeathComponent](s.ECS, entityID)
 	}
 
 	return nil
@@ -634,31 +635,31 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 	}
 
 	if p.EntityID != uuid.Nil {
-		if health, ok := Get[HealthComponent](s.ECS, p.EntityID); ok {
+		if health, ok := ecs.Get[HealthComponent](s.ECS, p.EntityID); ok {
 			p.Health = *health
 		}
-		if stamina, ok := Get[StaminaComponent](s.ECS, p.EntityID); ok {
+		if stamina, ok := ecs.Get[StaminaComponent](s.ECS, p.EntityID); ok {
 			p.Stamina = *stamina
 		}
-		if focus, ok := Get[FocusComponent](s.ECS, p.EntityID); ok {
+		if focus, ok := ecs.Get[FocusComponent](s.ECS, p.EntityID); ok {
 			p.Focus = *focus
 		}
-		if inv, ok := Get[InventoryComponent](s.ECS, p.EntityID); ok {
+		if inv, ok := ecs.Get[InventoryComponent](s.ECS, p.EntityID); ok {
 			p.Inventory = inv.Clone()
 		}
-		if eq, ok := Get[EquipmentComponent](s.ECS, p.EntityID); ok {
+		if eq, ok := ecs.Get[EquipmentComponent](s.ECS, p.EntityID); ok {
 			p.Equipment = eq.Clone()
 		}
-		if disc, ok := Get[DisciplinesComponent](s.ECS, p.EntityID); ok {
+		if disc, ok := ecs.Get[DisciplinesComponent](s.ECS, p.EntityID); ok {
 			p.Character.Disciplines = disc.Disciplines
 		}
-		if prog, ok := Get[ProgressionComponent](s.ECS, p.EntityID); ok {
+		if prog, ok := ecs.Get[ProgressionComponent](s.ECS, p.EntityID); ok {
 			p.Progression = prog.State.Clone()
 		}
-		if qc, ok := Get[QuestComponent](s.ECS, p.EntityID); ok {
+		if qc, ok := ecs.Get[QuestComponent](s.ECS, p.EntityID); ok {
 			p.Quests = qc.State.Clone()
 		}
-		if cd, ok := Get[ConsumableCooldownComponent](s.ECS, p.EntityID); ok {
+		if cd, ok := ecs.Get[ConsumableCooldownComponent](s.ECS, p.EntityID); ok {
 			p.ConsumableReadyAt = cd.ReadyAt
 		} else {
 			p.ConsumableReadyAt = time.Time{}
@@ -669,11 +670,11 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 	delete(s.Players, id)
 }
 
-func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction string) error {
-	if Has[DeathComponent](s.ECS, actorID) {
+func (s *Stage) ResolveInteractable(actorID, targetID ecs.EntityID, expectedAction string) error {
+	if ecs.Has[DeathComponent](s.ECS, actorID) {
 		return fmt.Errorf("%w: dead actor cannot interact", ErrNotInteractable)
 	}
-	ic, ok := Get[InteractableComponent](s.ECS, targetID)
+	ic, ok := ecs.Get[InteractableComponent](s.ECS, targetID)
 	if !ok {
 		return fmt.Errorf("%w: target is not interactable", ErrNotInteractable)
 	}
@@ -700,7 +701,7 @@ func (s *Stage) ResolveInteractable(actorID, targetID EntityID, expectedAction s
 	return nil
 }
 
-func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.CharacterAttributes) error {
+func (s *Stage) RecalculateCharacterStats(id ecs.EntityID, baseAttrs character.CharacterAttributes) error {
 	maxHealth := character.MaxHealth(baseAttrs.Vigor)
 
 	maxStamina := character.MaxStamina(baseAttrs.Vigor)
@@ -709,9 +710,9 @@ func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.Chara
 	maxFocus := character.MaxFocus(baseAttrs.Resolve)
 	focusRegen := character.FocusRegenPerSec(baseAttrs.Resolve)
 
-	health, ok := Get[HealthComponent](s.ECS, id)
+	health, ok := ecs.Get[HealthComponent](s.ECS, id)
 	if !ok {
-		health = Set(s.ECS, id, HealthComponent{Current: maxHealth, Maximum: maxHealth})
+		health = ecs.Set(s.ECS, id, HealthComponent{Current: maxHealth, Maximum: maxHealth})
 		if health == nil {
 			return fmt.Errorf("failed to set health component for entity %v", id)
 		}
@@ -722,9 +723,9 @@ func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.Chara
 		}
 	}
 
-	stamina, ok := Get[StaminaComponent](s.ECS, id)
+	stamina, ok := ecs.Get[StaminaComponent](s.ECS, id)
 	if !ok {
-		stamina = Set(s.ECS, id, StaminaComponent{Current: maxStamina, Maximum: maxStamina, Regen: staminaRegen})
+		stamina = ecs.Set(s.ECS, id, StaminaComponent{Current: maxStamina, Maximum: maxStamina, Regen: staminaRegen})
 		if stamina == nil {
 			return fmt.Errorf("failed to set stamina component for entity %v", id)
 		}
@@ -736,9 +737,9 @@ func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.Chara
 		}
 	}
 
-	focus, ok := Get[FocusComponent](s.ECS, id)
+	focus, ok := ecs.Get[FocusComponent](s.ECS, id)
 	if !ok {
-		focus = Set(s.ECS, id, FocusComponent{Current: maxFocus, Maximum: maxFocus, Regen: focusRegen})
+		focus = ecs.Set(s.ECS, id, FocusComponent{Current: maxFocus, Maximum: maxFocus, Regen: focusRegen})
 		if focus == nil {
 			return fmt.Errorf("failed to set focus component for entity %v", id)
 		}
@@ -758,7 +759,7 @@ func (s *Stage) RecalculateCharacterStats(id EntityID, baseAttrs character.Chara
 		Resolve:   baseAttrs.Resolve,
 	}
 
-	attr := Set(s.ECS, id, attrCmp)
+	attr := ecs.Set(s.ECS, id, attrCmp)
 	if attr == nil {
 		return fmt.Errorf("failed to set attributes component for entity %v", id)
 	}
@@ -783,14 +784,14 @@ func (s *Stage) RandomPointInRadius(center Vec3, radius int32) Vec3 {
 	return s.ClampPosition(pt)
 }
 
-var spawnOriginLivingQuery = NewQuery(
-	Comp[SpawnOriginComponent](),
+var spawnOriginLivingQuery = ecs.NewQuery(
+	ecs.Comp[SpawnOriginComponent](),
 ).Without(
-	Comp[DeathComponent](),
+	ecs.Comp[DeathComponent](),
 )
 
-var respawnPendingQuery = NewQuery(
-	Comp[RespawnComponent](),
+var respawnPendingQuery = ecs.NewQuery(
+	ecs.Comp[RespawnComponent](),
 )
 
 func (s *Stage) CountLivingForSource(sourceIdx int) int32 {
@@ -799,7 +800,7 @@ func (s *Stage) CountLivingForSource(sourceIdx int) int32 {
 	}
 	var count int32
 	for id := range spawnOriginLivingQuery.Iter(s.ECS) {
-		if origin, ok := Get[SpawnOriginComponent](s.ECS, id); ok && origin.FromSpawnSource && origin.SourceIndex == sourceIdx {
+		if origin, ok := ecs.Get[SpawnOriginComponent](s.ECS, id); ok && origin.FromSpawnSource && origin.SourceIndex == sourceIdx {
 			count++
 		}
 	}
@@ -812,14 +813,14 @@ func (s *Stage) CountPendingRespawnsForSource(sourceIdx int) int32 {
 	}
 	var count int32
 	for id := range respawnPendingQuery.Iter(s.ECS) {
-		if rc, ok := Get[RespawnComponent](s.ECS, id); ok && rc.SourceIndex == sourceIdx {
+		if rc, ok := ecs.Get[RespawnComponent](s.ECS, id); ok && rc.SourceIndex == sourceIdx {
 			count++
 		}
 	}
 	return count
 }
 
-func (s *Stage) SpawnFromSource(sourceIdx int) (EntityID, error) {
+func (s *Stage) SpawnFromSource(sourceIdx int) (ecs.EntityID, error) {
 	if sourceIdx < 0 || sourceIdx >= len(s.SpawnSources) {
 		return uuid.Nil, fmt.Errorf("stage %s: spawn source index %d out of range", s.Slug, sourceIdx)
 	}
@@ -835,7 +836,7 @@ func (s *Stage) SpawnFromSource(sourceIdx int) (EntityID, error) {
 	loc := source.Locations[rand.IntN(len(source.Locations))]
 	spawnTr := NewTransform(s.RandomPointInRadius(loc, source.Radius))
 	entityID := s.SpawnEntity(uuid.New(), source.Name, archDef.Kind, source.Archetype, spawnTr)
-	Set(s.ECS, entityID, SpawnOriginComponent{
+	ecs.Set(s.ECS, entityID, SpawnOriginComponent{
 		Position:        loc,
 		Radius:          source.Radius,
 		FromSpawnSource: true,

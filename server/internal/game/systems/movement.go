@@ -3,16 +3,17 @@ package systems
 import (
 	"math"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
 
 const moveSubstepLen = 0.25
 
-var movingQuery = stage.NewQuery(
-	stage.Comp[stage.MovementComponent](),
-	stage.Comp[stage.Transform](),
+var movingQuery = ecs.NewQuery(
+	ecs.Comp[stage.MovementComponent](),
+	ecs.Comp[stage.Transform](),
 ).Without(
-	stage.Comp[stage.DeathComponent](),
+	ecs.Comp[stage.DeathComponent](),
 )
 
 type Movement struct{}
@@ -25,19 +26,19 @@ func (m *Movement) Name() string {
 	return "movement"
 }
 
-func (m *Movement) Move(s *stage.Stage, entityID stage.EntityID, x, z float64, targetY *float64) error {
+func (m *Movement) Move(s *stage.Stage, entityID ecs.EntityID, x, z float64, targetY *float64) error {
 	if s == nil || math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(z) || math.IsInf(z, 0) {
 		return stage.ErrCannotMove
 	}
 	if targetY != nil && (math.IsNaN(*targetY) || math.IsInf(*targetY, 0)) {
 		return stage.ErrCannotMove
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, entityID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, entityID) {
 		return stage.ErrCannotMove
 	}
 
-	tr, hasTr := stage.Get[stage.Transform](s.ECS, entityID)
-	mc, hasMove := stage.Get[stage.MovementComponent](s.ECS, entityID)
+	tr, hasTr := ecs.Get[stage.Transform](s.ECS, entityID)
+	mc, hasMove := ecs.Get[stage.MovementComponent](s.ECS, entityID)
 	if !hasTr || !hasMove || mc.Speed <= 0 {
 		return stage.ErrCannotMove
 	}
@@ -70,14 +71,14 @@ func (m *Movement) Move(s *stage.Stage, entityID stage.EntityID, x, z float64, t
 	return nil
 }
 
-func resolveEntitySurface(s *stage.Stage, entityID stage.EntityID, pos stage.Vec3) int {
-	if sc, ok := stage.Get[stage.TraversalSurfaceComponent](s.ECS, entityID); ok {
+func resolveEntitySurface(s *stage.Stage, entityID ecs.EntityID, pos stage.Vec3) int {
+	if sc, ok := ecs.Get[stage.TraversalSurfaceComponent](s.ECS, entityID); ok {
 		return sc.SurfaceID
 	}
 	if s.Traversal != nil {
 		py := pos.Y
 		if sid, _, ok := s.Traversal.ResolvePoint(pos.X, pos.Z, &py, 1.5); ok {
-			stage.Set(s.ECS, entityID, stage.TraversalSurfaceComponent{SurfaceID: sid})
+			ecs.Set(s.ECS, entityID, stage.TraversalSurfaceComponent{SurfaceID: sid})
 			return sid
 		}
 	}
@@ -90,11 +91,11 @@ func (m *Movement) Tick(s *stage.Stage, dt float64) {
 	}
 
 	for id := range movingQuery.Iter(s.ECS) {
-		mc, _ := stage.Get[stage.MovementComponent](s.ECS, id)
+		mc, _ := ecs.Get[stage.MovementComponent](s.ECS, id)
 		if mc.Speed <= 0 {
 			continue
 		}
-		tr, _ := stage.Get[stage.Transform](s.ECS, id)
+		tr, _ := ecs.Get[stage.Transform](s.ECS, id)
 
 		if len(mc.Waypoints) > 0 {
 			tickWaypoints(s, id, mc, tr, dt)
@@ -133,7 +134,7 @@ func (m *Movement) Tick(s *stage.Stage, dt float64) {
 	}
 }
 
-func tickWaypoints(s *stage.Stage, entityID stage.EntityID, mc *stage.MovementComponent, tr *stage.Transform, dt float64) {
+func tickWaypoints(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComponent, tr *stage.Transform, dt float64) {
 	remaining := mc.Speed * dt
 	for remaining > 0 && mc.NextWaypoint < len(mc.Waypoints) {
 		wp := mc.Waypoints[mc.NextWaypoint]
@@ -153,7 +154,7 @@ func tickWaypoints(s *stage.Stage, entityID stage.EntityID, mc *stage.MovementCo
 			if distXZ > 1e-5 {
 				tr.LookAt(tr.Position)
 			}
-			stage.Set(s.ECS, entityID, stage.TraversalSurfaceComponent{SurfaceID: wp.SurfaceID})
+			ecs.Set(s.ECS, entityID, stage.TraversalSurfaceComponent{SurfaceID: wp.SurfaceID})
 			remaining -= distXZ
 			mc.NextWaypoint++
 		} else {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -56,17 +57,17 @@ func (c *Consumable) Use(
 	if p == nil || p.EntityID == uuid.Nil || !s.ECS.HasEntity(p.EntityID) {
 		return ConsumableResult{}, nil, stage.ErrEntityNotFound
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, p.EntityID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, p.EntityID) {
 		return ConsumableResult{}, nil, ErrActorDead
 	}
 
-	health, hasHealth := stage.Get[stage.HealthComponent](s.ECS, p.EntityID)
+	health, hasHealth := ecs.Get[stage.HealthComponent](s.ECS, p.EntityID)
 	if hasHealth && health.IsDead() {
 		return ConsumableResult{}, nil, ErrActorDead
 	}
-	stamina, hasStamina := stage.Get[stage.StaminaComponent](s.ECS, p.EntityID)
+	stamina, hasStamina := ecs.Get[stage.StaminaComponent](s.ECS, p.EntityID)
 
-	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
+	inv, hasInv := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if !hasInv {
 		return ConsumableResult{}, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
@@ -87,7 +88,7 @@ func (c *Consumable) Use(
 	}
 
 	now := c.now()
-	prevCD, hadCD := stage.Get[stage.ConsumableCooldownComponent](s.ECS, p.EntityID)
+	prevCD, hadCD := ecs.Get[stage.ConsumableCooldownComponent](s.ECS, p.EntityID)
 	if hadCD && now.Before(prevCD.ReadyAt) {
 		return ConsumableResult{}, nil, ErrConsumableOnCooldown
 	}
@@ -137,7 +138,7 @@ func (c *Consumable) Use(
 	cdDur := time.Duration(def.Consumable.Cooldown)
 	if cdDur > 0 {
 		readyAt := now.Add(cdDur)
-		stage.Set(s.ECS, p.EntityID, stage.ConsumableCooldownComponent{ReadyAt: readyAt})
+		ecs.Set(s.ECS, p.EntityID, stage.ConsumableCooldownComponent{ReadyAt: readyAt})
 		p.ConsumableReadyAt = readyAt
 	}
 	p.Inventory = inv.Clone()
@@ -154,9 +155,9 @@ func (c *Consumable) Use(
 			p.Stamina = prevStamina
 		}
 		if hadCD {
-			stage.Set(s.ECS, p.EntityID, savedCD)
+			ecs.Set(s.ECS, p.EntityID, savedCD)
 		} else {
-			stage.Remove[stage.ConsumableCooldownComponent](s.ECS, p.EntityID)
+			ecs.Remove[stage.ConsumableCooldownComponent](s.ECS, p.EntityID)
 		}
 		p.ConsumableReadyAt = prevReadyAt
 	}

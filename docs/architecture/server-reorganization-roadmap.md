@@ -73,13 +73,13 @@ Pure same-package file splits with zero import churn, establishing the uniform d
 
 Extract the pure, zero-dependency ECS foundation into `server/internal/game/ecs` and migrate all callers directly (no permanent alias shims in `stage/`).
 
-- [ ] Create `server/internal/game/ecs/ecs.go` (`EntityID`, `Component`, `Store`, typed pools, `Set`/`Get`/`Has`/`Remove`, `Comp`, `Query`).
-- [ ] Move ECS unit tests into `server/internal/game/ecs/ecs_test.go`.
-- [ ] Remove `server/internal/game/stage/ecs.go`.
-- [ ] Update all references across `server/internal/game/stage/`, `server/internal/game/systems/`, and `server/internal/game/` from `stage.{EntityID,Component,Store,NewStore,Set,Get,Has,Remove,Comp,Query,NewQuery}` to `ecs.*`.
-- [ ] Verify zero remaining `stage.Get/Set/Has/Remove/NewQuery/Comp/Store/EntityID` references.
-- [ ] Verify: `cd server && go test -race ./internal/game/...`
-- [ ] Commit: `refactor(ecs): extract internal/game/ecs and migrate callers directly`
+- [x] Create `server/internal/game/ecs/ecs.go` (`EntityID`, `Component`, `Store`, typed pools, `Set`/`Get`/`Has`/`Remove`, `Comp`, `Query`).
+- [x] Move ECS unit tests into `server/internal/game/ecs/ecs_test.go`.
+- [x] Remove `server/internal/game/stage/ecs.go`.
+- [x] Update all references across `server/internal/game/stage/`, `server/internal/game/systems/`, and `server/internal/game/` from `stage.{EntityID,Component,Store,NewStore,Set,Get,Has,Remove,Comp,Query,NewQuery}` to `ecs.*`.
+- [x] Verify zero remaining `stage.Get/Set/Has/Remove/NewQuery/Comp/Store/EntityID` references.
+- [x] Verify: `cd server && go test -race ./internal/game/... ./internal/app/...`
+- [x] Commit: `refactor(ecs): extract internal/game/ecs and migrate callers directly`
 
 ---
 

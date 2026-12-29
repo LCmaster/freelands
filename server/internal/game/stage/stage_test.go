@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
@@ -17,48 +18,48 @@ import (
 )
 
 func TestStoreAndQuery(t *testing.T) {
-	store := stage.NewStore()
+	store := ecs.NewStore()
 
 	e1 := store.CreateEntity(uuid.Nil)
 	e2 := store.CreateEntity(uuid.Nil)
 	e3 := store.CreateEntity(uuid.Nil)
 
-	stage.Set(store, e1, stage.Transform{Position: stage.Vec3{X: 1}})
-	stage.Set(store, e1, stage.MovementComponent{Speed: 5})
+	ecs.Set(store, e1, stage.Transform{Position: stage.Vec3{X: 1}})
+	ecs.Set(store, e1, stage.MovementComponent{Speed: 5})
 
-	stage.Set(store, e2, stage.Transform{Position: stage.Vec3{X: 2}})
-	stage.Set(store, e2, stage.MovementComponent{Speed: 3})
-	stage.Set(store, e2, stage.DoorComponent{IsOpen: false})
+	ecs.Set(store, e2, stage.Transform{Position: stage.Vec3{X: 2}})
+	ecs.Set(store, e2, stage.MovementComponent{Speed: 3})
+	ecs.Set(store, e2, stage.DoorComponent{IsOpen: false})
 
-	stage.Set(store, e3, stage.Transform{Position: stage.Vec3{X: 3}})
+	ecs.Set(store, e3, stage.Transform{Position: stage.Vec3{X: 3}})
 
-	qMove := stage.NewQuery(stage.Comp[stage.MovementComponent](), stage.Comp[stage.Transform]())
+	qMove := ecs.NewQuery(ecs.Comp[stage.MovementComponent](), ecs.Comp[stage.Transform]())
 	gotMove := qMove.Collect(store)
 	if len(gotMove) != 2 || !slices.Contains(gotMove, e1) || !slices.Contains(gotMove, e2) {
 		t.Fatalf("expected [e1, e2], got %v", gotMove)
 	}
 
-	qMoveNoDoor := qMove.Without(stage.Comp[stage.DoorComponent]())
+	qMoveNoDoor := qMove.Without(ecs.Comp[stage.DoorComponent]())
 	gotNoDoor := qMoveNoDoor.Collect(store)
 	if len(gotNoDoor) != 1 || gotNoDoor[0] != e1 {
 		t.Fatalf("expected [e1], got %v", gotNoDoor)
 	}
 
 	// Query with an unregistered required component returns empty without panicking.
-	qMissing := stage.NewQuery(stage.Comp[stage.DialogueComponent]())
+	qMissing := ecs.NewQuery(ecs.Comp[stage.DialogueComponent]())
 	if got := qMissing.Collect(store); len(got) != 0 {
 		t.Fatalf("expected empty slice for missing component, got %v", got)
 	}
 
 	// Negative-only query falls back to all store entities.
-	qNoDialogue := stage.NewQuery().Without(stage.Comp[stage.DoorComponent]())
+	qNoDialogue := ecs.NewQuery().Without(ecs.Comp[stage.DoorComponent]())
 	gotFallback := qNoDialogue.Collect(store)
 	if len(gotFallback) != 2 || !slices.Contains(gotFallback, e1) || !slices.Contains(gotFallback, e3) {
 		t.Fatalf("expected [e1, e3], got %v", gotFallback)
 	}
 
-	stage.Remove[stage.MovementComponent](store, e1)
-	if stage.Has[stage.MovementComponent](store, e1) {
+	ecs.Remove[stage.MovementComponent](store, e1)
+	if ecs.Has[stage.MovementComponent](store, e1) {
 		t.Fatal("expected MovementComponent to be removed from e1")
 	}
 
@@ -154,7 +155,7 @@ func TestHierarchyWorldTransformAndLoadCatalog(t *testing.T) {
 		t.Fatalf("unexpected Inn Door world position: %+v", tr.Position)
 	}
 
-	portal, ok := stage.Get[stage.PortalComponent](town.ECS, doorID)
+	portal, ok := ecs.Get[stage.PortalComponent](town.ECS, doorID)
 	if !ok || portal.TargetStageID != inn.ID {
 		t.Fatalf("expected Inn Door portal to target inn (%s), got %+v", inn.ID, portal)
 	}
@@ -180,43 +181,43 @@ func TestInnCellarCatalogAndRatSpawns(t *testing.T) {
 	}
 
 	cellarDoorID := uuid.MustParse("22222222-0000-4000-8000-000000000006")
-	if stage.Has[stage.LockComponent](inn.ECS, cellarDoorID) {
+	if ecs.Has[stage.LockComponent](inn.ECS, cellarDoorID) {
 		t.Fatal("expected inn cellar door to be unlocked")
 	}
-	cellarPortal, ok := stage.Get[stage.PortalComponent](inn.ECS, cellarDoorID)
+	cellarPortal, ok := ecs.Get[stage.PortalComponent](inn.ECS, cellarDoorID)
 	if !ok || cellarPortal.TargetStageID != cellar.ID || cellarPortal.TargetSpawn != "stairs" {
 		t.Fatalf("expected inn cellar door portal to target inn_cellar stairs (%s), got %+v", cellar.ID, cellarPortal)
 	}
 
 	exitDoorID := uuid.MustParse("33333333-0000-4000-8000-000000000001")
-	exitPortal, ok := stage.Get[stage.PortalComponent](cellar.ECS, exitDoorID)
+	exitPortal, ok := ecs.Get[stage.PortalComponent](cellar.ECS, exitDoorID)
 	if !ok || exitPortal.TargetStageID != inn.ID || exitPortal.TargetSpawn != "cellar_entrance" {
 		t.Fatalf("expected cellar exit door portal to target inn cellar_entrance (%s), got %+v", inn.ID, exitPortal)
 	}
 
 	ratCount := 0
 	for id := range cellar.ECS.Entities() {
-		ident, ok := stage.Get[stage.IdentityComponent](cellar.ECS, id)
+		ident, ok := ecs.Get[stage.IdentityComponent](cellar.ECS, id)
 		if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID != "/creatures/wildlife/rat" {
 			continue
 		}
 		ratCount++
-		if !stage.Has[stage.AttackableComponent](cellar.ECS, id) {
+		if !ecs.Has[stage.AttackableComponent](cellar.ECS, id) {
 			t.Fatalf("expected rat %s to have AttackableComponent", id)
 		}
-		ic, ok := stage.Get[stage.InteractableComponent](cellar.ECS, id)
+		ic, ok := ecs.Get[stage.InteractableComponent](cellar.ECS, id)
 		if !ok || ic.Action != stage.ActionTargetAttack {
 			t.Fatalf("expected rat %s to have target.attack InteractableComponent, got %+v", id, ic)
 		}
-		hc, ok := stage.Get[stage.HealthComponent](cellar.ECS, id)
+		hc, ok := ecs.Get[stage.HealthComponent](cellar.ECS, id)
 		if !ok || hc.Current != 15 || hc.Maximum != 15 {
 			t.Fatalf("expected rat %s to have 15/15 health, got %+v", id, hc)
 		}
-		mc, ok := stage.Get[stage.MovementComponent](cellar.ECS, id)
+		mc, ok := ecs.Get[stage.MovementComponent](cellar.ECS, id)
 		if !ok || mc.Speed != 2.5 {
 			t.Fatalf("expected rat %s to have movement speed 2.5, got %+v", id, mc)
 		}
-		tr, ok := stage.Get[stage.Transform](cellar.ECS, id)
+		tr, ok := ecs.Get[stage.Transform](cellar.ECS, id)
 		if !ok || tr.Position.X < 0 || tr.Position.X > float64(cellar.Width) || tr.Position.Z < 0 || tr.Position.Z > float64(cellar.Height) {
 			t.Fatalf("expected rat %s inside stage bounds, got %+v", id, tr)
 		}
@@ -247,7 +248,7 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 
 	// Verify bidirectional portal linkage between town_skirt_forest and forest.
 	entranceID := uuid.MustParse("a83e9f21-0000-4000-8000-000000000001")
-	entrancePortal, ok := stage.Get[stage.PortalComponent](skirt.ECS, entranceID)
+	entrancePortal, ok := ecs.Get[stage.PortalComponent](skirt.ECS, entranceID)
 	if !ok || entrancePortal.TargetStageID != forest.ID {
 		t.Fatalf("expected town_skirt_forest portal to target forest (%s), got %+v", forest.ID, entrancePortal)
 	}
@@ -256,7 +257,7 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 	}
 
 	exitID := uuid.MustParse("44444444-0000-4000-8000-000000000001")
-	exitPortal, ok := stage.Get[stage.PortalComponent](forest.ECS, exitID)
+	exitPortal, ok := ecs.Get[stage.PortalComponent](forest.ECS, exitID)
 	if !ok || exitPortal.TargetStageID != skirt.ID {
 		t.Fatalf("expected forest exit portal to target town_skirt_forest (%s), got %+v", skirt.ID, exitPortal)
 	}
@@ -275,9 +276,9 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 		t.Fatalf("unexpected forest spawn source config: %+v", src)
 	}
 
-	var wolfIDs []stage.EntityID
+	var wolfIDs []ecs.EntityID
 	for id := range forest.ECS.Entities() {
-		ident, ok := stage.Get[stage.IdentityComponent](forest.ECS, id)
+		ident, ok := ecs.Get[stage.IdentityComponent](forest.ECS, id)
 		if !ok {
 			continue
 		}
@@ -293,38 +294,38 @@ func TestForestStageAndWolfSpawn(t *testing.T) {
 	}
 
 	wolfID := wolfIDs[0]
-	ident, _ := stage.Get[stage.IdentityComponent](forest.ECS, wolfID)
+	ident, _ := ecs.Get[stage.IdentityComponent](forest.ECS, wolfID)
 	if ident.ArchetypeID != "/creatures/wildlife/wolf" {
 		t.Fatalf("expected wolf archetype /creatures/wildlife/wolf, got %q", ident.ArchetypeID)
 	}
-	if !stage.Has[stage.AttackableComponent](forest.ECS, wolfID) {
+	if !ecs.Has[stage.AttackableComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf to have AttackableComponent")
 	}
-	ic, ok := stage.Get[stage.InteractableComponent](forest.ECS, wolfID)
+	ic, ok := ecs.Get[stage.InteractableComponent](forest.ECS, wolfID)
 	if !ok || ic.Action != stage.ActionTargetAttack {
 		t.Fatalf("expected wolf to have target.attack InteractableComponent, got %+v", ic)
 	}
-	hc, ok := stage.Get[stage.HealthComponent](forest.ECS, wolfID)
+	hc, ok := ecs.Get[stage.HealthComponent](forest.ECS, wolfID)
 	if !ok || hc.Current != 50 || hc.Maximum != 50 {
 		t.Fatalf("expected wolf 50/50 health, got %+v", hc)
 	}
-	mc, ok := stage.Get[stage.MovementComponent](forest.ECS, wolfID)
+	mc, ok := ecs.Get[stage.MovementComponent](forest.ECS, wolfID)
 	if !ok || mc.Speed != 4.5 {
 		t.Fatalf("expected wolf movement speed 4.5, got %+v", mc)
 	}
-	stats, ok := stage.Get[stage.AttackStatsComponent](forest.ECS, wolfID)
+	stats, ok := ecs.Get[stage.AttackStatsComponent](forest.ECS, wolfID)
 	if !ok || stats.Damage != 8 || stats.Range != 2.2 || time.Duration(stats.Cooldown) != 1200*time.Millisecond {
 		t.Fatalf("expected wolf AttackStatsComponent (damage=8, range=2.2, cooldown=1.2s), got %+v", stats)
 	}
-	beh, ok := stage.Get[stage.AIBehaviorComponent](forest.ECS, wolfID)
+	beh, ok := ecs.Get[stage.AIBehaviorComponent](forest.ECS, wolfID)
 	if !ok || beh.Behavior != stage.AIBehaviorAggressive || beh.DetectionRange != 8 || beh.LeashRange != 16 {
 		t.Fatalf("expected wolf AIBehaviorComponent (aggressive, detection=8, leash=16), got %+v", beh)
 	}
-	st, ok := stage.Get[stage.AIStateComponent](forest.ECS, wolfID)
+	st, ok := ecs.Get[stage.AIStateComponent](forest.ECS, wolfID)
 	if !ok || st.State != stage.AIStateIdle {
 		t.Fatalf("expected wolf AIStateIdle, got %+v", st)
 	}
-	if origin, ok := stage.Get[stage.SpawnOriginComponent](forest.ECS, wolfID); !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 {
+	if origin, ok := ecs.Get[stage.SpawnOriginComponent](forest.ECS, wolfID); !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 {
 		t.Fatalf("expected wolf valid SpawnOriginComponent, got %+v", origin)
 	}
 }
@@ -351,13 +352,13 @@ func TestPopulateAttachesSpawnOriginAndRespectsBounds(t *testing.T) {
 
 		checked := 0
 		for id := range s.ECS.Entities() {
-			ident, ok := stage.Get[stage.IdentityComponent](s.ECS, id)
+			ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, id)
 			if !ok || ident.Kind != stage.EntityCreature {
 				continue
 			}
 			checked++
 
-			origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, id)
+			origin, ok := ecs.Get[stage.SpawnOriginComponent](s.ECS, id)
 			if !ok {
 				t.Fatalf("%s: expected SpawnOriginComponent on creature %s", slug, id)
 			}
@@ -378,7 +379,7 @@ func TestPopulateAttachesSpawnOriginAndRespectsBounds(t *testing.T) {
 				t.Fatalf("%s: SpawnOrigin.Position %v not in source.Locations %v", slug, origin.Position, source.Locations)
 			}
 
-			tr, ok := stage.Get[stage.Transform](s.ECS, id)
+			tr, ok := ecs.Get[stage.Transform](s.ECS, id)
 			if !ok {
 				t.Fatalf("%s: missing Transform on creature %s", slug, id)
 			}
@@ -408,7 +409,7 @@ func TestAddAndRemovePlayerEntityLifecycle(t *testing.T) {
 		SpawnPoints: map[stage.SpawnPointID]stage.Transform{
 			stage.DefaultSpawnPoint: {Position: stage.Vec3{X: 10, Z: 10}},
 		},
-		ECS:    stage.NewStore(),
+		ECS:    ecs.NewStore(),
 		Events: stage.NewEventBus(),
 	}
 
@@ -510,7 +511,7 @@ func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 		Health:    stage.HealthComponent{Current: 0, Maximum: 125},
 	}
 	eid := s.AddPlayer(deadPlayer, stage.DefaultSpawnPoint)
-	attr, ok := stage.Get[stage.AttributesComponent](s.ECS, eid)
+	attr, ok := ecs.Get[stage.AttributesComponent](s.ECS, eid)
 	if !ok ||
 		attr.Vigor != ch.Attributes.Vigor ||
 		attr.Might != ch.Attributes.Might ||
@@ -519,7 +520,7 @@ func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 		attr.Resolve != ch.Attributes.Resolve {
 		t.Fatalf("expected AttributesComponent %+v on AddPlayer, got %+v ok=%v", ch.Attributes, attr, ok)
 	}
-	hc, ok := stage.Get[stage.HealthComponent](s.ECS, eid)
+	hc, ok := ecs.Get[stage.HealthComponent](s.ECS, eid)
 	if !ok || hc.Current != 125 || hc.Maximum != 125 {
 		t.Fatalf("expected restored ECS health 125/125 on dead AddPlayer, got %+v ok=%v", hc, ok)
 	}
@@ -527,11 +528,11 @@ func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 		t.Fatalf("expected restored Player.Health 125/125, got %+v", deadPlayer.Health)
 	}
 	// Vigor 15 -> stamina 110 (+11/s); Resolve 13 -> focus 112 (+2.8/s).
-	sc, ok := stage.Get[stage.StaminaComponent](s.ECS, eid)
+	sc, ok := ecs.Get[stage.StaminaComponent](s.ECS, eid)
 	if !ok || sc.Current != 110 || sc.Maximum != 110 || math.Abs(sc.Regen-11.0) > 1e-9 {
 		t.Fatalf("expected ECS stamina 110/110 regen 11 on AddPlayer, got %+v ok=%v", sc, ok)
 	}
-	fc, ok := stage.Get[stage.FocusComponent](s.ECS, eid)
+	fc, ok := ecs.Get[stage.FocusComponent](s.ECS, eid)
 	if !ok || fc.Current != 112 || fc.Maximum != 112 || math.Abs(fc.Regen-2.8) > 1e-9 {
 		t.Fatalf("expected ECS focus 112/112 regen 2.8 on AddPlayer, got %+v ok=%v", fc, ok)
 	}
@@ -543,7 +544,7 @@ func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 	s.RemovePlayer(ch.ID)
 	deadPlayer.Health = stage.HealthComponent{Current: 60, Maximum: 125}
 	eid2 := s.AddPlayer(deadPlayer, stage.DefaultSpawnPoint)
-	hc2, ok := stage.Get[stage.HealthComponent](s.ECS, eid2)
+	hc2, ok := ecs.Get[stage.HealthComponent](s.ECS, eid2)
 	if !ok || hc2.Current != 60 || hc2.Maximum != 125 {
 		t.Fatalf("expected living partial health 60/125 preserved on AddPlayer, got %+v ok=%v", hc2, ok)
 	}
@@ -553,8 +554,8 @@ func TestDerivedResourcesAndAddPlayerHealthLifecycle(t *testing.T) {
 	deadPlayer.Stamina = stage.StaminaComponent{Current: 40, Maximum: 110, Regen: 11}
 	deadPlayer.Focus = stage.FocusComponent{Current: 0, Maximum: 112, Regen: 2.8}
 	eid3 := s.AddPlayer(deadPlayer, stage.DefaultSpawnPoint)
-	sc3, _ := stage.Get[stage.StaminaComponent](s.ECS, eid3)
-	fc3, _ := stage.Get[stage.FocusComponent](s.ECS, eid3)
+	sc3, _ := ecs.Get[stage.StaminaComponent](s.ECS, eid3)
+	fc3, _ := ecs.Get[stage.FocusComponent](s.ECS, eid3)
 	if sc3.Current != 40 || sc3.Maximum != 110 || fc3.Current != 0 || fc3.Maximum != 112 {
 		t.Fatalf("expected stamina 40/110 and focus 0/112 preserved, got %+v / %+v", sc3, fc3)
 	}
@@ -593,21 +594,21 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	// Living player relocation preserves damaged health and movement path.
 	damaged := stage.HealthComponent{Current: 70, Maximum: 125}
 	p.Health = damaged
-	stage.Set(s.ECS, eid, damaged)
-	stage.Set(s.ECS, eid, stage.MovementComponent{Speed: 6.5, Path: []stage.Vec3{{X: 1, Z: 1}}})
+	ecs.Set(s.ECS, eid, damaged)
+	ecs.Set(s.ECS, eid, stage.MovementComponent{Speed: 6.5, Path: []stage.Vec3{{X: 1, Z: 1}}})
 
 	if err := s.RespawnPlayer(p, "alt"); err != nil {
 		t.Fatalf("living RespawnPlayer failed: %v", err)
 	}
-	tr, _ := stage.Get[stage.Transform](s.ECS, eid)
+	tr, _ := ecs.Get[stage.Transform](s.ECS, eid)
 	if tr.Position.X != 25 || tr.Position.Z != 30 {
 		t.Fatalf("expected living relocation to (25, 30), got %+v", tr.Position)
 	}
-	hc, _ := stage.Get[stage.HealthComponent](s.ECS, eid)
+	hc, _ := ecs.Get[stage.HealthComponent](s.ECS, eid)
 	if hc.Current != 70 || hc.Maximum != 125 || p.Health.Current != 70 {
 		t.Fatalf("expected living relocation not to restore health, got ecs=%+v player=%+v", hc, p.Health)
 	}
-	mc, _ := stage.Get[stage.MovementComponent](s.ECS, eid)
+	mc, _ := ecs.Get[stage.MovementComponent](s.ECS, eid)
 	if mc.Speed != 6.5 || len(mc.Path) != 1 {
 		t.Fatalf("expected living relocation to preserve movement component, got %+v", mc)
 	}
@@ -615,11 +616,11 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	// Dead player respawn preserves EntityID, relocates, resets movement, restores health, recalculates attributes, removes DeathComponent.
 	zeroHP := stage.HealthComponent{Current: 0, Maximum: 125}
 	p.Health = zeroHP
-	stage.Set(s.ECS, eid, zeroHP)
-	stage.Set(s.ECS, eid, stage.AttributesComponent{})
-	stage.Set(s.ECS, eid, stage.StaminaComponent{Current: 0, Maximum: 110})
-	stage.Set(s.ECS, eid, stage.FocusComponent{Current: 0, Maximum: 112})
-	stage.Set(s.ECS, eid, stage.DeathComponent{SpawnPoint: stage.DefaultSpawnPoint})
+	ecs.Set(s.ECS, eid, zeroHP)
+	ecs.Set(s.ECS, eid, stage.AttributesComponent{})
+	ecs.Set(s.ECS, eid, stage.StaminaComponent{Current: 0, Maximum: 110})
+	ecs.Set(s.ECS, eid, stage.FocusComponent{Current: 0, Maximum: 112})
+	ecs.Set(s.ECS, eid, stage.DeathComponent{SpawnPoint: stage.DefaultSpawnPoint})
 
 	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err != nil {
 		t.Fatalf("dead RespawnPlayer failed: %v", err)
@@ -627,14 +628,14 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 	if p.EntityID != eid {
 		t.Fatalf("expected EntityID %s preserved, got %s", eid, p.EntityID)
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, eid) {
+	if ecs.Has[stage.DeathComponent](s.ECS, eid) {
 		t.Fatal("expected DeathComponent removed after RespawnPlayer")
 	}
-	tr, _ = stage.Get[stage.Transform](s.ECS, eid)
+	tr, _ = ecs.Get[stage.Transform](s.ECS, eid)
 	if tr.Position.X != 5 || tr.Position.Z != 5 {
 		t.Fatalf("expected dead respawn at (5, 5), got %+v", tr.Position)
 	}
-	attr, ok := stage.Get[stage.AttributesComponent](s.ECS, eid)
+	attr, ok := ecs.Get[stage.AttributesComponent](s.ECS, eid)
 	if !ok ||
 		attr.Vigor != ch.Attributes.Vigor ||
 		attr.Might != ch.Attributes.Might ||
@@ -643,25 +644,25 @@ func TestRespawnPlayerDeadLivingAndErrors(t *testing.T) {
 		attr.Resolve != ch.Attributes.Resolve {
 		t.Fatalf("expected AttributesComponent restored to %+v on dead RespawnPlayer, got %+v ok=%v", ch.Attributes, attr, ok)
 	}
-	hc, _ = stage.Get[stage.HealthComponent](s.ECS, eid)
+	hc, _ = ecs.Get[stage.HealthComponent](s.ECS, eid)
 	if hc.Current != 125 || hc.Maximum != 125 || p.Health.Current != 125 || p.Health.Maximum != 125 {
 		t.Fatalf("expected health restored to 125/125, got ecs=%+v player=%+v", hc, p.Health)
 	}
-	sc, _ := stage.Get[stage.StaminaComponent](s.ECS, eid)
+	sc, _ := ecs.Get[stage.StaminaComponent](s.ECS, eid)
 	if sc.Current != 110 || sc.Maximum != 110 || p.Stamina.Current != 110 {
 		t.Fatalf("expected stamina restored to 110/110 on dead RespawnPlayer, got ecs=%+v player=%+v", sc, p.Stamina)
 	}
-	fc, _ := stage.Get[stage.FocusComponent](s.ECS, eid)
+	fc, _ := ecs.Get[stage.FocusComponent](s.ECS, eid)
 	if fc.Current != 112 || fc.Maximum != 112 || p.Focus.Current != 112 {
 		t.Fatalf("expected focus restored to 112/112 on dead RespawnPlayer, got ecs=%+v player=%+v", fc, p.Focus)
 	}
-	mc, _ = stage.Get[stage.MovementComponent](s.ECS, eid)
+	mc, _ = ecs.Get[stage.MovementComponent](s.ECS, eid)
 	if mc.Speed != 6.5 || len(mc.Path) != 0 || mc.NextWaypoint != 0 {
 		t.Fatalf("expected movement path cleared while keeping speed, got %+v", mc)
 	}
 
 	// Missing transform error case.
-	stage.Remove[stage.Transform](s.ECS, eid)
+	ecs.Remove[stage.Transform](s.ECS, eid)
 	if err := s.RespawnPlayer(p, stage.DefaultSpawnPoint); err == nil {
 		t.Fatal("expected error when player entity transform is missing")
 	}
@@ -683,38 +684,38 @@ func TestOutfitterStageLoadsWorldItems(t *testing.T) {
 	}
 
 	daggerEntityID := uuid.MustParse("55555555-0000-4000-8000-000000000007")
-	daggerIdent, ok := stage.Get[stage.IdentityComponent](outfitter.ECS, daggerEntityID)
+	daggerIdent, ok := ecs.Get[stage.IdentityComponent](outfitter.ECS, daggerEntityID)
 	if !ok {
 		t.Fatalf("expected dagger entity %s to have IdentityComponent", daggerEntityID)
 	}
 	if daggerIdent.Kind != stage.EntityItem || daggerIdent.Name != "Rusty Dagger" || daggerIdent.ArchetypeID != "" {
 		t.Fatalf("unexpected dagger IdentityComponent: %+v", daggerIdent)
 	}
-	daggerItem, ok := stage.Get[stage.ItemComponent](outfitter.ECS, daggerEntityID)
+	daggerItem, ok := ecs.Get[stage.ItemComponent](outfitter.ECS, daggerEntityID)
 	if !ok {
 		t.Fatalf("expected dagger entity %s to have ItemComponent", daggerEntityID)
 	}
 	if !daggerItem.Entry.InstanceID.IsNil() || daggerItem.Entry.DefinitionID != "/weapons/rusty_dagger" || daggerItem.Entry.Quantity != 1 {
 		t.Fatalf("unexpected dagger ItemComponent: %+v", daggerItem)
 	}
-	daggerInteract, ok := stage.Get[stage.InteractableComponent](outfitter.ECS, daggerEntityID)
+	daggerInteract, ok := ecs.Get[stage.InteractableComponent](outfitter.ECS, daggerEntityID)
 	if !ok || daggerInteract.Action != stage.ActionItemPickup || daggerInteract.Label != "Pick up Rusty Dagger" {
 		t.Fatalf("unexpected dagger InteractableComponent: %+v ok=%v", daggerInteract, ok)
 	}
 
 	capEntityID := uuid.MustParse("55555555-0000-4000-8000-000000000008")
-	capIdent, ok := stage.Get[stage.IdentityComponent](outfitter.ECS, capEntityID)
+	capIdent, ok := ecs.Get[stage.IdentityComponent](outfitter.ECS, capEntityID)
 	if !ok {
 		t.Fatalf("expected cap entity %s to have IdentityComponent", capEntityID)
 	}
 	if capIdent.Kind != stage.EntityItem || capIdent.Name != "Leather Cap" {
 		t.Fatalf("unexpected cap IdentityComponent: %+v", capIdent)
 	}
-	capItem, ok := stage.Get[stage.ItemComponent](outfitter.ECS, capEntityID)
+	capItem, ok := ecs.Get[stage.ItemComponent](outfitter.ECS, capEntityID)
 	if !ok || !capItem.Entry.InstanceID.IsNil() || capItem.Entry.DefinitionID != "/armor/leather_cap" || capItem.Entry.Quantity != 1 {
 		t.Fatalf("unexpected cap ItemComponent: %+v ok=%v", capItem, ok)
 	}
-	if stage.Has[stage.InteractableComponent](outfitter.ECS, capEntityID) {
+	if ecs.Has[stage.InteractableComponent](outfitter.ECS, capEntityID) {
 		t.Fatal("expected display cap item not to have InteractableComponent")
 	}
 }
@@ -787,11 +788,11 @@ func TestStageLoadItemOverridesAndParenting(t *testing.T) {
 	}
 
 	itemID := uuid.MustParse("22222222-2222-4222-8222-222222222222")
-	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, itemID)
+	ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, itemID)
 	if !ok || ident.Kind != stage.EntityItem || ident.Name != "Herb Bundle" {
 		t.Fatalf("unexpected item IdentityComponent: %+v ok=%v", ident, ok)
 	}
-	comp, ok := stage.Get[stage.ItemComponent](s.ECS, itemID)
+	comp, ok := ecs.Get[stage.ItemComponent](s.ECS, itemID)
 	if !ok || comp.Entry.DefinitionID != "/materials/bundle" || comp.Entry.Quantity != 3 || !comp.Entry.InstanceID.IsNil() {
 		t.Fatalf("unexpected ItemComponent: %+v ok=%v", comp, ok)
 	}
@@ -915,7 +916,7 @@ func TestAddPlayerAttachesDisciplinesComponent(t *testing.T) {
 		t.Fatal("AddPlayer returned nil entity ID")
 	}
 
-	got, ok := stage.Get[stage.DisciplinesComponent](s.ECS, entityID)
+	got, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, entityID)
 	if !ok {
 		t.Fatal("expected DisciplinesComponent to be attached to player entity")
 	}

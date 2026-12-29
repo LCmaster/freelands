@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/LCmaster/freelands/server/internal/dialogue"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/quest"
 	"github.com/google/uuid"
@@ -33,7 +34,7 @@ type ActiveDialogueSession struct {
 
 type DialogueView struct {
 	SessionID   string
-	NPCEntityID stage.EntityID
+	NPCEntityID ecs.EntityID
 	NPCName     string
 	NodeID      string
 	Text        string
@@ -76,7 +77,7 @@ func (e playerQuestEvaluator) IsQuestCompleted(questID string) bool {
 	return e.questSys.IsCompleted(e.stage, e.player, quest.QuestID(questID))
 }
 
-func findPlayerByEntity(s *stage.Stage, entityID stage.EntityID) *stage.Player {
+func findPlayerByEntity(s *stage.Stage, entityID ecs.EntityID) *stage.Player {
 	if s == nil || entityID == uuid.Nil {
 		return nil
 	}
@@ -88,10 +89,10 @@ func findPlayerByEntity(s *stage.Stage, entityID stage.EntityID) *stage.Player {
 	return nil
 }
 
-func (d *Dialogue) evalContextForActor(s *stage.Stage, actorID stage.EntityID) dialogue.EvalContext {
+func (d *Dialogue) evalContextForActor(s *stage.Stage, actorID ecs.EntityID) dialogue.EvalContext {
 	var ctx dialogue.EvalContext
 	if s != nil && s.ECS != nil {
-		if discCmp, ok := stage.Get[stage.DisciplinesComponent](s.ECS, actorID); ok {
+		if discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, actorID); ok {
 			ctx.Disciplines = discCmp.Disciplines
 		}
 	}
@@ -107,26 +108,26 @@ func (d *Dialogue) evalContextForActor(s *stage.Stage, actorID stage.EntityID) d
 	return ctx
 }
 
-func resolveNPCName(s *stage.Stage, npcID stage.EntityID) string {
+func resolveNPCName(s *stage.Stage, npcID ecs.EntityID) string {
 	if s != nil && s.ECS != nil {
-		if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, npcID); ok && ident.Name != "" {
+		if ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, npcID); ok && ident.Name != "" {
 			return ident.Name
 		}
 	}
 	return "NPC"
 }
 
-func (d *Dialogue) Start(s *stage.Stage, actorID, targetID stage.EntityID) (*ActiveDialogueSession, DialogueView, error) {
+func (d *Dialogue) Start(s *stage.Stage, actorID, targetID ecs.EntityID) (*ActiveDialogueSession, DialogueView, error) {
 	if d == nil || d.catalog == nil {
 		return nil, DialogueView{}, fmt.Errorf("%w: dialogue catalog unavailable", stage.ErrNotInteractable)
 	}
 	if err := s.ResolveInteractable(actorID, targetID, stage.ActionNPCTalk); err != nil {
 		return nil, DialogueView{}, err
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, targetID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, targetID) {
 		return nil, DialogueView{}, fmt.Errorf("%w: target is dead", stage.ErrNotInteractable)
 	}
-	dlgCmp, hasDialogue := stage.Get[stage.DialogueComponent](s.ECS, targetID)
+	dlgCmp, hasDialogue := ecs.Get[stage.DialogueComponent](s.ECS, targetID)
 	if !hasDialogue || dlgCmp.DialogueID == "" {
 		return nil, DialogueView{}, fmt.Errorf("%w: target has nothing to say", stage.ErrNotInteractable)
 	}
@@ -177,10 +178,10 @@ type DialogueChooseResult struct {
 // exists on the current node with its condition satisfied against current authoritative state.
 func (d *Dialogue) ValidateChoice(
 	s *stage.Stage,
-	actorID stage.EntityID,
+	actorID ecs.EntityID,
 	active *ActiveDialogueSession,
 	sessionID string,
-	npcID stage.EntityID,
+	npcID ecs.EntityID,
 	nodeID, responseID string,
 ) (dialogue.Response, error) {
 	if active == nil {
@@ -195,10 +196,10 @@ func (d *Dialogue) ValidateChoice(
 	if err := s.ResolveInteractable(actorID, npcID, stage.ActionNPCTalk); err != nil {
 		return dialogue.Response{}, err
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, npcID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, npcID) {
 		return dialogue.Response{}, fmt.Errorf("%w: target is dead", stage.ErrNotInteractable)
 	}
-	dlgCmp, hasDialogue := stage.Get[stage.DialogueComponent](s.ECS, npcID)
+	dlgCmp, hasDialogue := ecs.Get[stage.DialogueComponent](s.ECS, npcID)
 	if !hasDialogue || dlgCmp.DialogueID != active.DialogueID {
 		return dialogue.Response{}, fmt.Errorf("%w: target dialogue changed", stage.ErrNotInteractable)
 	}
@@ -219,9 +220,9 @@ func (d *Dialogue) ValidateChoice(
 // evaluation context so post-action quest/inventory state is reflected in the next node.
 func (d *Dialogue) AdvanceChoice(
 	s *stage.Stage,
-	actorID stage.EntityID,
+	actorID ecs.EntityID,
 	active *ActiveDialogueSession,
-	npcID stage.EntityID,
+	npcID ecs.EntityID,
 	resp dialogue.Response,
 ) (DialogueChooseResult, error) {
 	if active == nil {
@@ -290,10 +291,10 @@ func (d *Dialogue) AdvanceChoice(
 
 func (d *Dialogue) Choose(
 	s *stage.Stage,
-	actorID stage.EntityID,
+	actorID ecs.EntityID,
 	active *ActiveDialogueSession,
 	sessionID string,
-	npcID stage.EntityID,
+	npcID ecs.EntityID,
 	nodeID, responseID string,
 ) (DialogueChooseResult, error) {
 	resp, err := d.ValidateChoice(s, actorID, active, sessionID, npcID, nodeID, responseID)
@@ -304,7 +305,7 @@ func (d *Dialogue) Choose(
 }
 
 // RefreshView re-evaluates available responses for the active session's current node.
-func (d *Dialogue) RefreshView(s *stage.Stage, actorID stage.EntityID, active *ActiveDialogueSession) (DialogueView, bool) {
+func (d *Dialogue) RefreshView(s *stage.Stage, actorID ecs.EntityID, active *ActiveDialogueSession) (DialogueView, bool) {
 	if d == nil || d.catalog == nil || active == nil {
 		return DialogueView{}, false
 	}
@@ -335,7 +336,7 @@ func (d *Dialogue) RefreshView(s *stage.Stage, actorID stage.EntityID, active *A
 	}, true
 }
 
-func (d *Dialogue) ValidateActive(s *stage.Stage, actorID stage.EntityID, active *ActiveDialogueSession) (string, bool) {
+func (d *Dialogue) ValidateActive(s *stage.Stage, actorID ecs.EntityID, active *ActiveDialogueSession) (string, bool) {
 	if active == nil {
 		return "", true
 	}
@@ -346,10 +347,10 @@ func (d *Dialogue) ValidateActive(s *stage.Stage, actorID stage.EntityID, active
 	if err != nil || npcID == uuid.Nil || !s.ECS.HasEntity(npcID) {
 		return DialogueEndInvalidTarget, false
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, npcID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, npcID) {
 		return DialogueEndInvalidTarget, false
 	}
-	dlgCmp, hasDialogue := stage.Get[stage.DialogueComponent](s.ECS, npcID)
+	dlgCmp, hasDialogue := ecs.Get[stage.DialogueComponent](s.ECS, npcID)
 	if !hasDialogue || dlgCmp.DialogueID != active.DialogueID {
 		return DialogueEndInvalidTarget, false
 	}

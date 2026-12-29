@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 )
@@ -94,7 +95,7 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 		}
 	}
 	entityCount := 0
-	for id := range stage.NewQuery(stage.Comp[stage.IdentityComponent]()).Iter(coastal.ECS) {
+	for id := range ecs.NewQuery(ecs.Comp[stage.IdentityComponent]()).Iter(coastal.ECS) {
 		entityCount++
 		tr, ok := coastal.WorldTransform(id)
 		if !ok {

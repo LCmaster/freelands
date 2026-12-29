@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
@@ -16,7 +17,7 @@ func TestNPCRoutine_DialoguePausesAndResumesIntegration(t *testing.T) {
 	g.npcRoutineSys.SetClock(func() time.Time { return now })
 
 	informantID := uuid.MustParse("11111111-0000-4000-8000-000000000010")
-	infTr, ok := stage.Get[stage.Transform](s.ECS, informantID)
+	infTr, ok := ecs.Get[stage.Transform](s.ECS, informantID)
 	if !ok {
 		t.Fatal("missing informant entity")
 	}
@@ -35,8 +36,8 @@ func TestNPCRoutine_DialoguePausesAndResumesIntegration(t *testing.T) {
 		t.Fatalf("BuildAIWorld: %v", err)
 	}
 	s.AI = aiWorld
-	stage.Set(s.ECS, informantID, stage.MovementComponent{Speed: 2.5})
-	stage.Set(s.ECS, informantID, stage.NPCRoutineComponent{
+	ecs.Set(s.ECS, informantID, stage.MovementComponent{Speed: 2.5})
+	ecs.Set(s.ECS, informantID, stage.NPCRoutineComponent{
 		Mode:       stage.NPCRoutinePatrol,
 		RouteID:    "test_patrol",
 		PauseGrace: stage.Duration(2 * time.Second),
@@ -110,8 +111,8 @@ func TestNPCRoutine_DisconnectReleasesLocksAndEmptyStageSleeps(t *testing.T) {
 	npcID := uuid.New()
 	npcStart := stage.Vec3{X: 10, Y: 0, Z: 10}
 	s.SpawnEntity(npcID, "MerchantTest", stage.EntityNPC, "/characters/humanoids/townsfolk/market_merchant", stage.NewTransform(npcStart))
-	stage.Set(s.ECS, npcID, stage.MovementComponent{Speed: 2.5})
-	stage.Set(s.ECS, npcID, stage.NPCRoutineComponent{
+	ecs.Set(s.ECS, npcID, stage.MovementComponent{Speed: 2.5})
+	ecs.Set(s.ECS, npcID, stage.NPCRoutineComponent{
 		Mode:       stage.NPCRoutineLocalShift,
 		HomeRadius: 4.0,
 		PauseGrace: stage.Duration(1 * time.Second),
@@ -121,7 +122,7 @@ func TestNPCRoutine_DisconnectReleasesLocksAndEmptyStageSleeps(t *testing.T) {
 	g.npcRoutineSys.RefreshTimedLock(s, npcID, sess.player.EntityID, systems.MerchantPauseDuration)
 	g.cleanupCombatForDepartedPlayer(s, sess.player.EntityID, nil)
 
-	lock, ok := stage.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)
+	lock, ok := ecs.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)
 	if ok && lock.HasActiveLocks(now) {
 		t.Fatalf("expected departing player lock to be released immediately")
 	}
@@ -131,7 +132,7 @@ func TestNPCRoutine_DisconnectReleasesLocksAndEmptyStageSleeps(t *testing.T) {
 	if s.IsActive() {
 		t.Fatal("expected stage to be inactive with 0 players")
 	}
-	npcTr, _ := stage.Get[stage.Transform](s.ECS, npcID)
+	npcTr, _ := ecs.Get[stage.Transform](s.ECS, npcID)
 	for i := 0; i < 60; i++ {
 		now = now.Add(100 * time.Millisecond)
 		g.step(0.1)

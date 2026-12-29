@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/LCmaster/freelands/server/internal/item"
@@ -53,7 +54,7 @@ func TestMovementCoastalMultiTierAndObstacles(t *testing.T) {
 	for range 300 {
 		move.Tick(s, 0.05)
 	}
-	tr, _ := stage.Get[stage.Transform](s.ECS, eid)
+	tr, _ := ecs.Get[stage.Transform](s.ECS, eid)
 	if math.Abs(tr.Position.Y-6.0) > 0.05 {
 		t.Fatalf("expected player on Tier 3 (Y=6.0), got pos=%+v", tr.Position)
 	}
@@ -68,12 +69,12 @@ func TestMovementCoastalMultiTierAndObstacles(t *testing.T) {
 	}
 	for range 400 {
 		move.Tick(s, 0.05)
-		cur, _ := stage.Get[stage.Transform](s.ECS, eid)
+		cur, _ := ecs.Get[stage.Transform](s.ECS, eid)
 		if blocked, _ := s.Collision.CheckCylinder(cur.Position, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
 			t.Fatalf("player clipped into static collider at %+v", cur.Position)
 		}
 	}
-	tr, _ = stage.Get[stage.Transform](s.ECS, eid)
+	tr, _ = ecs.Get[stage.Transform](s.ECS, eid)
 	if math.Abs(tr.Position.Y-3.0) > 0.05 {
 		t.Fatalf("expected player back on Tier 2 (Y=3.0), got %+v", tr.Position)
 	}
@@ -85,12 +86,12 @@ func TestMovementCoastalMultiTierAndObstacles(t *testing.T) {
 	}
 	for range 600 {
 		move.Tick(s, 0.05)
-		cur, _ := stage.Get[stage.Transform](s.ECS, eid)
+		cur, _ := ecs.Get[stage.Transform](s.ECS, eid)
 		if blocked, _ := s.Collision.CheckCylinder(cur.Position, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
 			t.Fatalf("player clipped into static collider en route to pier at %+v", cur.Position)
 		}
 	}
-	tr, _ = stage.Get[stage.Transform](s.ECS, eid)
+	tr, _ = ecs.Get[stage.Transform](s.ECS, eid)
 	if tr.Position.Y > -0.2 {
 		t.Fatalf("expected player on Harbor Pier (Y <= -0.2), got %+v", tr.Position)
 	}

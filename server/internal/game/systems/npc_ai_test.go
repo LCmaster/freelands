@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
 	"github.com/google/uuid"
@@ -22,15 +23,15 @@ func newTestStageWithAI(t *testing.T, pois map[string]stage.PointOfInterestDef, 
 	return s
 }
 
-func spawnTestNPC(s *stage.Stage, pos stage.Vec3, speed float64, routine stage.NPCRoutineComponent) stage.EntityID {
+func spawnTestNPC(s *stage.Stage, pos stage.Vec3, speed float64, routine stage.NPCRoutineComponent) ecs.EntityID {
 	id := uuid.New()
 	s.SpawnEntity(id, "NPC", stage.EntityNPC, "/characters/humanoids/townsfolk/town_civilian", stage.NewTransform(pos))
-	stage.Set(s.ECS, id, stage.MovementComponent{Speed: speed})
-	stage.Set(s.ECS, id, routine)
+	ecs.Set(s.ECS, id, stage.MovementComponent{Speed: speed})
+	ecs.Set(s.ECS, id, routine)
 	return id
 }
 
-func spawnTestPlayer(s *stage.Stage, pos stage.Vec3) stage.EntityID {
+func spawnTestPlayer(s *stage.Stage, pos stage.Vec3) ecs.EntityID {
 	id := uuid.New()
 	s.SpawnEntity(id, "Player", stage.EntityPlayer, "", stage.NewTransform(pos))
 	return id
@@ -87,8 +88,8 @@ func TestNPCRoutine_PatrolLoopAndPingPong(t *testing.T) {
 	visitedPP := make(map[int]bool)
 	for i := 0; i < 160; i++ {
 		stepTicks(s, &now, ai, mv, 1, 0.1)
-		rl, _ := stage.Get[stage.NPCRoutineComponent](s.ECS, loopNPC)
-		rp, _ := stage.Get[stage.NPCRoutineComponent](s.ECS, ppNPC)
+		rl, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, loopNPC)
+		rp, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, ppNPC)
 		visitedLoop[rl.RouteIndex] = true
 		visitedPP[rp.RouteIndex] = true
 	}
@@ -128,8 +129,8 @@ func TestNPCRoutine_POIRoamCapacityAndLastPOI(t *testing.T) {
 	})
 
 	stepTicks(s, &now, ai, mv, 40, 0.1)
-	r1, _ := stage.Get[stage.NPCRoutineComponent](s.ECS, n1)
-	r2, _ := stage.Get[stage.NPCRoutineComponent](s.ECS, n2)
+	r1, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, n1)
+	r2, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, n2)
 	if r1.CurrentPOI == "p3" || r2.CurrentPOI == "p3" {
 		t.Fatalf("plaza roamers should never pick market POI p3 (got %q, %q)", r1.CurrentPOI, r2.CurrentPOI)
 	}
@@ -153,7 +154,7 @@ func TestNPCRoutine_LocalShiftStaysWithinHomeRadius(t *testing.T) {
 
 	for i := 0; i < 120; i++ {
 		stepTicks(s, &now, ai, mv, 1, 0.1)
-		tr, _ := stage.Get[stage.Transform](s.ECS, npc)
+		tr, _ := ecs.Get[stage.Transform](s.ECS, npc)
 		dist := math.Hypot(tr.Position.X-home.X, tr.Position.Z-home.Z)
 		if dist > 3.55 {
 			t.Fatalf("local_shift wandered %.2fm from home (radius 3.5m)", dist)
@@ -174,11 +175,11 @@ func TestNPCRoutine_AnchoredReturnsHome(t *testing.T) {
 	})
 
 	stepTicks(s, &now, ai, mv, 2, 0.1)
-	tr, _ := stage.Get[stage.Transform](s.ECS, npc)
+	tr, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	tr.Position = stage.Vec3{X: 14, Y: 0, Z: 10}
 
 	stepTicks(s, &now, ai, mv, 50, 0.1)
-	tr, _ = stage.Get[stage.Transform](s.ECS, npc)
+	tr, _ = ecs.Get[stage.Transform](s.ECS, npc)
 	if tr.Position.Sub(home).Length() > 0.1 {
 		t.Fatalf("expected anchored NPC to return home, got %+v", tr.Position)
 	}
@@ -204,7 +205,7 @@ func TestNPCRoutine_DialogueRefCountAndGraceResume(t *testing.T) {
 
 	// Wait until NPC starts moving toward X=10.
 	stepTicks(s, &now, ai, mv, 35, 0.1)
-	trBefore, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trBefore, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	if trBefore.Position.X <= 2.1 {
 		t.Fatalf("expected NPC to have begun walking, got %+v", trBefore.Position)
 	}
@@ -214,7 +215,7 @@ func TestNPCRoutine_DialogueRefCountAndGraceResume(t *testing.T) {
 	ai.AcquireDialogueLock(s, npc, p2)
 	pausedPos := trBefore.Position
 	stepTicks(s, &now, ai, mv, 15, 0.1)
-	trPaused, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trPaused, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	if trPaused.Position.Sub(pausedPos).Length() > 1e-4 {
 		t.Fatalf("NPC moved while locked: before=%+v after=%+v", pausedPos, trPaused.Position)
 	}
@@ -222,7 +223,7 @@ func TestNPCRoutine_DialogueRefCountAndGraceResume(t *testing.T) {
 	// Release p1: p2 still holds lock so NPC must remain paused.
 	ai.ReleaseDialogueLock(s, npc, p1)
 	stepTicks(s, &now, ai, mv, 30, 0.1)
-	trStillPaused, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trStillPaused, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	if trStillPaused.Position.Sub(pausedPos).Length() > 1e-4 {
 		t.Fatalf("NPC resumed before last player released lock")
 	}
@@ -230,13 +231,13 @@ func TestNPCRoutine_DialogueRefCountAndGraceResume(t *testing.T) {
 	// Release p2: stays paused during 2s grace, then resumes walking.
 	ai.ReleaseDialogueLock(s, npc, p2)
 	stepTicks(s, &now, ai, mv, 15, 0.1) // 1.5s < 2.0s grace
-	trGrace, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trGrace, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	if trGrace.Position.Sub(pausedPos).Length() > 1e-4 {
 		t.Fatalf("NPC resumed before PauseGrace elapsed")
 	}
 
 	stepTicks(s, &now, ai, mv, 15, 0.1) // 3.0s > 2.0s grace
-	trResumed, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trResumed, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	if trResumed.Position.X <= pausedPos.X+0.2 {
 		t.Fatalf("expected NPC to resume walking after grace, paused=%+v now=%+v", pausedPos, trResumed.Position)
 	}
@@ -260,15 +261,15 @@ func TestNPCRoutine_MerchantTimedLockAndRangeClear(t *testing.T) {
 	player := spawnTestPlayer(s, stage.Vec3{X: 3, Y: 0, Z: 2})
 
 	stepTicks(s, &now, ai, mv, 35, 0.1)
-	trStart, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trStart, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	startPos := trStart.Position
 	ai.RefreshTimedLock(s, npc, player, systems.MerchantPauseDuration)
 
 	// Move player within range — NPC stays paused.
-	pTr, _ := stage.Get[stage.Transform](s.ECS, player)
+	pTr, _ := ecs.Get[stage.Transform](s.ECS, player)
 	pTr.Position = startPos.Add(stage.Vec3{X: 3.0, Y: 0, Z: 0})
 	stepTicks(s, &now, ai, mv, 10, 0.1)
-	trMid, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trMid, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	if trMid.Position.Sub(startPos).Length() > 1e-4 {
 		t.Fatalf("NPC moved while merchant timed lock active within range")
 	}
@@ -276,7 +277,7 @@ func TestNPCRoutine_MerchantTimedLockAndRangeClear(t *testing.T) {
 	// Move player > 4.5m away — timed lock clears immediately, then resumes after grace.
 	pTr.Position = startPos.Add(stage.Vec3{X: 6.0, Y: 0, Z: 0})
 	stepTicks(s, &now, ai, mv, 20, 0.1)
-	trAfter, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trAfter, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	if trAfter.Position.X <= startPos.X+0.2 {
 		t.Fatalf("expected NPC to resume after player moved out of range, start=%+v after=%+v", startPos, trAfter.Position)
 	}
@@ -299,15 +300,15 @@ func TestNPCRoutine_StallRecoveryWithoutTeleport(t *testing.T) {
 	// Start moving, sync progress on one AI tick without movement, then advance past stall timeout.
 	stepTicks(s, &now, ai, mv, 35, 0.1)
 	ai.Tick(s, 0.1)
-	trBefore, _ := stage.Get[stage.Transform](s.ECS, npc)
+	trBefore, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	posBefore := trBefore.Position
 
 	now = now.Add(4 * time.Second)
 	ai.Tick(s, 0.1)
 
-	rc, _ := stage.Get[stage.NPCRoutineComponent](s.ECS, npc)
-	mc, _ := stage.Get[stage.MovementComponent](s.ECS, npc)
-	trAfter, _ := stage.Get[stage.Transform](s.ECS, npc)
+	rc, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, npc)
+	mc, _ := ecs.Get[stage.MovementComponent](s.ECS, npc)
+	trAfter, _ := ecs.Get[stage.Transform](s.ECS, npc)
 	if rc.State != stage.NPCStateIdle {
 		t.Fatalf("expected stall recovery to transition to idle, got %q", rc.State)
 	}

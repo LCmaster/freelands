@@ -5,17 +5,18 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/google/uuid"
 )
 
 var (
-	deathQuery = stage.NewQuery(
-		stage.Comp[stage.DeathComponent](),
+	deathQuery = ecs.NewQuery(
+		ecs.Comp[stage.DeathComponent](),
 	)
-	respawnQuery = stage.NewQuery(
-		stage.Comp[stage.RespawnComponent](),
+	respawnQuery = ecs.NewQuery(
+		ecs.Comp[stage.RespawnComponent](),
 	)
 )
 
@@ -38,11 +39,11 @@ func (r *Respawn) Tick(s *stage.Stage, dt float64) {
 	}
 
 	now := time.Now()
-	var expiredNonPlayers []stage.EntityID
+	var expiredNonPlayers []ecs.EntityID
 
 	// Pass 1: Process expired DeathComponent entities (players respawn; non-players despawn and queue RespawnComponent).
 	for id := range deathQuery.Iter(s.ECS) {
-		death, ok := stage.Get[stage.DeathComponent](s.ECS, id)
+		death, ok := ecs.Get[stage.DeathComponent](s.ECS, id)
 		if !ok || death.RespawnRequested {
 			continue
 		}
@@ -60,7 +61,7 @@ func (r *Respawn) Tick(s *stage.Stage, dt float64) {
 		}
 
 		if charID.IsNil() {
-			if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, id); ok {
+			if ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, id); ok {
 				if ident.Kind == stage.EntityPlayer {
 					r.logger.Warn("Unable to find character for respawn entity",
 						logger.String("entity_id", id.String()),
@@ -76,7 +77,7 @@ func (r *Respawn) Tick(s *stage.Stage, dt float64) {
 			continue
 		}
 		death.RespawnRequested = true
-		stage.Set(s.ECS, id, *death)
+		ecs.Set(s.ECS, id, *death)
 
 		s.Events.Emit(stage.PlayerRespawnEvent{
 			FromStage:    s,
@@ -89,7 +90,7 @@ func (r *Respawn) Tick(s *stage.Stage, dt float64) {
 
 	for _, id := range expiredNonPlayers {
 		var archID string
-		if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, id); ok {
+		if ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, id); ok {
 			archID = ident.ArchetypeID
 		}
 		s.RemoveEntity(id)
@@ -110,7 +111,7 @@ func (r *Respawn) Tick(s *stage.Stage, dt float64) {
 			chosenIdx := compatible[rand.IntN(len(compatible))]
 			src := s.SpawnSources[chosenIdx]
 			timerID := s.ECS.CreateEntity(uuid.Nil)
-			stage.Set(s.ECS, timerID, stage.RespawnComponent{
+			ecs.Set(s.ECS, timerID, stage.RespawnComponent{
 				ArchetypeID: archID,
 				SourceIndex: chosenIdx,
 				RespawnAt:   now.Add(src.RespawnInterval),
@@ -142,14 +143,14 @@ func (r *Respawn) Tick(s *stage.Stage, dt float64) {
 	}
 
 	// Pass 3: Spawn due RespawnComponent entities.
-	var dueTimers []stage.EntityID
+	var dueTimers []ecs.EntityID
 	for id := range respawnQuery.Iter(s.ECS) {
-		if rc, ok := stage.Get[stage.RespawnComponent](s.ECS, id); ok && !now.Before(rc.RespawnAt) {
+		if rc, ok := ecs.Get[stage.RespawnComponent](s.ECS, id); ok && !now.Before(rc.RespawnAt) {
 			dueTimers = append(dueTimers, id)
 		}
 	}
 	for _, timerID := range dueTimers {
-		rc, ok := stage.Get[stage.RespawnComponent](s.ECS, timerID)
+		rc, ok := ecs.Get[stage.RespawnComponent](s.ECS, timerID)
 		if !ok {
 			s.RemoveEntity(timerID)
 			continue
@@ -176,10 +177,10 @@ func (r *Respawn) Tick(s *stage.Stage, dt float64) {
 }
 
 func removeOneRespawnTimer(s *stage.Stage, sourceIdx int) {
-	var oldestID stage.EntityID
+	var oldestID ecs.EntityID
 	var oldestAt time.Time
 	for id := range respawnQuery.Iter(s.ECS) {
-		rc, ok := stage.Get[stage.RespawnComponent](s.ECS, id)
+		rc, ok := ecs.Get[stage.RespawnComponent](s.ECS, id)
 		if !ok || rc.SourceIndex != sourceIdx {
 			continue
 		}

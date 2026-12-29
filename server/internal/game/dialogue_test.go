@@ -6,6 +6,7 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
@@ -77,7 +78,7 @@ func setupDialogueGame(t *testing.T, blades uint16) (*Game, *events.Bus, *dialog
 
 func movePlayerImmediate(s *stage.Stage, g *Game, sessID uuid.UUID, pos stage.Vec3) {
 	sess, _ := g.sessions.getBySession(sessID)
-	stage.Set(s.ECS, sess.player.EntityID, stage.NewTransform(pos))
+	ecs.Set(s.ECS, sess.player.EntityID, stage.NewTransform(pos))
 }
 
 func TestInformationalDialogueAndTerminalClose(t *testing.T) {
@@ -207,7 +208,7 @@ func TestBranchingDialogueConditionalFilteringAndStaleRejections(t *testing.T) {
 
 	// Raise Blades to 5 and restart conversation -> veteran_blades now visible and selectable.
 	sess, _ := g.sessions.getBySession(sessID)
-	stage.Set(s.ECS, sess.player.EntityID, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Blades: 5}})
+	ecs.Set(s.ECS, sess.player.EntityID, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Blades: 5}})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID, CorrelationID: "talk2", TargetID: informantID})
 	if len(rec.ended) != 1 || rec.ended[0].Reason != systems.DialogueEndInterrupted {
@@ -468,7 +469,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	if !ok {
 		t.Fatal("gold coin definition missing")
 	}
-	inv, _ := stage.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
 	if _, _, err := inv.AddStack(goldDef, 20); err != nil {
 		t.Fatalf("AddStack gold: %v", err)
 	}

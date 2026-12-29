@@ -8,6 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/dialogue"
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
@@ -19,17 +20,17 @@ import (
 )
 
 type router struct {
-	bus             *events.Bus
-	sessions        *sessionRegistry
-	stages          map[stage.StageID]*stage.Stage
-	tick            *uint64
-	attack          *systems.Attack
-	movement        *systems.Movement
-	npcRoutine      *systems.NPCRoutine
-	door            *systems.Door
-	dialogue        *systems.Dialogue
-	pickup          *systems.Pickup
-	loot            *systems.Loot
+	bus                *events.Bus
+	sessions           *sessionRegistry
+	stages             map[stage.StageID]*stage.Stage
+	tick               *uint64
+	attack             *systems.Attack
+	movement           *systems.Movement
+	npcRoutine         *systems.NPCRoutine
+	door               *systems.Door
+	dialogue           *systems.Dialogue
+	pickup             *systems.Pickup
+	loot               *systems.Loot
 	merchant           *systems.Merchant
 	consumable         *systems.Consumable
 	technique          *systems.Technique
@@ -42,7 +43,7 @@ type router struct {
 	unarmedEliteBase   float64
 	persistPlayer      func(s *stage.Stage, p *stage.Player) error
 	onHealAward        func(s *stage.Stage, p *stage.Player, restoredHealth int32)
-	onPlayerRemoved    func(s *stage.Stage, departedID stage.EntityID, recipients []uuid.UUID)
+	onPlayerRemoved    func(s *stage.Stage, departedID ecs.EntityID, recipients []uuid.UUID)
 	logger             *logger.Logger
 }
 
@@ -547,12 +548,12 @@ func (r *router) handleEquipmentChange(
 	if !ok {
 		return
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, sess.player.EntityID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, sess.player.EntityID) {
 		r.reject(sess.sessionID, correlationID, gameevents.RejectionNotInteractable, "Cannot change equipment while dead.")
 		return
 	}
-	inv, hasInv := stage.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
-	eq, hasEq := stage.Get[stage.EquipmentComponent](s.ECS, sess.player.EntityID)
+	inv, hasInv := ecs.Get[stage.InventoryComponent](s.ECS, sess.player.EntityID)
+	eq, hasEq := ecs.Get[stage.EquipmentComponent](s.ECS, sess.player.EntityID)
 	if !hasInv || !hasEq {
 		r.reject(sess.sessionID, correlationID, gameevents.RejectionInternal, "Inventory or equipment unavailable.")
 		return
@@ -577,7 +578,7 @@ func (r *router) handleEquipmentChange(
 	if r.attack != nil {
 		r.attack.RefreshActiveAttackStats(s, sess.player.EntityID)
 	}
-	if progCmp, ok := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID); ok {
+	if progCmp, ok := ecs.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID); ok {
 		weaponDisc := resolveEquippedWeaponDiscipline(s, sess.player.EntityID)
 		progCmp.State.OnEquipmentChanged(r.progressionCatalog, weaponDisc)
 		sess.player.Progression = progCmp.State.Clone()
@@ -592,7 +593,7 @@ func (r *router) handleContemplationOpen(evt gameevents.ContemplationOpenRequest
 	if !ok {
 		return
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, sess.player.EntityID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, sess.player.EntityID) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, "Cannot contemplate while dead.")
 		return
 	}
@@ -601,7 +602,7 @@ func (r *router) handleContemplationOpen(evt gameevents.ContemplationOpenRequest
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionContemplationOpen, err)
 		return
 	}
-	if !stage.Has[stage.ContemplationComponent](s.ECS, evt.TargetID) {
+	if !ecs.Has[stage.ContemplationComponent](s.ECS, evt.TargetID) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, "Target is not a Place of Contemplation.")
 		return
 	}
@@ -621,8 +622,8 @@ func (r *router) handleTechniqueDiscover(evt gameevents.TechniqueDiscoverRequest
 	if !ok {
 		return
 	}
-	discCmp, hasDisc := stage.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID)
-	progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
+	discCmp, hasDisc := ecs.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID)
+	progCmp, hasProg := ecs.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
 	if !hasDisc || !hasProg {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Progression state unavailable.")
 		return
@@ -656,8 +657,8 @@ func (r *router) handleLoadoutUpdate(evt gameevents.LoadoutUpdateRequested) {
 	if !ok {
 		return
 	}
-	discCmp, hasDisc := stage.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID)
-	progCmp, hasProg := stage.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
+	discCmp, hasDisc := ecs.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID)
+	progCmp, hasProg := ecs.Get[stage.ProgressionComponent](s.ECS, sess.player.EntityID)
 	if !hasDisc || !hasProg {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Progression state unavailable.")
 		return
@@ -851,7 +852,7 @@ func (r *router) handleContainerTake(evt gameevents.ContainerTakeRequested) {
 	}
 
 	containerName := "Loot Bag"
-	if lc, hasLC := stage.Get[stage.LootContainerComponent](s.ECS, evt.TargetID); hasLC && lc.Name != "" {
+	if lc, hasLC := ecs.Get[stage.LootContainerComponent](s.ECS, evt.TargetID); hasLC && lc.Name != "" {
 		containerName = lc.Name
 	}
 
@@ -891,7 +892,7 @@ func (r *router) publishContainerResolved(sessionID uuid.UUID, correlationID str
 	})
 }
 
-func (r *router) openMerchantForSession(sess *playerSession, s *stage.Stage, correlationID string, targetID stage.EntityID) {
+func (r *router) openMerchantForSession(sess *playerSession, s *stage.Stage, correlationID string, targetID ecs.EntityID) {
 	if r.merchant == nil {
 		r.reject(sess.sessionID, correlationID, gameevents.RejectionInternal, "Merchant system unavailable.")
 		return
@@ -974,11 +975,11 @@ func (r *router) handleMerchantSell(evt gameevents.MerchantSellRequested) {
 	}
 }
 
-func entityArchetypeID(s *stage.Stage, entityID stage.EntityID) string {
-	if s == nil || s.ECS == nil || entityID == (stage.EntityID{}) {
+func entityArchetypeID(s *stage.Stage, entityID ecs.EntityID) string {
+	if s == nil || s.ECS == nil || entityID == (ecs.EntityID{}) {
 		return ""
 	}
-	if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, entityID); ok {
+	if ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, entityID); ok {
 		return ident.ArchetypeID
 	}
 	return ""

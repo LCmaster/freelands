@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -26,10 +27,10 @@ func TestPickupWorldItems(t *testing.T) {
 	pickup := NewPickup()
 
 	actorID := outfitter.SpawnEntity(uuid.New(), "Collector", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
-	stage.Set(outfitter.ECS, actorID, stage.InventoryComponent{Slots: make([]stage.ItemEntry, 2)})
+	ecs.Set(outfitter.ECS, actorID, stage.InventoryComponent{Slots: make([]stage.ItemEntry, 2)})
 
 	daggerID := uuid.MustParse("55555555-0000-4000-8000-000000000007")
-	daggerBefore, _ := stage.Get[stage.ItemComponent](outfitter.ECS, daggerID)
+	daggerBefore, _ := ecs.Get[stage.ItemComponent](outfitter.ECS, daggerID)
 	if !daggerBefore.Entry.InstanceID.IsNil() {
 		t.Fatalf("expected stackable world dagger to have nil InstanceID, got %s", daggerBefore.Entry.InstanceID)
 	}
@@ -44,7 +45,7 @@ func TestPickupWorldItems(t *testing.T) {
 	}
 
 	// Out-of-range pickup fails without removing item.
-	stage.Set(outfitter.ECS, actorID, stage.NewTransform(stage.Vec3{X: 1, Z: 1}))
+	ecs.Set(outfitter.ECS, actorID, stage.NewTransform(stage.Vec3{X: 1, Z: 1}))
 	if _, _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrOutOfRange) {
 		t.Fatalf("expected ErrOutOfRange, got %v", err)
 	}
@@ -53,16 +54,16 @@ func TestPickupWorldItems(t *testing.T) {
 	}
 
 	// Move in range, but dead actor cannot pick up.
-	stage.Set(outfitter.ECS, actorID, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
-	stage.Set(outfitter.ECS, actorID, stage.DeathComponent{})
+	ecs.Set(outfitter.ECS, actorID, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
+	ecs.Set(outfitter.ECS, actorID, stage.DeathComponent{})
 	if _, _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrNotInteractable) {
 		t.Fatalf("expected ErrNotInteractable for dead actor, got %v", err)
 	}
-	stage.Remove[stage.DeathComponent](outfitter.ECS, actorID)
+	ecs.Remove[stage.DeathComponent](outfitter.ECS, actorID)
 
 	// Full inventory rejects pickup and keeps world entity untouched.
 	ratTailDef, _ := itemCat.Get("/materials/rat_tail")
-	invPtr, _ := stage.Get[stage.InventoryComponent](outfitter.ECS, actorID)
+	invPtr, _ := ecs.Get[stage.InventoryComponent](outfitter.ECS, actorID)
 	invPtr.Slots[0] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 20}
 	invPtr.Slots[1] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 20}
 	if _, _, err := pickup.Pickup(outfitter, actorID, daggerID); !errors.Is(err, stage.ErrInventoryFull) {
@@ -101,7 +102,7 @@ func TestPickupWorldItems(t *testing.T) {
 	// Stackable world item merges into slot 0 (which has room for more? Replace slot 0 with qty 5 and test merge!).
 	invPtr.Slots[0] = stage.ItemEntry{DefinitionID: ratTailDef.ID, Quantity: 5}
 	tailWorldID := outfitter.SpawnItem(uuid.Nil, "", ratTailDef, 4, stage.NewTransform(stage.Vec3{X: 8.8, Z: 7.6}))
-	stage.Set(outfitter.ECS, tailWorldID, stage.InteractableComponent{Action: stage.ActionItemPickup, Label: "Pick up Rat Tail", Range: 2.5})
+	ecs.Set(outfitter.ECS, tailWorldID, stage.InteractableComponent{Action: stage.ActionItemPickup, Label: "Pick up Rat Tail", Range: 2.5})
 
 	tailEntry, _, err := pickup.Pickup(outfitter, actorID, tailWorldID)
 	if err != nil {

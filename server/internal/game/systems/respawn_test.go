@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
@@ -35,14 +36,14 @@ func newRespawnTestStage(t *testing.T, sources ...stage.SpawnSourceDefinition) *
 	return s
 }
 
-func livingCreatureIDsByArch(s *stage.Stage, arch string) []stage.EntityID {
-	var ids []stage.EntityID
+func livingCreatureIDsByArch(s *stage.Stage, arch string) []ecs.EntityID {
+	var ids []ecs.EntityID
 	for id := range s.ECS.Entities() {
-		ident, ok := stage.Get[stage.IdentityComponent](s.ECS, id)
+		ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, id)
 		if !ok || ident.Kind != stage.EntityCreature || ident.ArchetypeID != arch {
 			continue
 		}
-		if stage.Has[stage.DeathComponent](s.ECS, id) {
+		if ecs.Has[stage.DeathComponent](s.ECS, id) {
 			continue
 		}
 		ids = append(ids, id)
@@ -50,8 +51,8 @@ func livingCreatureIDsByArch(s *stage.Stage, arch string) []stage.EntityID {
 	return ids
 }
 
-func killCreatureWithLethalHit(damage *Damage, s *stage.Stage, targetID stage.EntityID) {
-	hc, _ := stage.Get[stage.HealthComponent](s.ECS, targetID)
+func killCreatureWithLethalHit(damage *Damage, s *stage.Stage, targetID ecs.EntityID) {
+	hc, _ := ecs.Get[stage.HealthComponent](s.ECS, targetID)
 	damage.Apply(s, stage.DamageEvent{
 		StageID:   s.ID,
 		Target:    targetID,
@@ -85,7 +86,7 @@ func TestCreatureCorpseDespawnsAfterDurationAndRespawnsAfterInterval(t *testing.
 
 	killCreatureWithLethalHit(damage, s, ratID)
 
-	death, _ := stage.Get[stage.DeathComponent](s.ECS, ratID)
+	death, _ := ecs.Get[stage.DeathComponent](s.ECS, ratID)
 	if time.Until(death.RespawnAt) <= 6*time.Second {
 		t.Fatalf("expected non-player corpse RespawnAt around 7s (5s rest + 2s sink), got %v", time.Until(death.RespawnAt))
 	}
@@ -106,14 +107,14 @@ func TestCreatureCorpseDespawnsAfterDurationAndRespawnsAfterInterval(t *testing.
 	if s.ECS.HasEntity(ratID) {
 		t.Fatal("expected corpse despawned after RespawnAt elapsed")
 	}
-	var timerIDs []stage.EntityID
+	var timerIDs []ecs.EntityID
 	for id := range respawnQuery.Iter(s.ECS) {
 		timerIDs = append(timerIDs, id)
 	}
 	if len(timerIDs) != 1 {
 		t.Fatalf("expected 1 RespawnComponent timer entity queued, got %d", len(timerIDs))
 	}
-	rc, _ := stage.Get[stage.RespawnComponent](s.ECS, timerIDs[0])
+	rc, _ := ecs.Get[stage.RespawnComponent](s.ECS, timerIDs[0])
 	if rc.ArchetypeID != "/creatures/wildlife/rat" || rc.SourceIndex != 0 {
 		t.Fatalf("unexpected RespawnComponent metadata: %+v", rc)
 	}
@@ -139,11 +140,11 @@ func TestCreatureCorpseDespawnsAfterDurationAndRespawnsAfterInterval(t *testing.
 	if newRats[0] == ratID {
 		t.Fatal("expected respawned rat to have a new EntityID")
 	}
-	hc, _ := stage.Get[stage.HealthComponent](s.ECS, newRats[0])
+	hc, _ := ecs.Get[stage.HealthComponent](s.ECS, newRats[0])
 	if hc.Current != 15 || hc.Maximum != 15 {
 		t.Fatalf("expected respawned rat at full 15/15 HP, got %+v", hc)
 	}
-	origin, ok := stage.Get[stage.SpawnOriginComponent](s.ECS, newRats[0])
+	origin, ok := ecs.Get[stage.SpawnOriginComponent](s.ECS, newRats[0])
 	if !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 {
 		t.Fatalf("expected valid SpawnOriginComponent on respawned rat, got %+v", origin)
 	}
@@ -183,7 +184,7 @@ func TestCreatureRespawnPicksCompatibleSpawnSourceAtRandom(t *testing.T) {
 	// Kill all 4 rats and expire corpses; respawn should pick compatible rat sources (never rabbit).
 	for _, id := range livingCreatureIDsByArch(s, "/creatures/wildlife/rat") {
 		killCreatureWithLethalHit(damage, s, id)
-		death, _ := stage.Get[stage.DeathComponent](s.ECS, id)
+		death, _ := ecs.Get[stage.DeathComponent](s.ECS, id)
 		death.RespawnAt = time.Now().Add(-time.Second)
 	}
 	respawn.Tick(s, 0.05)
@@ -196,7 +197,7 @@ func TestCreatureRespawnPicksCompatibleSpawnSourceAtRandom(t *testing.T) {
 		t.Fatalf("expected rabbit count untouched at 1, got %d", got)
 	}
 	for _, id := range rats {
-		origin, _ := stage.Get[stage.SpawnOriginComponent](s.ECS, id)
+		origin, _ := ecs.Get[stage.SpawnOriginComponent](s.ECS, id)
 		if origin.SourceIndex != 0 && origin.SourceIndex != 1 {
 			t.Fatalf("expected rat respawned from rat source 0 or 1, got source %d", origin.SourceIndex)
 		}
@@ -239,12 +240,12 @@ func TestSpawnSourceMinCapacitySpawnsRegardlessOfTimer(t *testing.T) {
 
 	// Expire the 3 corpses -> creates RespawnComponent timers; advance all timers past 30s -> refills to Capacity=4, never >4.
 	for _, id := range rats[:3] {
-		death, _ := stage.Get[stage.DeathComponent](s.ECS, id)
+		death, _ := ecs.Get[stage.DeathComponent](s.ECS, id)
 		death.RespawnAt = time.Now().Add(-time.Second)
 	}
 	respawn.Tick(s, 0.05)
 	for id := range respawnQuery.Iter(s.ECS) {
-		rc, _ := stage.Get[stage.RespawnComponent](s.ECS, id)
+		rc, _ := ecs.Get[stage.RespawnComponent](s.ECS, id)
 		rc.RespawnAt = time.Now().Add(-time.Second)
 	}
 	respawn.Tick(s, 0.05)
@@ -294,7 +295,7 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 		if !forest.ECS.HasEntity(id) {
 			t.Fatalf("expected wolf corpse %s to remain before corpse despawn duration", id)
 		}
-		death, _ := stage.Get[stage.DeathComponent](forest.ECS, id)
+		death, _ := ecs.Get[stage.DeathComponent](forest.ECS, id)
 		if time.Until(death.RespawnAt) <= 6*time.Second {
 			t.Fatalf("expected wolf corpse RespawnAt around 7s, got %v", time.Until(death.RespawnAt))
 		}
@@ -305,7 +306,7 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 
 	// Expire corpse duration -> corpses despawn and 30s RespawnComponent timers are queued for source 0.
 	for _, id := range wolves {
-		death, _ := stage.Get[stage.DeathComponent](forest.ECS, id)
+		death, _ := ecs.Get[stage.DeathComponent](forest.ECS, id)
 		death.RespawnAt = time.Now().Add(-time.Second)
 	}
 	respawn.Tick(forest, 0.05)
@@ -318,7 +319,7 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 	if got := len(livingCreatureIDsByArch(forest, "/creatures/wildlife/wolf")); got != 0 {
 		t.Fatalf("expected 0 living wolves while 30s respawn timers are pending, got %d", got)
 	}
-	var timerIDs []stage.EntityID
+	var timerIDs []ecs.EntityID
 	for id := range respawnQuery.Iter(forest.ECS) {
 		timerIDs = append(timerIDs, id)
 	}
@@ -326,7 +327,7 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 		t.Fatalf("expected %d RespawnComponent timer entities queued, got %d", expectedCap, len(timerIDs))
 	}
 	for _, tid := range timerIDs {
-		rc, _ := stage.Get[stage.RespawnComponent](forest.ECS, tid)
+		rc, _ := ecs.Get[stage.RespawnComponent](forest.ECS, tid)
 		if rc.ArchetypeID != "/creatures/wildlife/wolf" || rc.SourceIndex != 0 {
 			t.Fatalf("unexpected RespawnComponent metadata: %+v", rc)
 		}
@@ -353,19 +354,19 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 			t.Fatalf("expected respawned wolf to have a new EntityID, matched %s", oldID)
 		}
 	}
-	hc, _ := stage.Get[stage.HealthComponent](forest.ECS, newWolfID)
+	hc, _ := ecs.Get[stage.HealthComponent](forest.ECS, newWolfID)
 	if hc.Current != 50 || hc.Maximum != 50 {
 		t.Fatalf("expected respawned wolf at 50/50 HP, got %+v", hc)
 	}
-	stats, ok := stage.Get[stage.AttackStatsComponent](forest.ECS, newWolfID)
+	stats, ok := ecs.Get[stage.AttackStatsComponent](forest.ECS, newWolfID)
 	if !ok || stats.Damage != 8 || stats.Range != 2.2 || time.Duration(stats.Cooldown) != 1200*time.Millisecond {
 		t.Fatalf("expected respawned wolf AttackStatsComponent (8, 2.2, 1.2s), got %+v", stats)
 	}
-	beh, ok := stage.Get[stage.AIBehaviorComponent](forest.ECS, newWolfID)
+	beh, ok := ecs.Get[stage.AIBehaviorComponent](forest.ECS, newWolfID)
 	if !ok || beh.Behavior != stage.AIBehaviorAggressive || beh.DetectionRange != 8 || beh.LeashRange != 16 {
 		t.Fatalf("expected respawned wolf aggressive AIBehaviorComponent, got %+v", beh)
 	}
-	origin, ok := stage.Get[stage.SpawnOriginComponent](forest.ECS, newWolfID)
+	origin, ok := ecs.Get[stage.SpawnOriginComponent](forest.ECS, newWolfID)
 	if !ok || !origin.FromSpawnSource || origin.SourceIndex != 0 || origin.Radius != 5 || origin.Position != forest.SpawnSources[0].Locations[0] {
 		t.Fatalf("expected valid SpawnOriginComponent on respawned wolf, got %+v", origin)
 	}
@@ -374,20 +375,20 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 	}
 
 	// Verify respawned wolf behaves normally: acquires a player within detection range.
-	wolfTr, _ := stage.Get[stage.Transform](forest.ECS, newWolfID)
+	wolfTr, _ := ecs.Get[stage.Transform](forest.ECS, newWolfID)
 	playerID := forest.SpawnEntity(uuid.New(), "Scout", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{
 		X: wolfTr.Position.X + 4,
 		Y: 0,
 		Z: wolfTr.Position.Z,
 	}))
-	stage.Set(forest.ECS, playerID, stage.AttackableComponent{})
-	stage.Set(forest.ECS, playerID, stage.HealthComponent{Current: 100, Maximum: 100})
+	ecs.Set(forest.ECS, playerID, stage.AttackableComponent{})
+	ecs.Set(forest.ECS, playerID, stage.HealthComponent{Current: 100, Maximum: 100})
 
 	ai := NewAI(NewAttack())
 	ai.Tick(forest, 0.05)
 
-	st, _ := stage.Get[stage.AIStateComponent](forest.ECS, newWolfID)
-	target, hasTarget := stage.Get[stage.TargetComponent](forest.ECS, newWolfID)
+	st, _ := ecs.Get[stage.AIStateComponent](forest.ECS, newWolfID)
+	target, hasTarget := ecs.Get[stage.TargetComponent](forest.ECS, newWolfID)
 	if st.State != stage.AIStateCombat || !hasTarget || target.TargetID != playerID {
 		t.Fatalf("expected respawned wolf to acquire nearby player %s (state=%q, target=%+v)", playerID, st.State, target)
 	}

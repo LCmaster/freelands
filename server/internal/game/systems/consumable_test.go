@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -47,9 +48,9 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	daggerDef, _ := itemCat.Get("/weapons/rusty_dagger")
 	goldDef, _ := itemCat.Get(item.GoldCoinDefinitionID)
 
-	inv, _ := stage.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
-	health, _ := stage.Get[stage.HealthComponent](inn.ECS, p.EntityID)
-	stamina, _ := stage.Get[stage.StaminaComponent](inn.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
+	health, _ := ecs.Get[stage.HealthComponent](inn.ECS, p.EntityID)
+	stamina, _ := ecs.Get[stage.StaminaComponent](inn.ECS, p.EntityID)
 
 	_, _, _ = inv.AddStack(potionDef, 2) // slot 0
 	_, _, _ = inv.AddStack(breadDef, 1)  // slot 1
@@ -104,9 +105,9 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 	// Cooldown persists across stage exit/entry (RemovePlayer -> AddPlayer).
 	inn.RemovePlayer(p.ID)
 	inn.AddPlayer(p, stage.DefaultSpawnPoint)
-	inv, _ = stage.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
-	health, _ = stage.Get[stage.HealthComponent](inn.ECS, p.EntityID)
-	stamina, _ = stage.Get[stage.StaminaComponent](inn.ECS, p.EntityID)
+	inv, _ = ecs.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
+	health, _ = ecs.Get[stage.HealthComponent](inn.ECS, p.EntityID)
+	stamina, _ = ecs.Get[stage.StaminaComponent](inn.ECS, p.EntityID)
 	stamina.Current = stamina.Maximum - 40
 	p.Stamina = *stamina
 	if _, _, err := cons.Use(inn, p, 2); !errors.Is(err, ErrConsumableOnCooldown) {
@@ -131,7 +132,7 @@ func TestConsumableUseRestoreGuardsAndCooldown(t *testing.T) {
 
 	// Dead player cannot consume items.
 	now = now.Add(10 * time.Second)
-	stage.Set(inn.ECS, p.EntityID, stage.DeathComponent{KilledBy: uuid.New()})
+	ecs.Set(inn.ECS, p.EntityID, stage.DeathComponent{KilledBy: uuid.New()})
 	if _, _, err := cons.Use(inn, p, 0); !errors.Is(err, ErrActorDead) {
 		t.Fatalf("expected ErrActorDead when dead, got %v", err)
 	}
@@ -141,9 +142,9 @@ func TestConsumableUseUndoRollback(t *testing.T) {
 	_, itemCat, inn, p := setupConsumableTestPlayer(t)
 	breadDef, _ := itemCat.Get("/consumables/hearty_bread")
 
-	inv, _ := stage.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
-	health, _ := stage.Get[stage.HealthComponent](inn.ECS, p.EntityID)
-	stamina, _ := stage.Get[stage.StaminaComponent](inn.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
+	health, _ := ecs.Get[stage.HealthComponent](inn.ECS, p.EntityID)
+	stamina, _ := ecs.Get[stage.StaminaComponent](inn.ECS, p.EntityID)
 
 	_, _, _ = inv.AddStack(breadDef, 1)
 	health.Current = health.Maximum - 30
@@ -167,7 +168,7 @@ func TestConsumableUseUndoRollback(t *testing.T) {
 	if stamina.Current != stamina.Maximum-30 || p.Stamina.Current != stamina.Maximum-30 {
 		t.Fatalf("expected stamina rolled back, stamina=%+v player=%+v", stamina, p.Stamina)
 	}
-	if stage.Has[stage.ConsumableCooldownComponent](inn.ECS, p.EntityID) || !p.ConsumableReadyAt.IsZero() {
+	if ecs.Has[stage.ConsumableCooldownComponent](inn.ECS, p.EntityID) || !p.ConsumableReadyAt.IsZero() {
 		t.Fatal("expected cooldown cleared on undo rollback")
 	}
 }

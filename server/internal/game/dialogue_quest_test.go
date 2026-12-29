@@ -11,6 +11,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/dialogue"
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
@@ -263,7 +264,7 @@ func TestDialogueQuestFullInnkeeperLifecycleAndRepeatablePolicy(t *testing.T) {
 	if len(rec.invViews) == 0 {
 		t.Fatal("expected PlayerInventoryUpdated published on turn-in")
 	}
-	inv, _ := stage.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
 	if inv.TotalQuantity("/materials/rat_tail") != 0 || inv.TotalQuantity("/currency/gold_coin") != 50 {
 		t.Fatalf("expected 0 rat tails and 50 gold coins after turn-in, tails=%d gold=%d",
 			inv.TotalQuantity("/materials/rat_tail"), inv.TotalQuantity("/currency/gold_coin"))
@@ -302,7 +303,7 @@ func TestDialogueQuestFullInnkeeperLifecycleAndRepeatablePolicy(t *testing.T) {
 	}
 	repSys := systems.NewQuest(repCat)
 	p.Quests.Quests["rep_q"] = &quest.Progress{QuestID: "rep_q", Status: quest.StatusCompleted, RewardGranted: true}
-	stage.Set(inn.ECS, p.EntityID, stage.QuestComponent{State: p.Quests.Clone()})
+	ecs.Set(inn.ECS, p.EntityID, stage.QuestComponent{State: p.Quests.Clone()})
 	if !repSys.IsAvailable(inn, p, "rep_q") {
 		t.Fatal("expected IsAvailable=true for completed repeatable:true quest")
 	}
@@ -377,7 +378,7 @@ func TestDialogueQuestWrongNPCTurnInRejected(t *testing.T) {
 	if len(rec.qDone) != 0 || len(rec.dlgEnded) != 0 || sess.activeDialogue == nil {
 		t.Fatalf("expected quest not completed and dialogue kept open, done=%+v ended=%+v active=%+v", rec.qDone, rec.dlgEnded, sess.activeDialogue)
 	}
-	inv, _ := stage.Get[stage.InventoryComponent](town.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](town.ECS, p.EntityID)
 	if inv.TotalQuantity("/materials/rat_tail") != 10 || inv.TotalQuantity("/currency/gold_coin") != 0 {
 		t.Fatalf("expected no items consumed or gold granted, tails=%d gold=%d",
 			inv.TotalQuantity("/materials/rat_tail"), inv.TotalQuantity("/currency/gold_coin"))
@@ -430,7 +431,7 @@ func TestDialogueQuestStaleConditionReEvaluationAndRefresh(t *testing.T) {
 	}
 
 	// Remove 1 Rat Tail while dialogue remains open.
-	inv, _ := stage.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
 	if err := inv.RemoveStack("/materials/rat_tail", 1); err != nil {
 		t.Fatalf("RemoveStack: %v", err)
 	}
@@ -472,7 +473,7 @@ func TestDialogueQuestFullInventoryNetCapacity(t *testing.T) {
 	if !ok {
 		t.Fatal("missing wolf_pelt")
 	}
-	inv, _ := stage.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
 	for i := range 19 {
 		inv.Slots[i] = stage.ItemEntry{DefinitionID: wolfDef.ID, Quantity: wolfDef.MaxStack}
 	}
@@ -507,7 +508,7 @@ func TestDialogueQuestFullInventoryNetCapacity(t *testing.T) {
 	if len(rec.rejects) != 0 || len(rec.qDone) != 1 {
 		t.Fatalf("expected turn-in to succeed when delivery frees 1 slot, rejects=%+v done=%+v", rec.rejects, rec.qDone)
 	}
-	inv, _ = stage.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
+	inv, _ = ecs.Get[stage.InventoryComponent](inn.ECS, p.EntityID)
 	if inv.TotalQuantity("/materials/rat_tail") != 0 || inv.TotalQuantity("/currency/gold_coin") != 50 {
 		t.Fatalf("expected 0 tails and 50 gold coins after exact-slot turn-in, tails=%d gold=%d",
 			inv.TotalQuantity("/materials/rat_tail"), inv.TotalQuantity("/currency/gold_coin"))
@@ -573,7 +574,7 @@ func TestDialogueQuestPersistenceFailuresPreserveStateAndDialogue(t *testing.T) 
 		t.Fatalf("expected failed turn-in to reject without advancing dialogue, rejects=%+v done=%+v dlgStates=%+v active=%+v",
 			rec2.rejects, rec2.qDone, rec2.dlgStates, sess2.activeDialogue)
 	}
-	inv2, _ := stage.Get[stage.InventoryComponent](inn2.ECS, sess2.player.EntityID)
+	inv2, _ := ecs.Get[stage.InventoryComponent](inn2.ECS, sess2.player.EntityID)
 	if inv2.TotalQuantity("/materials/rat_tail") != 10 || inv2.TotalQuantity("/currency/gold_coin") != 0 {
 		t.Fatalf("expected unchanged inventory after failed turn-in persistence, tails=%d gold=%d",
 			inv2.TotalQuantity("/materials/rat_tail"), inv2.TotalQuantity("/currency/gold_coin"))

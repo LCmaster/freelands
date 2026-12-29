@@ -3,6 +3,7 @@ package systems
 import (
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
@@ -24,11 +25,11 @@ var unarmedProfile = WeaponProfile{
 	AttackRange:    2.0,
 }
 
-func resolveWeaponProfile(s *stage.Stage, attackerID stage.EntityID) WeaponProfile {
+func resolveWeaponProfile(s *stage.Stage, attackerID ecs.EntityID) WeaponProfile {
 	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
 		return unarmedProfile
 	}
-	eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, attackerID)
+	eq, ok := ecs.Get[stage.EquipmentComponent](s.ECS, attackerID)
 	if !ok {
 		return unarmedProfile
 	}

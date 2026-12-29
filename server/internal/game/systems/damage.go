@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
@@ -38,7 +39,7 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 		return
 	}
 
-	health, ok := stage.Get[stage.HealthComponent](s.ECS, evt.Target)
+	health, ok := ecs.Get[stage.HealthComponent](s.ECS, evt.Target)
 	if !ok || health.IsDead() {
 		return
 	}
@@ -53,7 +54,7 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	applied := int32(damage)
 	health.Current -= applied
 
-	stage.Set(s.ECS, evt.Target, *health)
+	ecs.Set(s.ECS, evt.Target, *health)
 	isPlayer := false
 	for _, p := range s.Players {
 		if p != nil && p.EntityID == evt.Target {
@@ -63,7 +64,7 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 		}
 	}
 	if !isPlayer {
-		if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, evt.Target); ok && ident.Kind == stage.EntityPlayer {
+		if ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, evt.Target); ok && ident.Kind == stage.EntityPlayer {
 			isPlayer = true
 		}
 	}
@@ -82,10 +83,10 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	}
 
 	if lethal {
-		if targetCmp, hasTarget := stage.Get[stage.TargetComponent](s.ECS, evt.Target); hasTarget {
+		if targetCmp, hasTarget := ecs.Get[stage.TargetComponent](s.ECS, evt.Target); hasTarget {
 			targetID := targetCmp.TargetID
-			stage.Remove[stage.TargetComponent](s.ECS, evt.Target)
-			stage.Remove[stage.AttackComponent](s.ECS, evt.Target)
+			ecs.Remove[stage.TargetComponent](s.ECS, evt.Target)
+			ecs.Remove[stage.AttackComponent](s.ECS, evt.Target)
 			if s.Events != nil {
 				s.Events.Emit(stage.AttackStoppedEvent{
 					StageID:  s.ID,
@@ -94,10 +95,10 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 				})
 			}
 		} else {
-			stage.Remove[stage.AttackComponent](s.ECS, evt.Target)
+			ecs.Remove[stage.AttackComponent](s.ECS, evt.Target)
 		}
 
-		if mc, ok := stage.Get[stage.MovementComponent](s.ECS, evt.Target); ok {
+		if mc, ok := ecs.Get[stage.MovementComponent](s.ECS, evt.Target); ok {
 			mc.Path = nil
 			mc.NextWaypoint = 0
 		}
@@ -118,12 +119,12 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 			SpawnPoint:   stage.DefaultSpawnPoint,
 			RespawnStage: respawnStage,
 		}
-		stage.Set(s.ECS, evt.Target, death)
+		ecs.Set(s.ECS, evt.Target, death)
 
 		if s.Events != nil {
 			var archID string
 			var kind stage.EntityKind
-			if ident, ok := stage.Get[stage.IdentityComponent](s.ECS, evt.Target); ok {
+			if ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, evt.Target); ok {
 				archID = ident.ArchetypeID
 				kind = ident.Kind
 			}
@@ -147,11 +148,11 @@ func (d *Damage) Apply(s *stage.Stage, evt stage.DamageEvent) {
 	}
 }
 
-func resolveArmorMitigation(s *stage.Stage, targetID stage.EntityID) int32 {
+func resolveArmorMitigation(s *stage.Stage, targetID ecs.EntityID) int32 {
 	if s == nil || s.ECS == nil || s.ItemCatalog == nil {
 		return 0
 	}
-	eq, ok := stage.Get[stage.EquipmentComponent](s.ECS, targetID)
+	eq, ok := ecs.Get[stage.EquipmentComponent](s.ECS, targetID)
 	if !ok {
 		return 0
 	}

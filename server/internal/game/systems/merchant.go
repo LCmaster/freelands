@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 )
@@ -49,11 +50,11 @@ func NewMerchant(cat *item.MerchantCatalog) *Merchant {
 
 func (m *Merchant) Name() string { return "merchant" }
 
-func (m *Merchant) IsMerchant(s *stage.Stage, entityID stage.EntityID) bool {
+func (m *Merchant) IsMerchant(s *stage.Stage, entityID ecs.EntityID) bool {
 	if m == nil || s == nil || s.ECS == nil {
 		return false
 	}
-	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, entityID)
+	ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, entityID)
 	if !ok || ident.ArchetypeID == "" {
 		return false
 	}
@@ -68,7 +69,7 @@ func SellUnitPrice(def item.ItemDefinition) int64 {
 	return max(1, def.Value/2)
 }
 
-func (m *Merchant) resolveMerchant(s *stage.Stage, actorID, merchantEntityID stage.EntityID) (string, string, []item.MerchantOfferDef, error) {
+func (m *Merchant) resolveMerchant(s *stage.Stage, actorID, merchantEntityID ecs.EntityID) (string, string, []item.MerchantOfferDef, error) {
 	if m == nil || s == nil || s.ECS == nil || s.ItemCatalog == nil {
 		return "", "", nil, fmt.Errorf("%w: stage item catalog unavailable", stage.ErrNotInteractable)
 	}
@@ -80,10 +81,10 @@ func (m *Merchant) resolveMerchant(s *stage.Stage, actorID, merchantEntityID sta
 			return "", "", nil, talkErr
 		}
 	}
-	if stage.Has[stage.DeathComponent](s.ECS, merchantEntityID) {
+	if ecs.Has[stage.DeathComponent](s.ECS, merchantEntityID) {
 		return "", "", nil, fmt.Errorf("%w: target is dead", stage.ErrNotInteractable)
 	}
-	ident, ok := stage.Get[stage.IdentityComponent](s.ECS, merchantEntityID)
+	ident, ok := ecs.Get[stage.IdentityComponent](s.ECS, merchantEntityID)
 	if !ok || ident.ArchetypeID == "" {
 		return "", "", nil, ErrNotMerchant
 	}
@@ -99,7 +100,7 @@ func (m *Merchant) resolveMerchant(s *stage.Stage, actorID, merchantEntityID sta
 	return name, greeting, offers, nil
 }
 
-func (m *Merchant) Open(s *stage.Stage, actorID, merchantEntityID stage.EntityID) (string, string, []MerchantOfferState, error) {
+func (m *Merchant) Open(s *stage.Stage, actorID, merchantEntityID ecs.EntityID) (string, string, []MerchantOfferState, error) {
 	name, greeting, offers, err := m.resolveMerchant(s, actorID, merchantEntityID)
 	if err != nil {
 		return "", "", nil, err
@@ -122,7 +123,7 @@ func (m *Merchant) Open(s *stage.Stage, actorID, merchantEntityID stage.EntityID
 func (m *Merchant) Buy(
 	s *stage.Stage,
 	p *stage.Player,
-	merchantEntityID stage.EntityID,
+	merchantEntityID ecs.EntityID,
 	defID item.ItemDefinitionID,
 	qty int32,
 ) (stage.ItemEntry, func(), error) {
@@ -160,7 +161,7 @@ func (m *Merchant) Buy(
 		return stage.ItemEntry{}, nil, ErrInsufficientStock
 	}
 
-	inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
+	inv, ok := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if !ok {
 		return stage.ItemEntry{}, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}
@@ -234,7 +235,7 @@ func (m *Merchant) Buy(
 func (m *Merchant) Sell(
 	s *stage.Stage,
 	p *stage.Player,
-	merchantEntityID stage.EntityID,
+	merchantEntityID ecs.EntityID,
 	invSlot int,
 	qty int32,
 ) (int64, func(), error) {
@@ -248,7 +249,7 @@ func (m *Merchant) Sell(
 		return 0, nil, stage.ErrInvalidQuantity
 	}
 
-	inv, ok := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
+	inv, ok := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if !ok {
 		return 0, nil, fmt.Errorf("%w: actor has no inventory", stage.ErrNotInteractable)
 	}

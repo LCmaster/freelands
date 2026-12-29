@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
 
@@ -17,25 +18,25 @@ func (d *Door) Name() string {
 	return "door"
 }
 
-func resolveDoor(s *stage.Stage, actorID, targetID stage.EntityID, action string) (*stage.DoorComponent, error) {
+func resolveDoor(s *stage.Stage, actorID, targetID ecs.EntityID, action string) (*stage.DoorComponent, error) {
 	if err := s.ResolveInteractable(actorID, targetID, action); err != nil {
 		return nil, err
 	}
 
-	door, hasDoor := stage.Get[stage.DoorComponent](s.ECS, targetID)
+	door, hasDoor := ecs.Get[stage.DoorComponent](s.ECS, targetID)
 	if !hasDoor {
 		return nil, fmt.Errorf("%w: target is not a door", stage.ErrNotInteractable)
 	}
 	return door, nil
 }
 
-func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, targetID stage.EntityID) error {
+func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, targetID ecs.EntityID) error {
 	door, err := resolveDoor(s, actorID, targetID, stage.ActionDoorOpen)
 	if err != nil {
 		return err
 	}
 
-	if lock, hasLock := stage.Get[stage.LockComponent](s.ECS, targetID); hasLock && lock.Locked {
+	if lock, hasLock := ecs.Get[stage.LockComponent](s.ECS, targetID); hasLock && lock.Locked {
 		replyMsg := lock.LockedMessage
 		if replyMsg == "" {
 			replyMsg = "It is locked."
@@ -43,7 +44,7 @@ func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, 
 		return &stage.DoorLockedError{Message: replyMsg}
 	}
 
-	if portal, hasPortal := stage.Get[stage.PortalComponent](s.ECS, targetID); hasPortal && !portal.TargetStageID.IsNil() {
+	if portal, hasPortal := ecs.Get[stage.PortalComponent](s.ECS, targetID); hasPortal && !portal.TargetStageID.IsNil() {
 		if s.Events != nil {
 			s.Events.Emit(stage.StageTransitionEvent{
 				FromStage:     s,
@@ -57,21 +58,21 @@ func (d *Door) Open(s *stage.Stage, characterID character.CharacterID, actorID, 
 	}
 
 	door.IsOpen = true
-	if ic, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID); ok {
+	if ic, ok := ecs.Get[stage.InteractableComponent](s.ECS, targetID); ok {
 		ic.Action = stage.ActionDoorClose
 		ic.Label = door.ResolveCloseLabel()
 	}
 	return nil
 }
 
-func (d *Door) Close(s *stage.Stage, characterID character.CharacterID, actorID, targetID stage.EntityID) error {
+func (d *Door) Close(s *stage.Stage, characterID character.CharacterID, actorID, targetID ecs.EntityID) error {
 	door, err := resolveDoor(s, actorID, targetID, stage.ActionDoorClose)
 	if err != nil {
 		return err
 	}
 
 	door.IsOpen = false
-	if ic, ok := stage.Get[stage.InteractableComponent](s.ECS, targetID); ok {
+	if ic, ok := ecs.Get[stage.InteractableComponent](s.ECS, targetID); ok {
 		ic.Action = stage.ActionDoorOpen
 		ic.Label = door.ResolveOpenLabel()
 	}

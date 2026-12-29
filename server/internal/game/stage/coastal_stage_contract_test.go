@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
@@ -65,9 +66,9 @@ func TestCoastalTownSquareMarkersAgainstArchetypeCatalog(t *testing.T) {
 	}
 
 	entityCount := 0
-	for id := range stage.NewQuery(stage.Comp[stage.IdentityComponent]()).Iter(coastal.ECS) {
+	for id := range ecs.NewQuery(ecs.Comp[stage.IdentityComponent]()).Iter(coastal.ECS) {
 		entityCount++
-		ident, ok := stage.Get[stage.IdentityComponent](coastal.ECS, id)
+		ident, ok := ecs.Get[stage.IdentityComponent](coastal.ECS, id)
 		if !ok {
 			t.Fatalf("missing IdentityComponent for entity %s", id)
 		}
@@ -258,7 +259,7 @@ func TestCoastalStage_S4_ElevationAwareInteractionAndLoot(t *testing.T) {
 
 	lowID := coastal.SpawnEntity(uuid.New(), "Low", stage.EntityPlayer, "", stage.NewTransform(stage.Vec3{X: 0, Y: 0, Z: 0}))
 	highID := coastal.SpawnEntity(uuid.New(), "High", stage.EntityNPC, "", stage.NewTransform(stage.Vec3{X: 0, Y: 3, Z: 0}))
-	stage.Set(coastal.ECS, highID, stage.InteractableComponent{Action: stage.ActionNPCTalk, Label: "Talk", Range: 3.5})
+	ecs.Set(coastal.ECS, highID, stage.InteractableComponent{Action: stage.ActionNPCTalk, Label: "Talk", Range: 3.5})
 
 	if err := coastal.ResolveInteractable(lowID, highID, stage.ActionNPCTalk); err == nil {
 		t.Fatal("expected ResolveInteractable to reject 3m vertical separation")
@@ -346,10 +347,10 @@ func TestCoastalTownSquareAIWorldAndReachability(t *testing.T) {
 
 	// Every NPC carrying NPCRoutineComponent must spawn on a collider-clear walkable cell.
 	routineCount := 0
-	for eid := range stage.NewQuery(stage.Comp[stage.NPCRoutineComponent]()).Iter(coastal.ECS) {
+	for eid := range ecs.NewQuery(ecs.Comp[stage.NPCRoutineComponent]()).Iter(coastal.ECS) {
 		routineCount++
-		tr, _ := stage.Get[stage.Transform](coastal.ECS, eid)
-		ident, _ := stage.Get[stage.IdentityComponent](coastal.ECS, eid)
+		tr, _ := ecs.Get[stage.Transform](coastal.ECS, eid)
+		ident, _ := ecs.Get[stage.IdentityComponent](coastal.ECS, eid)
 		if blocked, _ := coastal.Collision.CheckCylinder(tr.Position, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
 			t.Errorf("NPC %s (%s) spawn %+v clips static collider", eid, ident.Name, tr.Position)
 		}

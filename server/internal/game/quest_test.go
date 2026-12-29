@@ -10,6 +10,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
+	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
 	"github.com/LCmaster/freelands/server/internal/game/systems"
@@ -116,7 +117,7 @@ func setupQuestGame(t *testing.T, customCatalog *quest.Catalog, questStoreOverri
 	return g, bus, rec, memItems, qStore, sessID, ch, s
 }
 
-func emitKill(g *Game, s *stage.Stage, killerID stage.EntityID, victimArch string) {
+func emitKill(g *Game, s *stage.Stage, killerID ecs.EntityID, victimArch string) {
 	victimID := s.SpawnEntity(uuid.New(), "Victim", stage.EntityCreature, victimArch, stage.NewTransform(stage.Vec3{}))
 	g.handleEntityDied(stage.EntityDiedEvent{
 		StageID:        s.ID,
@@ -133,7 +134,7 @@ func addCarriedStack(t *testing.T, s *stage.Stage, p *stage.Player, defID item.I
 	if !ok {
 		t.Fatalf("unknown item %q", defID)
 	}
-	inv, _ := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if _, rem, err := inv.AddStack(def, qty); err != nil || rem != 0 {
 		t.Fatalf("AddStack(%s, %d): rem=%d err=%v", defID, qty, rem, err)
 	}
@@ -142,7 +143,7 @@ func addCarriedStack(t *testing.T, s *stage.Stage, p *stage.Player, defID item.I
 
 func fillRemainingSlotsWithPebbles(t *testing.T, s *stage.Stage, p *stage.Player, defID item.ItemDefinitionID, qtyPerSlot int32) {
 	t.Helper()
-	inv, _ := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	for i := range inv.Slots {
 		if inv.Slots[i].IsEmpty() {
 			inv.Slots[i] = stage.ItemEntry{DefinitionID: defID, Quantity: qtyPerSlot}
@@ -312,7 +313,7 @@ func TestQuestFullInventoryAtomicTurnIn(t *testing.T) {
 	if len(rec.rejects) != 0 || len(rec.completed) != 1 {
 		t.Fatalf("expected full-inventory turn-in to succeed when delivery frees needed slot, rejects=%+v completed=%+v", rec.rejects, rec.completed)
 	}
-	invAfter, _ := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
+	invAfter, _ := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if invAfter.TotalQuantity("/materials/wolf_pelt") != 0 ||
 		invAfter.TotalQuantity("/consumables/travelers_tonic") != 1 ||
 		invAfter.TotalQuantity("/currency/gold_coin") != 40 {
@@ -332,7 +333,7 @@ func TestQuestFullInventoryAtomicTurnIn(t *testing.T) {
 	if len(rec.rejects) != 1 || len(rec.completed) != 0 {
 		t.Fatalf("expected duplicate completion rejected, got rejects=%+v completed=%+v", rec.rejects, rec.completed)
 	}
-	invDup, _ := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
+	invDup, _ := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if invDup.TotalQuantity("/currency/gold_coin") != 40 {
 		t.Fatalf("expected no duplicate gold granted, got %d", invDup.TotalQuantity("/currency/gold_coin"))
 	}
@@ -360,7 +361,7 @@ func TestQuestFullInventoryAtomicTurnIn(t *testing.T) {
 	if len(rec2.rejects) != 1 || len(rec2.completed) != 0 {
 		t.Fatalf("expected turn-in rejected for insufficient net inventory space, got rejects=%+v completed=%+v", rec2.rejects, rec2.completed)
 	}
-	invFail, _ := stage.Get[stage.InventoryComponent](s2.ECS, p2.EntityID)
+	invFail, _ := ecs.Get[stage.InventoryComponent](s2.ECS, p2.EntityID)
 	if invFail.TotalQuantity("/materials/wolf_pelt") != 4 || invFail.TotalQuantity("/consumables/travelers_tonic") != 0 {
 		t.Fatalf("expected zero mutation after failed net-capacity check, pelts=%d tonic=%d",
 			invFail.TotalQuantity("/materials/wolf_pelt"),
@@ -403,13 +404,13 @@ func TestQuestFailedTurnInAtomicity(t *testing.T) {
 	if len(rec.rejects) != 1 || len(rec.completed) != 0 {
 		t.Fatalf("expected turn-in failure rejection, got rejects=%+v completed=%+v", rec.rejects, rec.completed)
 	}
-	inv, _ := stage.Get[stage.InventoryComponent](s.ECS, p.EntityID)
+	inv, _ := ecs.Get[stage.InventoryComponent](s.ECS, p.EntityID)
 	if inv.TotalQuantity("/materials/wolf_pelt") != 3 || inv.TotalQuantity("/currency/gold_coin") != 0 {
 		t.Fatalf("expected items unconsumed and rewards ungranted after storage error, pelts=%d gold=%d",
 			inv.TotalQuantity("/materials/wolf_pelt"),
 			inv.TotalQuantity("/currency/gold_coin"))
 	}
-	qc, _ := stage.Get[stage.QuestComponent](s.ECS, p.EntityID)
+	qc, _ := ecs.Get[stage.QuestComponent](s.ECS, p.EntityID)
 	if qc.State.Quests["pelt_shipment"].Status != quest.StatusActive || qc.State.Quests["pelt_shipment"].RewardGranted {
 		t.Fatalf("expected quest to remain active after failed turn-in, got %+v", qc.State.Quests["pelt_shipment"])
 	}
@@ -589,7 +590,7 @@ func TestQuestProgressSaveFailurePreservesInMemoryState(t *testing.T) {
 	if len(rec.updated) != 0 {
 		t.Fatalf("expected zero QuestUpdated events when persistence fails, got %+v", rec.updated)
 	}
-	qc, _ := stage.Get[stage.QuestComponent](s.ECS, p.EntityID)
+	qc, _ := ecs.Get[stage.QuestComponent](s.ECS, p.EntityID)
 	prog := qc.State.Quests["mixed_quest"]
 	if prog.ObjectiveCount("kill_wolf") != 0 || prog.ObjectiveCount("collect_pelt") != 0 || prog.ObjectiveCount("talk_guard") != 0 {
 		t.Fatalf("expected all in-memory objective counts to remain 0 after failed saves, got %+v", prog.Objectives)
