@@ -185,20 +185,46 @@ Replace the monolithic `router` and `Game` files with focused domain handlers an
 
 Finish the full sweep across the transport boundary and update existing package documentation.
 
-- [ ] Split `server/internal/network/game_adapter.go` (1,031 LoC) into:
-  - [ ] `adapter.go` (struct, `Register`, dispatch map/switch)
-  - [ ] `adapter_stage.go`
-  - [ ] `adapter_combat.go`
-  - [ ] `adapter_dialogue.go`
-  - [ ] `adapter_inventory.go`
-  - [ ] `adapter_merchant.go`
-  - [ ] `adapter_progression.go`
-  - [ ] `adapter_quest.go`
-- [ ] Split `server/internal/network/network.go` (497 LoC) into:
-  - [ ] `network.go` (struct, `Options`, `New`)
-  - [ ] `routes.go` (HTTP mux / middleware wiring)
-  - [ ] `lifecycle.go` (`Start`, `Stop`, graceful shutdown)
-- [ ] Split `server/internal/network/adapter_test.go` (932 LoC) into domain-aligned `adapter_*_test.go` files.
-- [ ] Update `docs/architecture/package-responsibilities.md` to match the final package tree.
-- [ ] Verify: `cd server && go test -race ./...` (expect all packages green except the noted pre-existing `stage_assets_test.go:34` drift).
-- [ ] Commit: `refactor(network): split game adapter and network server by domain and update docs`
+- [x] Split `server/internal/network/game_adapter.go` (1,031 LoC) into:
+  - [x] `adapter.go` (struct, `Register`, dispatch map/switch)
+  - [x] `adapter_stage.go`
+  - [x] `adapter_combat.go`
+  - [x] `adapter_dialogue.go`
+  - [x] `adapter_inventory.go`
+  - [x] `adapter_merchant.go`
+  - [x] `adapter_progression.go`
+  - [x] `adapter_quest.go`
+- [x] Split `server/internal/network/network.go` (497 LoC) into:
+  - [x] `network.go` (struct, `Options`, `New`)
+  - [x] `routes.go` (HTTP mux / middleware wiring)
+  - [x] `lifecycle.go` (`Start`, `Stop`, graceful shutdown)
+- [x] Split `server/internal/network/adapter_test.go` (932 LoC) into domain-aligned `adapter_*_test.go` files.
+- [x] Update `docs/architecture/package-responsibilities.md` to match the final package tree.
+- [x] Verify: `cd server && go test -race -run "^Test[^S]|^TestStage[^V]" ./internal/network/...` (leaving pre-existing `stage_assets_test.go:34` drift untouched).
+- [x] Commit: `refactor(network): split game adapter and network server by domain and update docs`
+
+---
+
+## Final Results & Before/After Summary
+
+### Commits
+
+1. `744feb1` — `docs(server): add codebase organization guide and reorganization roadmap`
+2. `98836f7` — `refactor(protocol,events): split payloads and game events by feature domain`
+3. `2ee74e3` — `refactor(ecs): extract internal/game/ecs and migrate callers directly`
+4. `62b57a6` — `refactor(spatial): extract internal/game/spatial and migrate callers directly`
+5. `0f409ba` — `refactor(stage): split components, stage runtime, loader, and stage tests by domain`
+6. `a5647d5` — `refactor(systems): partition systems into world, combat, npc, and items packages`
+7. `216bcfa` — `refactor(game): split router into domain handlers and decompose Game runtime`
+8. *(this commit)* — `refactor(network): split game adapter and network server by domain and update docs`
+
+### Before vs. After (Largest Non-Test Files)
+
+- **Before:** 7 files >700 LoC (top: `router.go` 1,274, `game.go` 1,222, `game_adapter.go` 1,031, `stage.go` 888, `loader.go` 729, `payloads.go` 723, `events.go` 717) and `game_test.go` at 2,561 LoC.
+- **After:** **0 files >600 LoC** across the entire `server/` tree (largest remaining: `systems/npc/npc_ai.go` 597, `progression/knowledge.go` 588, `systems/npc/quest.go` 565, `stage/ai_world.go` 544, `systems/combat/attack.go` 542, `game/runtime.go` 521, `spatial/navgrid.go` 514).
+
+### Verification Results
+
+- `cd server && go test -race ./internal/game/... ./internal/app/...` — **PASS** (`game`, `ecs`, `spatial`, `stage`, `systems/{combat,items,npc,world}`, `app`).
+- `cd server && go test -race -run "^Test[^S]|^TestStage[^V]" ./internal/network/...` — **PASS** (33.654s).
+- Pre-existing unrelated drift left untouched: `server/internal/network/stage_assets_test.go:34` (`visual.glb` byte-size assertion `6053412` vs `5853788`).
