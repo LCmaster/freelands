@@ -1,14 +1,30 @@
 package network
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"github.com/LCmaster/freelands/server/internal/game/stage"
 )
+
+func resolveDataDir(configured string) (string, error) {
+	if configured == "" {
+		return "", errors.New("data directory path cannot be empty")
+	}
+	if info, err := os.Stat(configured); err == nil && info.IsDir() {
+		return filepath.Clean(configured), nil
+	}
+	if !filepath.IsAbs(configured) {
+		parent := filepath.Join("..", configured)
+		if info, err := os.Stat(parent); err == nil && info.IsDir() {
+			return filepath.Clean(parent), nil
+		}
+	}
+	return "", fmt.Errorf("data directory %q not found", configured)
+}
 
 var validStageSlugRe = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
@@ -31,7 +47,7 @@ func (h *stageVisualAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	resolvedDir, err := stage.ResolveDataDir(h.dataDir)
+	resolvedDir, err := resolveDataDir(h.dataDir)
 	if err != nil {
 		http.NotFound(w, r)
 		return

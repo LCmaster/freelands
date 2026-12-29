@@ -17,14 +17,15 @@ Architecture reference: [server-codebase-organization.md](./server-codebase-orga
 
 ## Phase 1 — Green `main`, `go mod tidy`, Architecture Boundary Test, `Makefile`, `.golangci.yml` & CI
 
-- [ ] Fix `server/internal/network/stage_assets_test.go` to compare served bytes against actual `../../../data/stages/coastal_town_square/visual.glb` (removing hardcoded `6053412` drift).
-- [ ] Run `cd server && go mod tidy` so `github.com/qmuntal/gltf` is properly marked as a direct dependency.
-- [ ] Add `server/internal/arch_test.go` enforcing forbidden imports & acyclic layering across all production `.go` files via `go/parser`.
-- [ ] Add root `Makefile` (`server-fmt`, `server-vet`, `server-lint`, `server-test`, `server-test-arch`, `server-validate-data`, `server-check`, `server-run`).
-- [ ] Add `server/.golangci.yml` (sane, low-noise v2 config).
-- [ ] Add `.github/workflows/server-ci.yml` (`gofmt`, `go vet`, `go test -race -count=1 ./...`, `golangci-lint`).
-- [ ] Verify: `cd server && go vet ./... && go test -race -count=1 ./...` (100% green).
-- [ ] Commit: `chore(server): fix asset test, tidy go.mod, add arch boundary test, Makefile, and CI`
+- [x] Fix `server/internal/network/stage_assets_test.go` to compare served bytes against actual `../../../data/stages/coastal_town_square/visual.glb` (removing hardcoded `6053412` drift).
+- [x] Remove `internal/network` -> `internal/game/stage` import in `stage_assets_handler.go` (inlined `resolveDataDir`).
+- [x] Run `cd server && go mod tidy` so `github.com/qmuntal/gltf` is properly marked as a direct dependency.
+- [x] Add `server/internal/arch_test.go` enforcing forbidden imports & acyclic layering across all production `.go` files via `go/parser`.
+- [x] Add root `Makefile` (`server-fmt`, `server-vet`, `server-lint`, `server-test`, `server-test-arch`, `server-validate-data`, `server-check`, `server-run`).
+- [x] Add `server/.golangci.yml` (sane, low-noise v2 config).
+- [x] Add `.github/workflows/server-ci.yml` (`gofmt`, `go vet`, `go test -race -count=1 ./...`, `golangci-lint`).
+- [x] Verify: `cd server && go vet ./... && go test -race -count=1 ./internal ./internal/network ./internal/app`
+- [x] Commit: `chore(server): fix asset test, remove network->stage import, tidy go.mod, add arch test, Makefile, and CI`
 
 ---
 

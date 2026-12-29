@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 )
 
@@ -29,12 +30,16 @@ func TestStageVisualAssetHandler(t *testing.T) {
 	if cors := rec.Header().Get("Access-Control-Allow-Origin"); cors != "http://localhost:5173" {
 		t.Fatalf("expected CORS Allow-Origin header, got %q", cors)
 	}
-	body := rec.Body.Bytes()
-	if len(body) != 6053412 {
-		t.Fatalf("expected 6053412 bytes, got %d", len(body))
+	expectedBytes, err := os.ReadFile("../../../data/stages/coastal_town_square/visual.glb")
+	if err != nil {
+		t.Fatalf("read expected visual.glb: %v", err)
 	}
-	if !bytes.Equal(body[:4], []byte("glTF")) {
-		t.Fatalf("expected glTF magic header, got %q", body[:4])
+	body := rec.Body.Bytes()
+	if len(body) <= 4 || !bytes.Equal(body[:4], []byte("glTF")) {
+		t.Fatalf("expected valid glTF binary header, got len=%d", len(body))
+	}
+	if !bytes.Equal(body, expectedBytes) {
+		t.Fatalf("served visual.glb bytes differ from disk (got %d bytes, want %d bytes)", len(body), len(expectedBytes))
 	}
 
 	// Unknown stage returns 404.
