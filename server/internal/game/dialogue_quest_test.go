@@ -352,7 +352,7 @@ func TestDialogueQuestWrongNPCTurnInRejected(t *testing.T) {
 	dlgSys := npc.NewDialogue(wrongDlgCat)
 	dlgSys.QuestSys = g.questSys
 	g.dialogueSys = dlgSys
-	g.router.dialogue = dlgSys
+	g.router.dialogue.dialogue = dlgSys
 
 	// Make quest ready to turn in.
 	g.router.handleQuestAccept(gameevents.QuestAcceptRequested{SessionID: sessID, CorrelationID: "acc", QuestID: "inn_cellar_rats"})

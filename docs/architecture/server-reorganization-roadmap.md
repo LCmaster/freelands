@@ -153,31 +153,31 @@ Organize the 15 simulation systems cleanly with zero circular dependencies (`npc
 
 Replace the monolithic `router` and `Game` files with focused domain handlers and runtime modules.
 
-- [ ] Decompose `router.go` (1,274 LoC):
-  - [ ] `router_context.go` (`routerContext` + shared helpers: `requireActiveStage`, `stageRecipients`, `reject`, `rejectDomainErr`, `persistOrRollback`)
-  - [ ] `handler_stage.go` (`stageLoaded`, `chat`, `move`, `door.open`/`door.close`)
-  - [ ] `handler_combat.go` (`target.attack`)
-  - [ ] `handler_dialogue.go` (`npc.talk`, `dialogue.choose`, `dialogue.close`, lock helpers)
-  - [ ] `handler_inventory.go` (`item.pickup`, `equip`/`unequip`, `use`, `drop`, `container.open`/`take`)
-  - [ ] `handler_merchant.go` (`merchant.open`/`buy`/`sell`)
-  - [ ] `handler_progression.go` (`contemplation.open`, `technique.discover`/`toggle`/`use`, `loadout.update`)
-  - [ ] `handler_quest.go` (`quest.accept`/`abandon`/`complete`, quest notification helpers)
-  - [ ] `router.go` (thin facade delegating to domain handlers so existing tests remain intact)
-- [ ] Decompose `game.go` (1,222 LoC):
-  - [ ] `game.go` (`Game` struct, `Options`, `New`, `Start`)
-  - [ ] `runtime.go` (`Run`, `step`, `Stop`/`EmergencyStop`, `failFatal`, `finalizeShutdown`, `enqueue*`, `drain*`)
-  - [ ] `subscriptions.go` (`subscribeLocked` + stage event wiring)
-  - [ ] `proficiency.go` (attack, kill, and heal proficiency award logic)
-  - [ ] `tick_sync.go` (`validateActiveDialogues`, `syncContemplationZones`, `broadcastSnapshots`)
-- [ ] Split `game_test.go` (2,561 LoC) into:
-  - [ ] `game_test_helpers_test.go`
-  - [ ] `game_lifecycle_test.go`
-  - [ ] `game_combat_test.go`
-  - [ ] `game_inventory_test.go`
-  - [ ] `game_merchant_test.go`
-  - [ ] `game_movement_test.go`
-- [ ] Verify: `cd server && go test -race ./internal/game/...`
-- [ ] Commit: `refactor(game): split router into domain handlers and decompose Game runtime`
+- [x] Decompose `router.go` (1,274 LoC):
+  - [x] `router_context.go` (`routerContext` + shared helpers: `requireActiveStage`, `stageRecipients`, `reject`, `rejectDomainErr`, `persistOrRollback`, `entityArchetypeID`)
+  - [x] `handler_stage.go` (`stageLoaded`, `chat`, `move`, `door.open`/`door.close`)
+  - [x] `handler_combat.go` (`target.attack`)
+  - [x] `handler_dialogue.go` (`npc.talk`, `dialogue.choose`, `dialogue.close`, lock helpers)
+  - [x] `handler_inventory.go` (`item.pickup`, `equip`/`unequip`, `use`, `drop`, `container.open`/`take`)
+  - [x] `handler_merchant.go` (`merchant.open`/`buy`/`sell`)
+  - [x] `handler_progression.go` (`contemplation.open`, `technique.discover`/`toggle`/`use`, `loadout.update`)
+  - [x] `handler_quest.go` (`quest.accept`/`abandon`/`complete`, quest notification helpers)
+  - [x] `router.go` (thin facade delegating to domain handlers so existing tests remain intact)
+- [x] Decompose `game.go` (1,222 LoC):
+  - [x] `game.go` (`Game` struct, `Options`, `New`, `Start`)
+  - [x] `runtime.go` (`Run`, `step`, `Stop`/`EmergencyStop`, `failFatal`, `finalizeShutdown`, `enqueue*`, `drain*`)
+  - [x] `subscriptions.go` (`subscribeLocked` + stage event wiring)
+  - [x] `proficiency.go` (attack, kill, and heal proficiency award logic)
+  - [x] `tick_sync.go` (`validateActiveDialogues`, `syncContemplationZones`, `broadcastSnapshots`)
+- [x] Split `game_test.go` (2,561 LoC) into:
+  - [x] `game_test_helpers_test.go`
+  - [x] `game_lifecycle_test.go`
+  - [x] `game_combat_test.go`
+  - [x] `game_inventory_test.go`
+  - [x] `game_merchant_test.go`
+  - [x] `game_movement_test.go`
+- [x] Verify: `cd server && go test -race ./internal/game/... ./internal/app/...`
+- [x] Commit: `refactor(game): split router into domain handlers and decompose Game runtime`
 
 ---
 
