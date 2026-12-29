@@ -79,17 +79,17 @@ This roadmap tracks the end-to-end implementation of Freelands' **NPC Movement A
 
 ## Phase 4 — Town Archetypes & Populated `coastal_town_square/stage.json`
 
-- [ ] Create `data/archetypes/characters/humanoids/townsfolk.json` (`town_civilian`, `town_traveler`, `town_craftsman`, `market_merchant`, `town_scholar`, calm walking speeds `1.5–2.0 m/s`, no fake dialogue IDs).
-- [ ] Update `data/stages/coastal_town_square/stage.json`:
-  - [ ] Add ~16 `points_of_interest` across all 4 tiers (`-0.4`, `0.0`, `3.0`, `6.0 m`).
-  - [ ] Add 4 `patrol_routes` (`guard_harbor_plaza`, `guard_market_east_gate`, `civilian_plaza_market_loop`, `scholar_terrace_study`).
-  - [ ] Preserve all 9 original entities & UUIDs (`...0002`–`...0010`), giving `Town Guard` (`...0004`) and `Town Informant` (`...0010`) movement/routines.
-  - [ ] Add 10 new living NPCs (`...0011`–`...0020`).
-- [ ] Update `server/internal/game/stage/coastal_stage_contract_test.go`:
-  - [ ] Preserve strict checks on all 9 original entities + assert the 10 new NPCs (19 total).
-  - [ ] Add `TestCoastalTownSquareAIWorldAndReachability` verifying every POI, every patrol stop, every consecutive route leg, and every NPC spawn is walkable and reachable.
-- [ ] Verify: `cd server && go test -race ./...`
-- [ ] Commit: `feat(stage): populate coastal_town_square with POIs, patrol routes, and living NPC cast`
+- [x] Create `data/archetypes/characters/humanoids/townsfolk.json` (`town_civilian`, `town_traveler`, `town_craftsman`, `market_merchant`, `town_scholar`, calm walking speeds `1.5–2.0 m/s`, no fake dialogue IDs).
+- [x] Update `data/stages/coastal_town_square/stage.json`:
+  - [x] Add ~16 `points_of_interest` across all 4 tiers (`-0.4`, `0.0`, `3.0`, `6.0 m`).
+  - [x] Add 4 `patrol_routes` (`guard_harbor_plaza`, `guard_market_east_gate`, `civilian_plaza_market_loop`, `scholar_terrace_study`).
+  - [x] Preserve all 9 original entities & UUIDs (`...0002`–`...0010`), giving `Town Guard` (`...0004`) and `Town Informant` (`...0010`) movement/routines.
+  - [x] Add 10 new living NPCs (`...0011`–`...0020`).
+- [x] Update `server/internal/game/stage/coastal_stage_contract_test.go` and `server/internal/game/stage/traversal_test.go`:
+  - [x] Preserve strict checks on all 9 original entities + assert the 10 new NPCs (19 total).
+  - [x] Add `TestCoastalTownSquareAIWorldAndReachability` verifying every POI, every patrol stop, every consecutive route leg, and every NPC spawn is walkable and reachable.
+- [x] Verify: `cd server && go test -race ./internal/game/...`
+- [x] Commit: `feat(stage): populate coastal_town_square with POIs, patrol routes, and living NPC cast`
 
 ---
 

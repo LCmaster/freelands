@@ -12,6 +12,188 @@
   "visual_asset": "/api/stages/coastal_town_square/visual.glb",
   "collision_asset": "collision.glb",
   "traversal_asset": "traversal.glb",
+  "points_of_interest": {
+    "plaza_well_south": {
+      "position": { "x": 0.0, "y": 3.0, "z": -0.5 },
+      "facing_yaw": 180,
+      "tags": ["plaza", "civic"],
+      "capacity": 3,
+      "scatter_radius": 1.4,
+      "dwell_min": "5s",
+      "dwell_max": "12s"
+    },
+    "plaza_notice_board": {
+      "position": { "x": 3.8, "y": 3.0, "z": -3.2 },
+      "facing_yaw": -90,
+      "tags": ["plaza", "civic"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "6s",
+      "dwell_max": "14s"
+    },
+    "inn_porch": {
+      "position": { "x": -14.6, "y": 3.0, "z": -7.6 },
+      "facing_yaw": -156,
+      "tags": ["plaza", "inn"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "5s",
+      "dwell_max": "11s"
+    },
+    "outfitter_front": {
+      "position": { "x": 15.0, "y": 3.0, "z": -5.2 },
+      "facing_yaw": 160,
+      "tags": ["plaza", "civic"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "4s",
+      "dwell_max": "10s"
+    },
+    "westcliff_courtyard": {
+      "position": { "x": -30.0, "y": 3.0, "z": -44.0 },
+      "facing_yaw": 90,
+      "tags": ["residential", "plaza"],
+      "capacity": 2,
+      "scatter_radius": 1.3,
+      "dwell_min": "6s",
+      "dwell_max": "14s"
+    },
+    "east_residential_terrace": {
+      "position": { "x": 55.0, "y": 3.0, "z": -31.0 },
+      "facing_yaw": -90,
+      "tags": ["residential"],
+      "capacity": 2,
+      "scatter_radius": 1.3,
+      "dwell_min": "6s",
+      "dwell_max": "12s"
+    },
+    "hall_steps_top": {
+      "position": { "x": 8.8, "y": 6.0, "z": -24.5 },
+      "facing_yaw": 0,
+      "tags": ["terrace", "civic", "guard"],
+      "capacity": 2,
+      "scatter_radius": 1.3,
+      "dwell_min": "6s",
+      "dwell_max": "12s"
+    },
+    "orchard_green": {
+      "position": { "x": 46.0, "y": 6.0, "z": -67.0 },
+      "facing_yaw": 180,
+      "tags": ["terrace", "residential"],
+      "capacity": 3,
+      "scatter_radius": 1.5,
+      "dwell_min": "7s",
+      "dwell_max": "15s"
+    },
+    "harbor_gate_inside": {
+      "position": { "x": -4.8, "y": 0.0, "z": 19.0 },
+      "facing_yaw": 180,
+      "tags": ["gate", "guard", "harbor"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "6s",
+      "dwell_max": "12s"
+    },
+    "lower_ward_promenade": {
+      "position": { "x": 17.0, "y": 0.0, "z": 29.5 },
+      "facing_yaw": 0,
+      "tags": ["market", "harbor"],
+      "capacity": 2,
+      "scatter_radius": 1.3,
+      "dwell_min": "5s",
+      "dwell_max": "10s"
+    },
+    "market_square_center": {
+      "position": { "x": 58.0, "y": 0.0, "z": -1.0 },
+      "facing_yaw": -90,
+      "tags": ["market", "craft"],
+      "capacity": 3,
+      "scatter_radius": 1.5,
+      "dwell_min": "5s",
+      "dwell_max": "12s"
+    },
+    "blacksmith_yard": {
+      "position": { "x": 36.5, "y": 0.0, "z": 5.2 },
+      "facing_yaw": 0,
+      "tags": ["craft", "market"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "6s",
+      "dwell_max": "12s"
+    },
+    "east_forest_gate_inside": {
+      "position": { "x": 83.0, "y": 0.0, "z": 18.0 },
+      "facing_yaw": 90,
+      "tags": ["gate", "guard"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "6s",
+      "dwell_max": "12s"
+    },
+    "harbor_square": {
+      "position": { "x": 8.0, "y": -0.4, "z": 51.0 },
+      "facing_yaw": 0,
+      "tags": ["harbor", "market"],
+      "capacity": 3,
+      "scatter_radius": 1.5,
+      "dwell_min": "5s",
+      "dwell_max": "12s"
+    },
+    "central_wharf": {
+      "position": { "x": 10.5, "y": -0.4, "z": 92.0 },
+      "facing_yaw": 0,
+      "tags": ["harbor"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "5s",
+      "dwell_max": "12s"
+    },
+    "east_fishing_pier": {
+      "position": { "x": 47.5, "y": -0.4, "z": 80.0 },
+      "facing_yaw": 0,
+      "tags": ["harbor"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "5s",
+      "dwell_max": "12s"
+    }
+  },
+  "patrol_routes": {
+    "guard_harbor_plaza": {
+      "mode": "ping_pong",
+      "stops": [
+        { "poi_id": "harbor_gate_inside", "dwell_min": "4s", "dwell_max": "8s" },
+        { "poi_id": "plaza_well_south", "dwell_min": "4s", "dwell_max": "8s" },
+        { "poi_id": "hall_steps_top", "dwell_min": "5s", "dwell_max": "9s" }
+      ]
+    },
+    "guard_market_east_gate": {
+      "mode": "loop",
+      "stops": [
+        { "poi_id": "harbor_gate_inside", "dwell_min": "4s", "dwell_max": "7s" },
+        { "poi_id": "lower_ward_promenade", "dwell_min": "3s", "dwell_max": "6s" },
+        { "poi_id": "market_square_center", "dwell_min": "4s", "dwell_max": "8s" },
+        { "poi_id": "east_forest_gate_inside", "dwell_min": "5s", "dwell_max": "9s" }
+      ]
+    },
+    "civilian_plaza_market_loop": {
+      "mode": "loop",
+      "stops": [
+        { "poi_id": "plaza_well_south" },
+        { "poi_id": "inn_porch" },
+        { "poi_id": "market_square_center" },
+        { "poi_id": "harbor_square" }
+      ]
+    },
+    "scholar_terrace_study": {
+      "mode": "ping_pong",
+      "stops": [
+        { "poi_id": "hall_steps_top" },
+        { "poi_id": "east_residential_terrace" },
+        { "poi_id": "orchard_green" }
+      ]
+    }
+  },
   "spawn_points": {
     "default": {
       "position": {
@@ -245,6 +427,13 @@
       "components": {
         "dialogue": {
           "dialogue_id": "town_guard"
+        },
+        "movement": {
+          "speed": 2.2
+        },
+        "npc_routine": {
+          "mode": "patrol",
+          "route_id": "guard_harbor_plaza"
         }
       }
     },
@@ -263,6 +452,138 @@
           "y": -90,
           "z": 0
         }
+      },
+      "components": {
+        "movement": {
+          "speed": 1.6
+        },
+        "npc_routine": {
+          "mode": "local_shift",
+          "home_radius": 4.5,
+          "allowed_tags": ["plaza", "civic"]
+        }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000011",
+      "name": "East Gate Guard",
+      "archetype_id": "/characters/humanoids/guards/town_guard",
+      "transform": {
+        "position": { "x": 83.0, "y": 0.0, "z": 18.0 },
+        "rotation": { "x": 0, "y": 90, "z": 0 }
+      },
+      "components": {
+        "movement": { "speed": 2.2 },
+        "npc_routine": { "mode": "patrol", "route_id": "guard_market_east_gate" }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000012",
+      "name": "Harbor Watchman",
+      "archetype_id": "/characters/humanoids/guards/town_guard",
+      "transform": {
+        "position": { "x": 8.0, "y": -0.4, "z": 51.0 },
+        "rotation": { "x": 0, "y": 0, "z": 0 }
+      },
+      "components": {
+        "movement": { "speed": 2.1 },
+        "npc_routine": { "mode": "local_shift", "home_radius": 5.0, "allowed_tags": ["harbor"] }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000013",
+      "name": "Townsfolk Stroller",
+      "archetype_id": "/characters/humanoids/townsfolk/town_civilian",
+      "transform": {
+        "position": { "x": 0.0, "y": 3.0, "z": -0.5 },
+        "rotation": { "x": 0, "y": 0, "z": 0 }
+      },
+      "components": {
+        "npc_routine": { "mode": "poi_roam", "allowed_tags": ["plaza", "market", "harbor"] }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000014",
+      "name": "Plaza Resident",
+      "archetype_id": "/characters/humanoids/townsfolk/town_civilian",
+      "transform": {
+        "position": { "x": -14.6, "y": 3.0, "z": -7.6 },
+        "rotation": { "x": 0, "y": -156, "z": 0 }
+      },
+      "components": {
+        "npc_routine": { "mode": "patrol", "route_id": "civilian_plaza_market_loop" }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000015",
+      "name": "Orchard Resident",
+      "archetype_id": "/characters/humanoids/townsfolk/town_civilian",
+      "transform": {
+        "position": { "x": 46.0, "y": 6.0, "z": -67.0 },
+        "rotation": { "x": 0, "y": 180, "z": 0 }
+      },
+      "components": {
+        "npc_routine": { "mode": "poi_roam", "allowed_tags": ["residential", "terrace", "plaza"] }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000016",
+      "name": "Wandering Traveler",
+      "archetype_id": "/characters/humanoids/townsfolk/town_traveler",
+      "transform": {
+        "position": { "x": 15.0, "y": 3.0, "z": -5.2 },
+        "rotation": { "x": 0, "y": 160, "z": 0 }
+      },
+      "components": {
+        "npc_routine": { "mode": "poi_roam", "allowed_tags": ["inn", "plaza", "harbor", "gate"] }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000017",
+      "name": "Coastal Merchant",
+      "archetype_id": "/characters/humanoids/townsfolk/market_merchant",
+      "transform": {
+        "position": { "x": 58.0, "y": 0.0, "z": -1.0 },
+        "rotation": { "x": 0, "y": -90, "z": 0 }
+      },
+      "components": {
+        "npc_routine": { "mode": "local_shift", "home_radius": 3.5, "allowed_tags": ["market"] }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000018",
+      "name": "Dockside Peddler",
+      "archetype_id": "/characters/humanoids/townsfolk/market_merchant",
+      "transform": {
+        "position": { "x": 10.5, "y": -0.4, "z": 92.0 },
+        "rotation": { "x": 0, "y": 0, "z": 0 }
+      },
+      "components": {
+        "npc_routine": { "mode": "local_shift", "home_radius": 3.5, "allowed_tags": ["harbor"] }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000019",
+      "name": "Town Blacksmith",
+      "archetype_id": "/characters/humanoids/townsfolk/town_craftsman",
+      "transform": {
+        "position": { "x": 36.5, "y": 0.0, "z": 5.2 },
+        "rotation": { "x": 0, "y": 0, "z": 0 }
+      },
+      "components": {
+        "npc_routine": { "mode": "local_shift", "home_radius": 3.0, "allowed_tags": ["craft"] }
+      }
+    },
+    {
+      "id": "11111111-0000-4000-8000-000000000020",
+      "name": "Terrace Scholar",
+      "archetype_id": "/characters/humanoids/townsfolk/town_scholar",
+      "transform": {
+        "position": { "x": 8.8, "y": 6.0, "z": -24.5 },
+        "rotation": { "x": 0, "y": 0, "z": 0 }
+      },
+      "components": {
+        "npc_routine": { "mode": "patrol", "route_id": "scholar_terrace_study" }
       }
     }
   ]

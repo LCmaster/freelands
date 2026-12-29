@@ -111,8 +111,8 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 			t.Errorf("entity %s elevation mismatch: got %.4f, want %.4f", id, gotY, tr.Position.Y)
 		}
 	}
-	if entityCount != 9 {
-		t.Fatalf("expected 9 authored stage entities, got %d", entityCount)
+	if entityCount != 19 {
+		t.Fatalf("expected 19 authored stage entities, got %d", entityCount)
 	}
 
 	// Declared seam allowlist rejects invalid/non-meeting pair.

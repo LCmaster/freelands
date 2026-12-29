@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "archetypes": [
+    {
+      "id": "town_civilian",
+      "name": "Town Civilian",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "movement": {
+          "speed": 1.7
+        }
+      }
+    },
+    {
+      "id": "town_traveler",
+      "name": "Traveler",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "movement": {
+          "speed": 2.0
+        }
+      }
+    },
+    {
+      "id": "town_craftsman",
+      "name": "Craftsman",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "movement": {
+          "speed": 1.6
+        }
+      }
+    },
+    {
+      "id": "market_merchant",
+      "name": "Market Merchant",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "movement": {
+          "speed": 1.5
+        }
+      }
+    },
+    {
+      "id": "town_scholar",
+      "name": "Scholar",
+      "kind": "npc",
+      "category": "npcs",
+      "components": {
+        "movement": {
+          "speed": 1.6
+        }
+      }
+    }
+  ]
+}
