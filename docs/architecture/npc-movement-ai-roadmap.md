@@ -28,23 +28,23 @@ This roadmap tracks the end-to-end implementation of Freelands' **NPC Movement A
 
 ## Phase 1 — Stage AI Schema, `AIWorld`, Auto-Snap & Components
 
-- [ ] Add `server/internal/game/stage/ai_world.go`:
-  - [ ] `PointOfInterestDef`, `PatrolStopDef`, `PatrolRouteDef` (strict JSON decoding, reusing `Duration`).
-  - [ ] `PointOfInterest`, `PatrolStop`, `PatrolRoute`, `AIWorld`.
-  - [ ] `BuildAIWorld(...)` with `<= 1.0 m` `NavGrid` auto-snap and deterministic walkable/collider-clear `Slots`.
-  - [ ] `ReservePOI`, `ReleasePOI`, `ReleaseAllPOIs`, `POIsMatchingTags`, `RandomWalkableNear`.
-- [ ] Update `server/internal/game/stage/components.go`:
-  - [ ] `NPCRoutineComponent` (`"npc_routine"`, modes: `patrol`, `poi_roam`, `local_shift`, `anchored`, runtime state + stall tracking).
-  - [ ] `NPCInteractionLockComponent` (`"npc_interaction_lock"`, runtime-only ref-counted dialogue locks + timed merchant locks).
-- [ ] Update `server/internal/game/stage/stage.go` (`AI *AIWorld`).
-- [ ] Update `server/internal/game/stage/loader.go`:
-  - [ ] `StageFile.PointsOfInterest` and `StageFile.PatrolRoutes`.
-  - [ ] Register `NPCRoutineComponent` in `newComponentRegistry()`.
-  - [ ] Call `BuildAIWorld(...)` after `BuildNavGrid(...)`.
-  - [ ] Add fail-fast `validateNPCRoutines(stage)` after entity spawning.
-- [ ] Add `server/internal/game/stage/ai_world_test.go` covering parsing, auto-snap, rejection cases, capacity, and non-overlapping slots.
-- [ ] Verify: `cd server && go test -race ./internal/game/stage/...`
-- [ ] Commit: `feat(stage): add stage.json POI/patrol AIWorld, auto-snap, and NPCRoutineComponent`
+- [x] Add `server/internal/game/stage/ai_world.go`:
+  - [x] `PointOfInterestDef`, `PatrolStopDef`, `PatrolRouteDef` (strict JSON decoding, reusing `Duration`).
+  - [x] `PointOfInterest`, `PatrolStop`, `PatrolRoute`, `AIWorld`.
+  - [x] `BuildAIWorld(...)` with `<= 1.0 m` `NavGrid` auto-snap and deterministic walkable/collider-clear `Slots`.
+  - [x] `ReservePOI`, `ReleasePOI`, `ReleaseAllPOIs`, `POIsMatchingTags`, `RandomWalkableNear`.
+- [x] Update `server/internal/game/stage/components.go`:
+  - [x] `NPCRoutineComponent` (`"npc_routine"`, modes: `patrol`, `poi_roam`, `local_shift`, `anchored`, runtime state + stall tracking).
+  - [x] `NPCInteractionLockComponent` (`"npc_interaction_lock"`, runtime-only ref-counted dialogue locks + timed merchant locks).
+- [x] Update `server/internal/game/stage/stage.go` (`AI *AIWorld`).
+- [x] Update `server/internal/game/stage/loader.go`:
+  - [x] `StageFile.PointsOfInterest` and `StageFile.PatrolRoutes`.
+  - [x] Register `NPCRoutineComponent` in `newComponentRegistry()`.
+  - [x] Call `BuildAIWorld(...)` after `BuildNavGrid(...)`.
+  - [x] Add fail-fast `validateNPCRoutines(stage)` after entity spawning.
+- [x] Add `server/internal/game/stage/ai_world_test.go` covering parsing, auto-snap, rejection cases, capacity, and non-overlapping slots.
+- [x] Verify: `cd server && go test -race ./internal/game/stage/...`
+- [x] Commit: `feat(stage): add stage.json POI/patrol AIWorld, auto-snap, and NPCRoutineComponent`
 
 ---
 

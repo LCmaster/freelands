@@ -131,9 +131,11 @@ type StageFile struct {
 	Bounds         *StageBoundsData                `json:"bounds,omitempty"`
 	VisualAsset    string                          `json:"visual_asset,omitempty"`
 	CollisionAsset string                          `json:"collision_asset,omitempty"`
-	TraversalAsset string                          `json:"traversal_asset,omitempty"`
-	TraversalSeams []TraversalSeamDef              `json:"traversal_seams,omitempty"`
-	SpawnPoints    map[SpawnPointID]SpawnPointData `json:"spawn_points,omitempty"`
+	TraversalAsset   string                          `json:"traversal_asset,omitempty"`
+	TraversalSeams   []TraversalSeamDef              `json:"traversal_seams,omitempty"`
+	PointsOfInterest map[string]PointOfInterestDef   `json:"points_of_interest,omitempty"`
+	PatrolRoutes     map[string]PatrolRouteDef       `json:"patrol_routes,omitempty"`
+	SpawnPoints      map[SpawnPointID]SpawnPointData `json:"spawn_points,omitempty"`
 	SpawnSources   []SpawnSourceDefinition         `json:"spawn_sources,omitempty"`
 	Entities       []StageEntityDef                `json:"entities,omitempty"`
 }
@@ -171,6 +173,7 @@ func newComponentRegistry() map[string]componentApplier {
 	registerDataComponent[DialogueComponent](reg)
 	registerDataComponent[AIBehaviorComponent](reg)
 	registerDataComponent[AIStateComponent](reg)
+	registerDataComponent[NPCRoutineComponent](reg)
 	registerDataComponent[TargetComponent](reg)
 	registerDataComponent[AttackableComponent](reg)
 	registerDataComponent[AttackStatsComponent](reg)
@@ -458,6 +461,11 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		stage.Traversal = trvWorld
 		stage.NavGrid = BuildNavGrid(stage.Traversal, stage.Collision)
 	}
+	aiWorld, err := BuildAIWorld(sf.PointsOfInterest, sf.PatrolRoutes, stage.NavGrid, stage.Bounds)
+	if err != nil {
+		return nil, err
+	}
+	stage.AI = aiWorld
 	for spID, sp := range sf.SpawnPoints {
 		if spID == "" {
 			return nil, errors.New("spawn point id cannot be empty")
@@ -606,6 +614,9 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 	}
 
 	if err := stage.Populate(); err != nil {
+		return nil, err
+	}
+	if err := validateNPCRoutines(stage); err != nil {
 		return nil, err
 	}
 

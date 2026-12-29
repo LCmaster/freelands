@@ -161,6 +161,7 @@ type Stage struct {
 	Collision    *CollisionWorld
 	Traversal    *TraversalWorld
 	NavGrid      *NavGrid
+	AI           *AIWorld
 	NPCs         map[NPCID]*NPC
 	Players      map[character.CharacterID]*Player
 	SpawnPoints  map[SpawnPointID]Transform
