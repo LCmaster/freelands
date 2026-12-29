@@ -47,25 +47,25 @@ Architecture reference: [server-codebase-organization.md](./server-codebase-orga
 
 Pure same-package file splits with zero import churn, establishing the uniform domain naming across the wire and internal event boundaries.
 
-- [ ] Split `server/internal/protocol/payloads.go` (723 LoC) into:
-  - [ ] `payloads_stage.go`
-  - [ ] `payloads_combat.go`
-  - [ ] `payloads_dialogue.go`
-  - [ ] `payloads_inventory.go`
-  - [ ] `payloads_merchant.go`
-  - [ ] `payloads_progression.go`
-  - [ ] `payloads_quest.go`
-- [ ] Split `server/internal/game/events/events.go` (717 LoC) into:
-  - [ ] `events.go` (shared types, rejection codes)
-  - [ ] `stage.go`
-  - [ ] `combat.go`
-  - [ ] `dialogue.go`
-  - [ ] `inventory.go`
-  - [ ] `merchant.go`
-  - [ ] `progression.go`
-  - [ ] `quest.go`
-- [ ] Verify: `cd server && go test -race ./internal/protocol/... ./internal/game/events/...`
-- [ ] Commit: `refactor(protocol,events): split payloads and game events by feature domain`
+- [x] Split `server/internal/protocol/payloads.go` (723 LoC) into:
+  - [x] `payloads_stage.go`
+  - [x] `payloads_combat.go`
+  - [x] `payloads_dialogue.go`
+  - [x] `payloads_inventory.go`
+  - [x] `payloads_merchant.go`
+  - [x] `payloads_progression.go`
+  - [x] `payloads_quest.go`
+- [x] Split `server/internal/game/events/events.go` (717 LoC) into:
+  - [x] `events.go` (shared types, rejection codes)
+  - [x] `stage.go`
+  - [x] `combat.go`
+  - [x] `dialogue.go`
+  - [x] `inventory.go`
+  - [x] `merchant.go`
+  - [x] `progression.go`
+  - [x] `quest.go`
+- [x] Verify: `cd server && go test -race ./internal/protocol/... ./internal/game/... ./internal/app/...`
+- [x] Commit: `refactor(protocol,events): split payloads and game events by feature domain`
 
 ---
 
