@@ -131,7 +131,7 @@ func TestCoastalStage_S1_ExplicitMinMaxBounds(t *testing.T) {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
 
-	wantBounds := stage.StageBounds{MinX: -51.3, MaxX: 86.4, MinZ: -75.6, MaxZ: 47.86}
+	wantBounds := stage.StageBounds{MinX: -48.0, MaxX: 128.0, MinZ: -88.0, MaxZ: 96.0}
 	if coastal.Bounds != wantBounds {
 		t.Fatalf("expected bounds %+v, got %+v", wantBounds, coastal.Bounds)
 	}
@@ -192,8 +192,8 @@ func TestCoastalStage_S2_CollisionBlocksWallsAndWater(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
-	if coastal.Collision == nil || len(coastal.Collision.Colliders) != 399 {
-		t.Fatalf("expected 399 loaded colliders")
+	if coastal.Collision == nil || len(coastal.Collision.Colliders) != 262 {
+		t.Fatalf("expected 262 loaded colliders")
 	}
 
 	// Water boundary segments exist and block crossing off the pier edge.
@@ -224,8 +224,8 @@ func TestCoastalStage_S3_TraversalMultiElevationAndSeams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
-	if coastal.Traversal == nil || len(coastal.Traversal.Surfaces) != 8 || len(coastal.Traversal.Seams) != 8 {
-		t.Fatalf("expected 8 traversal surfaces and 8 exact seams")
+	if coastal.Traversal == nil || len(coastal.Traversal.Surfaces) != 16 || len(coastal.Traversal.Seams) != 21 {
+		t.Fatalf("expected 16 traversal surfaces and 21 exact seams")
 	}
 	if coastal.NavGrid == nil || coastal.NavGrid.LinkCount < 16 {
 		t.Fatalf("expected NavGrid with >= 16 directed seam links")

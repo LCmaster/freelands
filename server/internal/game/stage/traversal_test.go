@@ -26,11 +26,11 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 	if tw == nil {
 		t.Fatal("expected coastal.Traversal to be loaded")
 	}
-	if len(tw.Surfaces) != 8 {
-		t.Fatalf("expected 8 traversal surfaces, got %d", len(tw.Surfaces))
+	if len(tw.Surfaces) != 16 {
+		t.Fatalf("expected 16 traversal surfaces, got %d", len(tw.Surfaces))
 	}
-	if len(tw.Seams) != 8 {
-		t.Fatalf("expected 8 exact shared-vertex seams, got %d", len(tw.Seams))
+	if len(tw.Seams) != 21 {
+		t.Fatalf("expected 21 exact shared-vertex seams, got %d", len(tw.Seams))
 	}
 
 	hasSeam := func(a, b string) bool {
@@ -52,10 +52,23 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 		{"TRV_Central_Stairs", "TRV_Tier2_Plaza"},
 		{"TRV_Grand_Stairs", "TRV_Tier2_Plaza"},
 		{"TRV_Grand_Stairs", "TRV_Tier3_HighTerrace"},
-		{"TRV_Harbor_Quay_And_Pier", "TRV_Tier1_Ground"},
 		{"TRV_NW_Terrace_Ledge", "TRV_Tier2_Plaza"},
 		{"TRV_Tier1_Ground", "TRV_West_Wagon_Ramp"},
 		{"TRV_Tier2_Plaza", "TRV_West_Wagon_Ramp"},
+		{"TRV_E5_Market_Stairs", "TRV_Tier1_Ground"},
+		{"TRV_E5_Market_Stairs", "TRV_Tier2_EastTerrace"},
+		{"TRV_E6_East_Ramp", "TRV_Tier1_Ground"},
+		{"TRV_E6_East_Ramp", "TRV_Tier2_EastTerrace"},
+		{"TRV_E7_Westcliff_Stairs", "TRV_NW_Terrace_Ledge"},
+		{"TRV_E7_Westcliff_Stairs", "TRV_Tier3_HighTerrace"},
+		{"TRV_E8_East_Ridge_Stairs", "TRV_Tier2_EastTerrace"},
+		{"TRV_E8_East_Ridge_Stairs", "TRV_Tier3_HighTerrace"},
+		{"TRV_E9_Harbor_Boulevard_Steps", "TRV_Harbor_Quay_And_Pier"},
+		{"TRV_E9_Harbor_Boulevard_Steps", "TRV_Tier1_Ground"},
+		{"TRV_E10_Harbor_East_Steps", "TRV_Harbor_Quay_And_Pier"},
+		{"TRV_E10_Harbor_East_Steps", "TRV_Tier1_Ground"},
+		{"TRV_E11_InnerHarbor_Steps", "TRV_Harbor_Quay_And_Pier"},
+		{"TRV_E11_InnerHarbor_Steps", "TRV_Tier1_Ground"},
 	}
 	for _, pair := range expectedPairs {
 		if !hasSeam(pair[0], pair[1]) {

@@ -95,7 +95,7 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 	}
 
 	// Clicking deep in the ocean must return ErrCannotMove.
-	if _, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, -45, 45, nil); err == nil {
+	if _, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, -60, 85, nil); err == nil {
 		t.Fatal("expected ocean click to return ErrCannotMove")
 	}
 
@@ -138,5 +138,42 @@ func TestNavGridCoastalTownSquare(t *testing.T) {
 	}
 	if !sawRamp {
 		t.Fatalf("expected ramp foot -> T2 path to traverse TRV_West_Wagon_Ramp, got %+v", rampPath)
+	}
+
+	// Pass 2 Expanded Town: verify ALL 5 districts, 5 public spaces, piers & exterior forest road are reachable!
+	t0Y := -0.4
+	t1Y := 0.0
+	t2Y := 3.0
+	t3Y := 6.0
+	destinations := []struct {
+		name string
+		x, z float64
+		y    *float64
+	}{
+		{"Market Square", 58.0, -1.0, &t1Y},
+		{"East Forest Gate", 89.0, 18.0, &t1Y},
+		{"Exterior East Forest Road", 115.0, 18.0, &t1Y},
+		{"Harbor Square", 8.0, 51.0, &t0Y},
+		{"Central Merchant Wharf tip", 10.5, 92.0, &t0Y},
+		{"East Fishing Pier tip", 47.5, 92.0, &t0Y},
+		{"Westcliff Well Courtyard", -30.0, -44.0, &t2Y},
+		{"East Residential Terrace", 55.0, -31.0, &t2Y},
+		{"Hillside Orchard Green", 46.0, -67.0, &t3Y},
+		{"Removed Boatbuilder footprint", -39.0, 42.5, &t0Y},
+		{"Removed GearShed footprint", 46.0, 54.5, &t0Y},
+		{"Removed FishMarket footprint", 17.0, 29.5, &t1Y},
+	}
+	for _, dst := range destinations {
+		p, err := ng.FindPath(stage.Vec3{X: 0, Y: 3, Z: -0.5}, t2ID, dst.x, dst.z, dst.y)
+		if err != nil || len(p) == 0 {
+			t.Errorf("expected Civic Plaza -> %s (%v,%v) path, err=%v len=%d", dst.name, dst.x, dst.z, err, len(p))
+			continue
+		}
+		for _, wp := range p {
+			if blocked, _ := coastal.Collision.CheckCylinder(wp.Pos, stage.DefaultActorRadius, stage.DefaultActorHeight); blocked {
+				t.Errorf("path to %s clips static collider at %+v", dst.name, wp)
+				break
+			}
+		}
 	}
 }
