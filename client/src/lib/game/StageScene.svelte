@@ -18,12 +18,11 @@
 		type StagePresentationConfig
 	} from './stage-registry';
 	import StageEntity from './StageEntity.svelte';
-	import type { EntitySnapshot, ResourceSnapshot } from './types';
+	import type { EntitySnapshot } from './types';
 
 	interface Props {
 		entities: EntitySnapshot[];
 		localEntityId: string;
-		localStamina?: ResourceSnapshot;
 		attackTargetId?: string;
 		recentHits?: Record<string, { damage: number; seq: number }>;
 		stageSize: number;
@@ -38,7 +37,6 @@
 	let {
 		entities,
 		localEntityId,
-		localStamina,
 		attackTargetId = '',
 		recentHits = {},
 		stageSize,
@@ -369,7 +367,6 @@
 	<StageEntity
 		{entity}
 		isLocalPlayer={entity.id === localEntityId}
-		stamina={entity.id === localEntityId ? localStamina : undefined}
 		inRange={Boolean(inRangeIds[entity.id])}
 		isPrimaryTarget={entity.id === nearestInteractableId}
 		isPendingTarget={entity.id === pendingTargetId}

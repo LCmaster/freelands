@@ -48,7 +48,6 @@
 			<StageCanvas
 				entities={world.entities}
 				localEntityId={world.localEntityId}
-				localStamina={world.localStamina}
 				attackTargetId={world.attackTargetId}
 				recentHits={world.recentHits}
 				stageSize={STAGE_SIZE}

@@ -3,12 +3,11 @@
 	import { getActionCursor, type HoveredInteractable } from './interaction-ui';
 	import type { StagePresentationConfig } from './stage-registry';
 	import StageScene from './StageScene.svelte';
-	import type { EntitySnapshot, ResourceSnapshot } from './types';
+	import type { EntitySnapshot } from './types';
 
 	interface Props {
 		entities: EntitySnapshot[];
 		localEntityId: string;
-		localStamina?: ResourceSnapshot;
 		attackTargetId?: string;
 		recentHits?: Record<string, { damage: number; seq: number }>;
 		stageSize?: number;
@@ -22,7 +21,6 @@
 	let {
 		entities,
 		localEntityId,
-		localStamina,
 		attackTargetId = '',
 		recentHits = {},
 		stageSize = 40,
@@ -47,7 +45,6 @@
 		<StageScene
 			{entities}
 			{localEntityId}
-			{localStamina}
 			{attackTargetId}
 			{recentHits}
 			{stageSize}

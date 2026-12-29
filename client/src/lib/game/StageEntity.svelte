@@ -8,12 +8,11 @@
 	import BuildingMesh from './meshes/BuildingMesh.svelte';
 	import CreatureMesh from './meshes/CreatureMesh.svelte';
 	import WorldItemMesh from './meshes/WorldItemMesh.svelte';
-	import type { EntitySnapshot, ResourceSnapshot } from './types';
+	import type { EntitySnapshot } from './types';
 
 	interface Props {
 		entity: EntitySnapshot;
 		isLocalPlayer: boolean;
-		stamina?: ResourceSnapshot;
 		inRange?: boolean;
 		isPrimaryTarget?: boolean;
 		isPendingTarget?: boolean;
@@ -28,7 +27,6 @@
 	let {
 		entity,
 		isLocalPlayer,
-		stamina,
 		inRange = false,
 		isPrimaryTarget = false,
 		isPendingTarget = false,
@@ -156,7 +154,6 @@
 		<CharacterNameplate
 			name={entity.name}
 			health={entity.health}
-			{stamina}
 			{isLocalPlayer}
 			positionY={meta.nameplateY}
 		/>
