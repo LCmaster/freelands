@@ -1,4 +1,4 @@
-package systems
+package combat
 
 import (
 	"fmt"
@@ -9,6 +9,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems/world"
 	"github.com/google/uuid"
 )
 
@@ -142,7 +143,7 @@ func TestAttackAnchorRollingUpdate(t *testing.T) {
 func TestAttackActiveChaseAndStopInRange(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
-	movement := NewMovement()
+	movement := world.NewMovement()
 
 	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 	targetID := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
@@ -332,7 +333,7 @@ func TestAttackSwitchTargetResetsAnchorAndEmitsStopped(t *testing.T) {
 func TestAttackStopPreservesMovementPath(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
-	movement := NewMovement()
+	movement := world.NewMovement()
 
 	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 	targetID := spawnTestTarget(s, spatial.Vec3{X: 12, Y: 0, Z: 10}, 3.5)
@@ -398,7 +399,7 @@ func TestPlayerAttackRejectsNonInteractableAttackableTarget(t *testing.T) {
 func TestAttackTickUsesAttackRangeOverInteractableRange(t *testing.T) {
 	s, rec := newAttackTestStage(t)
 	attack := NewAttack()
-	movement := NewMovement()
+	movement := world.NewMovement()
 
 	attackerID := spawnTestAttacker(s, spatial.Vec3{X: 10, Y: 0, Z: 10}, 5)
 	// Distance 3.0: within InteractableComponent.Range (3.5) to initiate, outside defaultAttackRange (2.5) to hit.

@@ -1,4 +1,4 @@
-package systems_test
+package combat_test
 
 import (
 	"math"
@@ -8,7 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/combat"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/progression"
 	"github.com/google/uuid"
@@ -77,7 +77,7 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 	}, cat)
 	ecs.Set(s.ECS, target, eqTarget)
 
-	atkSys := systems.NewAttack()
+	atkSys := combat.NewAttack()
 	if err := atkSys.Attack(s, attacker, target); err != nil {
 		t.Fatalf("Attack failed: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestCombatMasteryAdditiveMightAndArmorPenetration(t *testing.T) {
 	}
 
 	// Effective mitigation = 40 * (1 - 0.25) = 30 => damage = round(34 * 100 / 130) = 26
-	dmgSys := systems.NewDamage()
+	dmgSys := combat.NewDamage()
 	dmgSys.Apply(s, stage.DamageEvent{
 		StageID:          s.ID,
 		Target:           target,
@@ -137,7 +137,7 @@ func TestUnarmedScalingIsolationAndFallback(t *testing.T) {
 	ecs.Set(s.ECS, target, stage.AttackableComponent{})
 	ecs.Set(s.ECS, target, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.0})
 
-	atkSys := systems.NewAttack()
+	atkSys := combat.NewAttack()
 	if err := atkSys.Attack(s, attacker, target); err != nil {
 		t.Fatalf("Attack failed: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestBladesAndMarksmanshipMasteryAdditiveAndNoArmorPen(t *testing.T) {
 	_ = eq.SetEntry(item.EquipmentMainHandSlot, stage.ItemEntry{DefinitionID: "/weapons/blade", Quantity: 1}, cat)
 	ecs.Set(s.ECS, attacker, eq)
 
-	atkSys := systems.NewAttack()
+	atkSys := combat.NewAttack()
 	if err := atkSys.Attack(s, attacker, target); err != nil {
 		t.Fatalf("Attack blade failed: %v", err)
 	}

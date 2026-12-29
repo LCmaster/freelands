@@ -1,4 +1,4 @@
-package systems
+package world
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems/combat"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/google/uuid"
@@ -52,7 +53,7 @@ func livingCreatureIDsByArch(s *stage.Stage, arch string) []ecs.EntityID {
 	return ids
 }
 
-func killCreatureWithLethalHit(damage *Damage, s *stage.Stage, targetID ecs.EntityID) {
+func killCreatureWithLethalHit(damage *combat.Damage, s *stage.Stage, targetID ecs.EntityID) {
 	hc, _ := ecs.Get[stage.HealthComponent](s.ECS, targetID)
 	damage.Apply(s, stage.DamageEvent{
 		StageID:   s.ID,
@@ -76,7 +77,7 @@ func TestCreatureCorpseDespawnsAfterDurationAndRespawnsAfterInterval(t *testing.
 		},
 	})
 
-	damage := NewDamage()
+	damage := combat.NewDamage()
 	respawn := NewRespawn(logger.Nop())
 
 	rats := livingCreatureIDsByArch(s, "/creatures/wildlife/rat")
@@ -179,7 +180,7 @@ func TestCreatureRespawnPicksCompatibleSpawnSourceAtRandom(t *testing.T) {
 		},
 	)
 
-	damage := NewDamage()
+	damage := combat.NewDamage()
 	respawn := NewRespawn(logger.Nop())
 
 	// Kill all 4 rats and expire corpses; respawn should pick compatible rat sources (never rabbit).
@@ -216,7 +217,7 @@ func TestSpawnSourceMinCapacitySpawnsRegardlessOfTimer(t *testing.T) {
 		Locations:       []spatial.Vec3{{X: 10, Z: 10}},
 	})
 
-	damage := NewDamage()
+	damage := combat.NewDamage()
 	respawn := NewRespawn(logger.Nop())
 
 	rats := livingCreatureIDsByArch(s, "/creatures/wildlife/rat")
@@ -273,7 +274,7 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 		t.Fatalf("ResolveStage(forest) failed: %v", err)
 	}
 
-	damage := NewDamage()
+	damage := combat.NewDamage()
 	respawn := NewRespawn(logger.Nop())
 
 	expectedCap := int(forest.SpawnSources[0].Capacity)
@@ -385,7 +386,7 @@ func TestForestWolfSpawnSourceReplenishesAfterDeath(t *testing.T) {
 	ecs.Set(forest.ECS, playerID, stage.AttackableComponent{})
 	ecs.Set(forest.ECS, playerID, stage.HealthComponent{Current: 100, Maximum: 100})
 
-	ai := NewAI(NewAttack())
+	ai := combat.NewAI(combat.NewAttack())
 	ai.Tick(forest, 0.05)
 
 	st, _ := ecs.Get[stage.AIStateComponent](forest.ECS, newWolfID)

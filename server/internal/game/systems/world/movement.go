@@ -1,4 +1,4 @@
-package systems
+package world
 
 import (
 	"math"
@@ -45,7 +45,7 @@ func (m *Movement) Move(s *stage.Stage, entityID ecs.EntityID, x, z float64, tar
 	}
 
 	if s.NavGrid != nil {
-		surfID := resolveEntitySurface(s, entityID, tr.Position)
+		surfID := s.ResolveEntitySurface(entityID, tr.Position)
 		clamped := s.ClampPosition(spatial.Vec3{X: x, Y: tr.Position.Y, Z: z})
 		waypoints, err := s.NavGrid.FindPath(tr.Position, surfID, clamped.X, clamped.Z, targetY)
 		if err != nil {
@@ -70,20 +70,6 @@ func (m *Movement) Move(s *stage.Stage, entityID ecs.EntityID, x, z float64, tar
 	mc.Path = []spatial.Vec3{dest}
 	mc.NextWaypoint = 0
 	return nil
-}
-
-func resolveEntitySurface(s *stage.Stage, entityID ecs.EntityID, pos spatial.Vec3) int {
-	if sc, ok := ecs.Get[stage.TraversalSurfaceComponent](s.ECS, entityID); ok {
-		return sc.SurfaceID
-	}
-	if s.Traversal != nil {
-		py := pos.Y
-		if sid, _, ok := s.Traversal.ResolvePoint(pos.X, pos.Z, &py, 1.5); ok {
-			ecs.Set(s.ECS, entityID, stage.TraversalSurfaceComponent{SurfaceID: sid})
-			return sid
-		}
-	}
-	return -1
 }
 
 func (m *Movement) Tick(s *stage.Stage, dt float64) {

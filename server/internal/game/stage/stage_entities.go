@@ -152,3 +152,17 @@ func (s *Stage) RemoveNPC(id NPCID) {
 	}
 	delete(s.NPCs, id)
 }
+
+func (s *Stage) ResolveEntitySurface(entityID ecs.EntityID, pos spatial.Vec3) int {
+	if sc, ok := ecs.Get[TraversalSurfaceComponent](s.ECS, entityID); ok {
+		return sc.SurfaceID
+	}
+	if s.Traversal != nil {
+		py := pos.Y
+		if sid, _, ok := s.Traversal.ResolvePoint(pos.X, pos.Z, &py, 1.5); ok {
+			ecs.Set(s.ECS, entityID, TraversalSurfaceComponent{SurfaceID: sid})
+			return sid
+		}
+	}
+	return -1
+}

@@ -1,4 +1,4 @@
-package systems
+package items
 
 import (
 	"errors"
@@ -9,6 +9,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems/combat"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
 )
@@ -43,7 +44,7 @@ func TestLootBagGenerationAndTransfers(t *testing.T) {
 	ecs.Set(forest.ECS, playerID, stage.InventoryComponent{Slots: make([]stage.ItemEntry, 2)})
 
 	// Kill wolf and deterministically roll all wolf loot (wolf_pelt chance 1.0, leather_cap chance 0.35).
-	NewDamage().Apply(forest, stage.DamageEvent{StageID: forest.ID, Target: wolfID, RawAmount: 100})
+	combat.NewDamage().Apply(forest, stage.DamageEvent{StageID: forest.ID, Target: wolfID, RawAmount: 100})
 	if !ecs.Has[stage.DeathComponent](forest.ECS, wolfID) {
 		t.Fatal("expected wolf to have DeathComponent")
 	}

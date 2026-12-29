@@ -11,7 +11,10 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/combat"
+	"github.com/LCmaster/freelands/server/internal/game/systems/items"
+	"github.com/LCmaster/freelands/server/internal/game/systems/npc"
+	"github.com/LCmaster/freelands/server/internal/game/systems/world"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	"github.com/LCmaster/freelands/server/internal/progression"
@@ -24,19 +27,19 @@ type router struct {
 	sessions           *sessionRegistry
 	stages             map[stage.StageID]*stage.Stage
 	tick               *uint64
-	attack             *systems.Attack
-	movement           *systems.Movement
-	npcRoutine         *systems.NPCRoutine
-	door               *systems.Door
-	dialogue           *systems.Dialogue
-	pickup             *systems.Pickup
-	loot               *systems.Loot
-	merchant           *systems.Merchant
-	consumable         *systems.Consumable
-	technique          *systems.Technique
+	attack             *combat.Attack
+	movement           *world.Movement
+	npcRoutine         *npc.NPCRoutine
+	door               *world.Door
+	dialogue           *npc.Dialogue
+	pickup             *items.Pickup
+	loot               *items.Loot
+	merchant           *npc.Merchant
+	consumable         *items.Consumable
+	technique          *combat.Technique
 	progressionCatalog *progression.Catalog
 	progressionStore   character.ProgressionStore
-	quest              *systems.Quest
+	quest              *npc.Quest
 	questCatalog       *quest.Catalog
 	questStore         character.QuestStore
 	unarmedNoviceBase  float64
@@ -170,7 +173,7 @@ func (r *router) handleDoorOpen(evt gameevents.DoorOpenRequested) {
 		return
 	}
 
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+	r.closeActiveDialogue(sess, npc.DialogueEndInterrupted)
 	err := r.door.Open(s, sess.player.ID, sess.player.EntityID, evt.TargetID)
 	if err != nil {
 		var lockedErr *stage.DoorLockedError
@@ -205,7 +208,7 @@ func (r *router) handleDoorClose(evt gameevents.DoorCloseRequested) {
 		return
 	}
 
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+	r.closeActiveDialogue(sess, npc.DialogueEndInterrupted)
 	if err := r.door.Close(s, sess.player.ID, sess.player.EntityID, evt.TargetID); err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionDoorClose, err)
 		return
@@ -251,7 +254,7 @@ func (r *router) closeActiveDialogue(sess *playerSession, reason string) {
 	}
 }
 
-func (r *router) publishDialogueState(sess *playerSession, view systems.DialogueView) {
+func (r *router) publishDialogueState(sess *playerSession, view npc.DialogueView) {
 	if sess == nil || !sess.disconnectedAt.IsZero() || r.bus == nil {
 		return
 	}
@@ -285,13 +288,13 @@ func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionNPCTalk, err)
 		return
 	}
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+	r.closeActiveDialogue(sess, npc.DialogueEndInterrupted)
 	sess.activeDialogue = active
 	if r.npcRoutine != nil {
 		if active != nil {
 			r.npcRoutine.AcquireDialogueLock(s, evt.TargetID, sess.player.EntityID)
 		} else if view.IsTerminal {
-			r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, systems.TerminalDialoguePauseDuration)
+			r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, npc.TerminalDialoguePauseDuration)
 		}
 	}
 
@@ -307,7 +310,7 @@ func (r *router) handleNPCTalk(evt gameevents.NPCTalkRequested) {
 		r.bus.Publish(gameevents.DialogueEnded{
 			SessionID:         sess.sessionID,
 			DialogueSessionID: view.SessionID,
-			Reason:            systems.DialogueEndCompleted,
+			Reason:            npc.DialogueEndCompleted,
 		})
 	}
 	r.notifyInteractionResolved(s, sess, entityArchetypeID(s, evt.TargetID))
@@ -331,7 +334,7 @@ func (r *router) refreshActiveDialogue(s *stage.Stage, sess *playerSession) {
 			r.bus.Publish(gameevents.DialogueEnded{
 				SessionID:         sess.sessionID,
 				DialogueSessionID: dlgID,
-				Reason:            systems.DialogueEndCompleted,
+				Reason:            npc.DialogueEndCompleted,
 			})
 		}
 	}
@@ -358,13 +361,13 @@ func (r *router) handleDialogueChoose(evt gameevents.DialogueChooseRequested) {
 	if err != nil {
 		if sess.activeDialogue != nil && sess.activeDialogue.SessionID == evt.DialogueSessionID {
 			if errors.Is(err, stage.ErrOutOfRange) {
-				r.closeActiveDialogue(sess, systems.DialogueEndOutOfRange)
+				r.closeActiveDialogue(sess, npc.DialogueEndOutOfRange)
 			} else if errors.Is(err, stage.ErrEntityNotFound) || errors.Is(err, stage.ErrNotInteractable) {
-				r.closeActiveDialogue(sess, systems.DialogueEndInvalidTarget)
+				r.closeActiveDialogue(sess, npc.DialogueEndInvalidTarget)
 			}
 		}
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "dialogue.choose", err)
-		if errors.Is(err, systems.ErrDialogueResponseUnavailable) {
+		if errors.Is(err, npc.ErrDialogueResponseUnavailable) {
 			r.refreshActiveDialogue(s, sess)
 		}
 		return
@@ -390,7 +393,7 @@ func (r *router) handleDialogueChoose(evt gameevents.DialogueChooseRequested) {
 		}
 		// Derive the NPC target archetype ID strictly server-side from the validated dialogue NPC entity.
 		npcArchID := entityArchetypeID(s, evt.NPCID)
-		if err := r.completeQuestForSession(s, sess, quest.QuestID(resp.QuestID), systems.TurnInContext{TargetArchetypeID: npcArchID}); err != nil {
+		if err := r.completeQuestForSession(s, sess, quest.QuestID(resp.QuestID), npc.TurnInContext{TargetArchetypeID: npcArchID}); err != nil {
 			r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "dialogue.choose", err)
 			if errors.Is(err, quest.ErrObjectivesIncomplete) ||
 				errors.Is(err, quest.ErrInsufficientDeliveryItems) ||
@@ -442,10 +445,10 @@ func (r *router) handleDialogueClose(evt gameevents.DialogueCloseRequested) {
 		return
 	}
 	if sess.activeDialogue.SessionID != evt.DialogueSessionID {
-		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInvalidStageState, systems.ErrDialogueSessionMismatch.Error())
+		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInvalidStageState, npc.ErrDialogueSessionMismatch.Error())
 		return
 	}
-	r.closeActiveDialogue(sess, systems.DialogueEndClosed)
+	r.closeActiveDialogue(sess, npc.DialogueEndClosed)
 }
 
 func (r *router) handleTargetAttack(evt gameevents.TargetAttackRequested) {
@@ -454,7 +457,7 @@ func (r *router) handleTargetAttack(evt gameevents.TargetAttackRequested) {
 		return
 	}
 
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+	r.closeActiveDialogue(sess, npc.DialogueEndInterrupted)
 	err := r.attack.Attack(s, sess.player.EntityID, evt.TargetID)
 	var msg string
 	if err != nil {
@@ -477,7 +480,7 @@ func (r *router) handleItemPickup(evt gameevents.ItemPickupRequested) {
 		return
 	}
 
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+	r.closeActiveDialogue(sess, npc.DialogueEndInterrupted)
 	targetArchID := entityArchetypeID(s, evt.TargetID)
 	transferred, undo, err := r.pickup.Pickup(s, sess.player.EntityID, evt.TargetID)
 	if err != nil {
@@ -597,7 +600,7 @@ func (r *router) handleContemplationOpen(evt gameevents.ContemplationOpenRequest
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionNotInteractable, "Cannot contemplate while dead.")
 		return
 	}
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+	r.closeActiveDialogue(sess, npc.DialogueEndInterrupted)
 	if err := s.ResolveInteractable(sess.player.EntityID, evt.TargetID, stage.ActionContemplationOpen); err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionContemplationOpen, err)
 		return
@@ -830,7 +833,7 @@ func (r *router) handleContainerOpen(evt gameevents.ContainerOpenRequested) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Loot system unavailable.")
 		return
 	}
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+	r.closeActiveDialogue(sess, npc.DialogueEndInterrupted)
 	name, items, err := r.loot.Open(s, sess.player.EntityID, evt.TargetID)
 	if err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, stage.ActionContainerOpen, err)
@@ -903,7 +906,7 @@ func (r *router) openMerchantForSession(sess *playerSession, s *stage.Stage, cor
 		return
 	}
 	if r.npcRoutine != nil {
-		r.npcRoutine.RefreshTimedLock(s, targetID, sess.player.EntityID, systems.MerchantPauseDuration)
+		r.npcRoutine.RefreshTimedLock(s, targetID, sess.player.EntityID, npc.MerchantPauseDuration)
 	}
 	r.publishMerchantResolved(sess.sessionID, correlationID, gameevents.MerchantActionOpen, targetID, name, greeting, offers)
 	r.notifyInteractionResolved(s, sess, entityArchetypeID(s, targetID))
@@ -914,7 +917,7 @@ func (r *router) handleMerchantOpen(evt gameevents.MerchantOpenRequested) {
 	if !ok {
 		return
 	}
-	r.closeActiveDialogue(sess, systems.DialogueEndInterrupted)
+	r.closeActiveDialogue(sess, npc.DialogueEndInterrupted)
 	r.openMerchantForSession(sess, s, evt.CorrelationID, evt.TargetID)
 }
 
@@ -941,7 +944,7 @@ func (r *router) handleMerchantBuy(evt gameevents.MerchantBuyRequested) {
 	publishPlayerInventory(r.bus, s, sess)
 	r.notifyInventoryChanged(s, sess)
 	if r.npcRoutine != nil {
-		r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, systems.MerchantPauseDuration)
+		r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, npc.MerchantPauseDuration)
 	}
 	if name, greeting, offers, openErr := r.merchant.Open(s, sess.player.EntityID, evt.TargetID); openErr == nil {
 		r.publishMerchantResolved(sess.sessionID, evt.CorrelationID, gameevents.MerchantActionBuy, evt.TargetID, name, greeting, offers)
@@ -971,7 +974,7 @@ func (r *router) handleMerchantSell(evt gameevents.MerchantSellRequested) {
 	publishPlayerInventory(r.bus, s, sess)
 	r.notifyInventoryChanged(s, sess)
 	if r.npcRoutine != nil {
-		r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, systems.MerchantPauseDuration)
+		r.npcRoutine.RefreshTimedLock(s, evt.TargetID, sess.player.EntityID, npc.MerchantPauseDuration)
 	}
 }
 
@@ -1058,7 +1061,7 @@ func (r *router) acceptQuestForSession(s *stage.Stage, sess *playerSession, qid 
 	return nil
 }
 
-func (r *router) completeQuestForSession(s *stage.Stage, sess *playerSession, qid quest.QuestID, turnInCtx systems.TurnInContext) error {
+func (r *router) completeQuestForSession(s *stage.Stage, sess *playerSession, qid quest.QuestID, turnInCtx npc.TurnInContext) error {
 	plan, err := r.quest.PrepareTurnIn(s, sess.player, qid, turnInCtx, time.Now().UTC())
 	if err != nil {
 		return err
@@ -1136,7 +1139,7 @@ func (r *router) handleQuestComplete(evt gameevents.QuestCompleteRequested) {
 		r.reject(sess.sessionID, evt.CorrelationID, gameevents.RejectionInternal, "Quest system unavailable.")
 		return
 	}
-	if err := r.completeQuestForSession(s, sess, quest.QuestID(evt.QuestID), systems.TurnInContext{}); err != nil {
+	if err := r.completeQuestForSession(s, sess, quest.QuestID(evt.QuestID), npc.TurnInContext{}); err != nil {
 		r.rejectDomainErr(sess.sessionID, evt.CorrelationID, "quest.complete", err)
 	}
 }
@@ -1155,7 +1158,7 @@ func (r *router) persistOrRollback(s *stage.Stage, p *stage.Player, undo func())
 	return nil
 }
 
-func (r *router) publishMerchantResolved(sessionID uuid.UUID, correlationID string, action gameevents.MerchantAction, targetID uuid.UUID, name, greeting string, offers []systems.MerchantOfferState) {
+func (r *router) publishMerchantResolved(sessionID uuid.UUID, correlationID string, action gameevents.MerchantAction, targetID uuid.UUID, name, greeting string, offers []npc.MerchantOfferState) {
 	views := make([]gameevents.MerchantOfferView, 0, len(offers))
 	for _, o := range offers {
 		summary := buildItemSummaryView(&item.Catalog{
@@ -1239,23 +1242,23 @@ func (r *router) rejectDomainErr(sessionID uuid.UUID, correlationID, action stri
 		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
 	case errors.Is(err, stage.ErrInvalidSlot), errors.Is(err, stage.ErrItemNotFound), errors.Is(err, stage.ErrInvalidQuantity), errors.Is(err, stage.ErrInsufficientQuantity):
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, err.Error())
-	case errors.Is(err, systems.ErrInsufficientGold):
+	case errors.Is(err, npc.ErrInsufficientGold):
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Not enough gold.")
-	case errors.Is(err, systems.ErrCannotSellCurrency):
+	case errors.Is(err, npc.ErrCannotSellCurrency):
 		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, "Cannot sell currency.")
-	case errors.Is(err, systems.ErrInsufficientStock):
+	case errors.Is(err, npc.ErrInsufficientStock):
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Merchant is out of stock.")
-	case errors.Is(err, systems.ErrOfferNotFound), errors.Is(err, systems.ErrNotMerchant):
+	case errors.Is(err, npc.ErrOfferNotFound), errors.Is(err, npc.ErrNotMerchant):
 		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
-	case errors.Is(err, systems.ErrNotConsumable), errors.Is(err, systems.ErrActorDead):
+	case errors.Is(err, items.ErrNotConsumable), errors.Is(err, items.ErrActorDead):
 		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
-	case errors.Is(err, systems.ErrConsumableOnCooldown):
+	case errors.Is(err, items.ErrConsumableOnCooldown):
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Consumable is on cooldown.")
-	case errors.Is(err, systems.ErrResourceAlreadyFull):
+	case errors.Is(err, items.ErrResourceAlreadyFull):
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, "Already at full health and stamina.")
-	case errors.Is(err, systems.ErrNoActiveDialogue), errors.Is(err, systems.ErrDialogueSessionMismatch):
+	case errors.Is(err, npc.ErrNoActiveDialogue), errors.Is(err, npc.ErrDialogueSessionMismatch):
 		r.reject(sessionID, correlationID, gameevents.RejectionInvalidStageState, err.Error())
-	case errors.Is(err, systems.ErrDialogueResponseUnavailable):
+	case errors.Is(err, npc.ErrDialogueResponseUnavailable):
 		r.reject(sessionID, correlationID, gameevents.RejectionNotInteractable, err.Error())
 	case errors.Is(err, quest.ErrQuestNotFound):
 		r.reject(sessionID, correlationID, gameevents.RejectionEntityNotFound, err.Error())

@@ -1,4 +1,4 @@
-package systems
+package combat
 
 import (
 	"math"
@@ -381,7 +381,7 @@ func hasActivePath(mc *stage.MovementComponent) bool {
 
 func assignMovePath(s *stage.Stage, entityID ecs.EntityID, mc *stage.MovementComponent, curPos, dest spatial.Vec3) {
 	if s.NavGrid != nil {
-		surfID := resolveEntitySurface(s, entityID, curPos)
+		surfID := s.ResolveEntitySurface(entityID, curPos)
 		dy := dest.Y
 		if wps, err := s.NavGrid.FindPath(curPos, surfID, dest.X, dest.Z, &dy); err == nil {
 			mc.Path = nil

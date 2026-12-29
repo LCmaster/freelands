@@ -8,7 +8,7 @@ import (
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/npc"
 	"github.com/google/uuid"
 )
 
@@ -120,7 +120,7 @@ func TestNPCRoutine_DisconnectReleasesLocksAndEmptyStageSleeps(t *testing.T) {
 	})
 
 	sess, _ := g.sessions.getBySession(sessID)
-	g.npcRoutineSys.RefreshTimedLock(s, npcID, sess.player.EntityID, systems.MerchantPauseDuration)
+	g.npcRoutineSys.RefreshTimedLock(s, npcID, sess.player.EntityID, npc.MerchantPauseDuration)
 	g.cleanupCombatForDepartedPlayer(s, sess.player.EntityID, nil)
 
 	lock, ok := ecs.Get[stage.NPCInteractionLockComponent](s.ECS, npcID)

@@ -10,7 +10,7 @@ import (
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/npc"
 	"github.com/LCmaster/freelands/server/internal/item"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/progression"
@@ -95,7 +95,7 @@ func TestInformationalDialogueAndTerminalClose(t *testing.T) {
 	if !st.IsTerminal || len(st.Responses) != 0 || st.NPCName != "Town Guard" {
 		t.Fatalf("unexpected informational dialogue state: %+v", st)
 	}
-	if len(rec.ended) != 1 || rec.ended[0].DialogueSessionID != st.DialogueSessionID || rec.ended[0].Reason != systems.DialogueEndCompleted {
+	if len(rec.ended) != 1 || rec.ended[0].DialogueSessionID != st.DialogueSessionID || rec.ended[0].Reason != npc.DialogueEndCompleted {
 		t.Fatalf("expected completed DialogueEnded for informational node, got %+v", rec.ended)
 	}
 	sess, _ := g.sessions.getBySession(sessID)
@@ -212,7 +212,7 @@ func TestBranchingDialogueConditionalFilteringAndStaleRejections(t *testing.T) {
 	ecs.Set(s.ECS, sess.player.EntityID, stage.DisciplinesComponent{Disciplines: progression.Disciplines{Blades: 5}})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID, CorrelationID: "talk2", TargetID: informantID})
-	if len(rec.ended) != 1 || rec.ended[0].Reason != systems.DialogueEndInterrupted {
+	if len(rec.ended) != 1 || rec.ended[0].Reason != npc.DialogueEndInterrupted {
 		t.Fatalf("expected previous session interrupted on re-talk, got %+v", rec.ended)
 	}
 	st2 := rec.states[0]
@@ -249,7 +249,7 @@ func TestBranchingDialogueConditionalFilteringAndStaleRejections(t *testing.T) {
 		NodeID:            "blades_tip",
 		ResponseID:        "leave_tip",
 	})
-	if len(rec.ended) != 1 || rec.ended[0].Reason != systems.DialogueEndCompleted || sess.activeDialogue != nil {
+	if len(rec.ended) != 1 || rec.ended[0].Reason != npc.DialogueEndCompleted || sess.activeDialogue != nil {
 		t.Fatalf("expected completed end and nil session, got ended=%+v active=%+v", rec.ended, sess.activeDialogue)
 	}
 }
@@ -303,7 +303,7 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 	rec.reset()
 	movePlayerImmediate(s, g, sessID2, spatial.Vec3{X: 30, Z: 30})
 	g.step(0.05)
-	if len(rec.ended) != 1 || rec.ended[0].Reason != systems.DialogueEndOutOfRange || sess2.activeDialogue != nil {
+	if len(rec.ended) != 1 || rec.ended[0].Reason != npc.DialogueEndOutOfRange || sess2.activeDialogue != nil {
 		t.Fatalf("expected out_of_range termination, got ended=%+v active=%+v", rec.ended, sess2.activeDialogue)
 	}
 
@@ -314,7 +314,7 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 	dlgIDClose := rec.states[0].DialogueSessionID
 	rec.reset()
 	g.router.handleDialogueClose(gameevents.DialogueCloseRequested{SessionID: sessID2, CorrelationID: "close-1", DialogueSessionID: dlgIDClose})
-	if len(rec.ended) != 1 || rec.ended[0].Reason != systems.DialogueEndClosed || sess2.activeDialogue != nil {
+	if len(rec.ended) != 1 || rec.ended[0].Reason != npc.DialogueEndClosed || sess2.activeDialogue != nil {
 		t.Fatalf("expected closed termination, got ended=%+v active=%+v", rec.ended, sess2.activeDialogue)
 	}
 
@@ -327,7 +327,7 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 	movePlayerImmediate(s, g, sessID2, spatial.Vec3{X: 25, Z: 18})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID2, CorrelationID: "t-swap-2", TargetID: guardID})
-	if len(rec.ended) != 2 || rec.ended[0].DialogueSessionID != firstID || rec.ended[0].Reason != systems.DialogueEndInterrupted {
+	if len(rec.ended) != 2 || rec.ended[0].DialogueSessionID != firstID || rec.ended[0].Reason != npc.DialogueEndInterrupted {
 		t.Fatalf("expected first dialogue interrupted by second NPC talk, got %+v", rec.ended)
 	}
 
@@ -338,7 +338,7 @@ func TestDialogueDisconnectReconnectRangeAndInvalidation(t *testing.T) {
 	rec.reset()
 	s.RemoveEntity(informantID)
 	g.step(0.05)
-	if len(rec.ended) != 1 || rec.ended[0].Reason != systems.DialogueEndInvalidTarget || sess2.activeDialogue != nil {
+	if len(rec.ended) != 1 || rec.ended[0].Reason != npc.DialogueEndInvalidTarget || sess2.activeDialogue != nil {
 		t.Fatalf("expected invalid_target termination after NPC removal, got ended=%+v active=%+v", rec.ended, sess2.activeDialogue)
 	}
 }
@@ -361,7 +361,7 @@ func TestMerchantOpenInterruptsActiveDialogue(t *testing.T) {
 	if sess.activeDialogue != nil {
 		t.Fatalf("expected active dialogue cleared when merchant interaction begins, got %+v", sess.activeDialogue)
 	}
-	if len(rec.ended) != 1 || rec.ended[0].DialogueSessionID != dlgID || rec.ended[0].Reason != systems.DialogueEndInterrupted {
+	if len(rec.ended) != 1 || rec.ended[0].DialogueSessionID != dlgID || rec.ended[0].Reason != npc.DialogueEndInterrupted {
 		t.Fatalf("expected DialogueEnded(interrupted) on merchant open, got %+v", rec.ended)
 	}
 }
@@ -455,7 +455,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	if sess.activeDialogue != nil {
 		t.Fatalf("expected active dialogue cleared after browse_wares, got %+v", sess.activeDialogue)
 	}
-	if len(rec.ended) != 1 || rec.ended[0].DialogueSessionID != dlgID || rec.ended[0].Reason != systems.DialogueEndCompleted {
+	if len(rec.ended) != 1 || rec.ended[0].DialogueSessionID != dlgID || rec.ended[0].Reason != npc.DialogueEndCompleted {
 		t.Fatalf("expected DialogueEnded(completed) after browse_wares, got %+v", rec.ended)
 	}
 	if len(merchantOpened) != 1 ||
@@ -523,7 +523,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	if sess.activeDialogue != nil {
 		t.Fatalf("expected active dialogue cleared after shop browse_wares, got %+v", sess.activeDialogue)
 	}
-	if len(rec.ended) != 1 || rec.ended[0].DialogueSessionID != shopDlgID || rec.ended[0].Reason != systems.DialogueEndCompleted {
+	if len(rec.ended) != 1 || rec.ended[0].DialogueSessionID != shopDlgID || rec.ended[0].Reason != npc.DialogueEndCompleted {
 		t.Fatalf("expected DialogueEnded(completed) after shop browse_wares, got %+v", rec.ended)
 	}
 	if len(merchantOpened) != 1 ||

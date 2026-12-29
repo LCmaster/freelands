@@ -1,4 +1,4 @@
-package systems
+package combat
 
 import (
 	"fmt"
@@ -181,7 +181,7 @@ func (a *Attack) Tick(s *stage.Stage, dt float64) {
 					}
 				}
 				if needRepath {
-					surfID := resolveEntitySurface(s, attackerID, attackerTransform.Position)
+					surfID := s.ResolveEntitySurface(attackerID, attackerTransform.Position)
 					ty := targetTransform.Position.Y
 					if wps, err := s.NavGrid.FindPath(attackerTransform.Position, surfID, targetTransform.Position.X, targetTransform.Position.Z, &ty); err == nil {
 						mc.Path = nil

@@ -6,7 +6,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/character"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/npc"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 )
 
@@ -18,12 +18,12 @@ const (
 )
 
 type playerSession struct {
-	sessionID        netevents.SessionID
-	player           *stage.Player
-	stageID          stage.StageID
-	pendingStageID   stage.StageID
-	pendingSpawn     stage.SpawnPointID
-	state            sessionState
+	sessionID                  netevents.SessionID
+	player                     *stage.Player
+	stageID                    stage.StageID
+	pendingStageID             stage.StageID
+	pendingSpawn               stage.SpawnPointID
+	state                      sessionState
 	disconnectedAt             time.Time
 	hasSentResources           bool
 	lastSentStamina            gameevents.ResourceView
@@ -31,7 +31,7 @@ type playerSession struct {
 	lastSentFocus              gameevents.ResourceView
 	hasSentContemplation       bool
 	lastAtPlaceOfContemplation bool
-	activeDialogue             *systems.ActiveDialogueSession
+	activeDialogue             *npc.ActiveDialogueSession
 }
 
 type sessionRegistry struct {

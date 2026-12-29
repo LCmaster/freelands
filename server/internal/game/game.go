@@ -15,7 +15,10 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/combat"
+	"github.com/LCmaster/freelands/server/internal/game/systems/items"
+	"github.com/LCmaster/freelands/server/internal/game/systems/npc"
+	"github.com/LCmaster/freelands/server/internal/game/systems/world"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
@@ -102,17 +105,17 @@ type Game struct {
 	events             *stage.EventBus
 	router             *router
 	tickSystems        []tickSystem
-	attackSys          *systems.Attack
-	aiSys              *systems.AI
-	npcRoutineSys      *systems.NPCRoutine
-	damageSys          *systems.Damage
-	dialogueSys        *systems.Dialogue
-	questSys           *systems.Quest
-	lootSys            *systems.Loot
-	merchantSys        *systems.Merchant
-	consumableSys      *systems.Consumable
-	techniqueSys       *systems.Technique
-	resourceRegen      *systems.ResourceRegen
+	attackSys          *combat.Attack
+	aiSys              *combat.AI
+	npcRoutineSys      *npc.NPCRoutine
+	damageSys          *combat.Damage
+	dialogueSys        *npc.Dialogue
+	questSys           *npc.Quest
+	lootSys            *items.Loot
+	merchantSys        *npc.Merchant
+	consumableSys      *items.Consumable
+	techniqueSys       *combat.Technique
+	resourceRegen      *combat.ResourceRegen
 	inbox              *gameInbox
 
 	mu                   sync.Mutex
@@ -155,7 +158,7 @@ func New(opts Options, bus *events.Bus) *Game {
 	sessions := newSessionRegistry()
 	gameEvents := stage.NewEventBus()
 	stages := make(map[stage.StageID]*stage.Stage)
-	attackSys := &systems.Attack{
+	attackSys := &combat.Attack{
 		UnarmedNoviceBase: opts.UnarmedNoviceBase,
 		UnarmedEliteBase:  opts.UnarmedEliteBase,
 	}
@@ -163,18 +166,18 @@ func New(opts Options, bus *events.Bus) *Game {
 	if progCatalog == nil {
 		progCatalog = progression.DefaultCatalog()
 	}
-	movementSys := systems.NewMovement()
-	npcRoutineSys := systems.NewNPCRoutine(movementSys)
-	doorSys := systems.NewDoor()
-	dialogueSys := systems.NewDialogue(nil)
-	pickupSys := systems.NewPickup()
-	lootSys := systems.NewLoot()
-	consumableSys := systems.NewConsumable()
-	techniqueSys := systems.NewTechnique()
-	resourceRegen := systems.NewResourceRegen(progCatalog)
-	damageSys := systems.NewDamage()
-	respawnSys := systems.NewRespawn(log)
-	aiSys := systems.NewAI(attackSys)
+	movementSys := world.NewMovement()
+	npcRoutineSys := npc.NewNPCRoutine(movementSys)
+	doorSys := world.NewDoor()
+	dialogueSys := npc.NewDialogue(nil)
+	pickupSys := items.NewPickup()
+	lootSys := items.NewLoot()
+	consumableSys := items.NewConsumable()
+	techniqueSys := combat.NewTechnique()
+	resourceRegen := combat.NewResourceRegen(progCatalog)
+	damageSys := combat.NewDamage()
+	respawnSys := world.NewRespawn(log)
+	aiSys := combat.NewAI(attackSys)
 	attackSys.Catalog = progCatalog
 	attackSys.TechniqueSys = techniqueSys
 
@@ -401,13 +404,13 @@ func (g *Game) Start(_ context.Context) error {
 
 	g.items = itemCatalog
 	g.questCatalog = questCatalog
-	g.questSys = systems.NewQuest(questCatalog)
+	g.questSys = npc.NewQuest(questCatalog)
 	g.router.quest = g.questSys
 	g.router.questCatalog = questCatalog
-	g.dialogueSys = systems.NewDialogue(dialogueCatalog)
+	g.dialogueSys = npc.NewDialogue(dialogueCatalog)
 	g.dialogueSys.QuestSys = g.questSys
 	g.router.dialogue = g.dialogueSys
-	g.merchantSys = systems.NewMerchant(merchantCatalog)
+	g.merchantSys = npc.NewMerchant(merchantCatalog)
 	g.router.merchant = g.merchantSys
 	for _, s := range catalog.Stages {
 		s.Events = g.events
@@ -1164,7 +1167,7 @@ func (g *Game) validateActiveDialogues() {
 		}
 		s, ok := g.stages[sess.stageID]
 		if !ok {
-			g.router.closeActiveDialogue(sess, systems.DialogueEndInvalidTarget)
+			g.router.closeActiveDialogue(sess, npc.DialogueEndInvalidTarget)
 			continue
 		}
 		if reason, valid := g.dialogueSys.ValidateActive(s, sess.player.EntityID, sess.activeDialogue); !valid {

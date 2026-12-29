@@ -14,7 +14,7 @@ import (
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/npc"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
@@ -518,10 +518,10 @@ func TestQuestTurnInTargetContextEnforcement(t *testing.T) {
 	if len(rec.rejects) != 1 || len(rec.completed) != 0 {
 		t.Fatalf("expected unrestricted turn-in rejected, got rejects=%+v completed=%+v", rec.rejects, rec.completed)
 	}
-	if _, err := g.questSys.PrepareTurnIn(s, p, "inn_delivery", systems.TurnInContext{TargetArchetypeID: "/characters/humanoids/guards/town_guard"}, time.Now().UTC()); !errors.Is(err, quest.ErrTurnInTargetRequired) {
+	if _, err := g.questSys.PrepareTurnIn(s, p, "inn_delivery", npc.TurnInContext{TargetArchetypeID: "/characters/humanoids/guards/town_guard"}, time.Now().UTC()); !errors.Is(err, quest.ErrTurnInTargetRequired) {
 		t.Fatalf("expected ErrTurnInTargetRequired for wrong turn-in target, got %v", err)
 	}
-	if _, err := g.questSys.PrepareTurnIn(s, p, "inn_delivery", systems.TurnInContext{TargetArchetypeID: innkeeperArchID}, time.Now().UTC()); err != nil {
+	if _, err := g.questSys.PrepareTurnIn(s, p, "inn_delivery", npc.TurnInContext{TargetArchetypeID: innkeeperArchID}, time.Now().UTC()); err != nil {
 		t.Fatalf("expected PrepareTurnIn to succeed with matching TurnInContext, got %v", err)
 	}
 }

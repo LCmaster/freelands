@@ -15,7 +15,7 @@ import (
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/npc"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/quest"
@@ -273,7 +273,7 @@ func TestDialogueQuestFullInnkeeperLifecycleAndRepeatablePolicy(t *testing.T) {
 	if len(rec.dlgStates) != 1 || rec.dlgStates[0].NodeID != "cellar_quest_completed" || !rec.dlgStates[0].IsTerminal {
 		t.Fatalf("expected terminal cellar_quest_completed, got %+v", rec.dlgStates)
 	}
-	if len(rec.dlgEnded) != 1 || rec.dlgEnded[0].Reason != systems.DialogueEndCompleted {
+	if len(rec.dlgEnded) != 1 || rec.dlgEnded[0].Reason != npc.DialogueEndCompleted {
 		t.Fatalf("expected DialogueEnded(completed), got %+v", rec.dlgEnded)
 	}
 
@@ -302,7 +302,7 @@ func TestDialogueQuestFullInnkeeperLifecycleAndRepeatablePolicy(t *testing.T) {
 			},
 		},
 	}
-	repSys := systems.NewQuest(repCat)
+	repSys := npc.NewQuest(repCat)
 	p.Quests.Quests["rep_q"] = &quest.Progress{QuestID: "rep_q", Status: quest.StatusCompleted, RewardGranted: true}
 	ecs.Set(inn.ECS, p.EntityID, stage.QuestComponent{State: p.Quests.Clone()})
 	if !repSys.IsAvailable(inn, p, "rep_q") {
@@ -349,7 +349,7 @@ func TestDialogueQuestWrongNPCTurnInRejected(t *testing.T) {
 			},
 		},
 	}
-	dlgSys := systems.NewDialogue(wrongDlgCat)
+	dlgSys := npc.NewDialogue(wrongDlgCat)
 	dlgSys.QuestSys = g.questSys
 	g.dialogueSys = dlgSys
 	g.router.dialogue = dlgSys

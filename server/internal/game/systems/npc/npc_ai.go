@@ -1,4 +1,4 @@
-package systems
+package npc
 
 import (
 	"math"
@@ -8,6 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems/world"
 )
 
 const (
@@ -41,14 +42,14 @@ var npcLockQuery = ecs.NewQuery(
 )
 
 type NPCRoutine struct {
-	movement *Movement
+	movement *world.Movement
 	now      func() time.Time
 	rng      *rand.Rand
 }
 
-func NewNPCRoutine(movement *Movement) *NPCRoutine {
+func NewNPCRoutine(movement *world.Movement) *NPCRoutine {
 	if movement == nil {
-		movement = NewMovement()
+		movement = world.NewMovement()
 	}
 	return &NPCRoutine{
 		movement: movement,

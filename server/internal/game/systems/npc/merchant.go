@@ -1,4 +1,4 @@
-package systems
+package npc
 
 import (
 	"errors"

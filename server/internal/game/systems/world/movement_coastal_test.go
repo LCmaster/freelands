@@ -1,4 +1,4 @@
-package systems_test
+package world_test
 
 import (
 	"math"
@@ -8,7 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/world"
 	"github.com/LCmaster/freelands/server/internal/item"
 )
 
@@ -31,7 +31,7 @@ func loadCoastalStageForSystems(t *testing.T) *stage.Stage {
 
 func TestMovementCoastalMultiTierAndObstacles(t *testing.T) {
 	s := loadCoastalStageForSystems(t)
-	move := systems.NewMovement()
+	move := world.NewMovement()
 
 	p := &stage.Player{
 		Character: character.Character{

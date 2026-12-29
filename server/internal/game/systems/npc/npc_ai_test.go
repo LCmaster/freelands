@@ -1,4 +1,4 @@
-package systems_test
+package npc_test
 
 import (
 	"math"
@@ -9,7 +9,8 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/npc"
+	"github.com/LCmaster/freelands/server/internal/game/systems/world"
 	"github.com/google/uuid"
 )
 
@@ -38,15 +39,15 @@ func spawnTestPlayer(s *stage.Stage, pos spatial.Vec3) ecs.EntityID {
 	return id
 }
 
-func newDeterministicNPCRoutine(clock *time.Time) (*systems.NPCRoutine, *systems.Movement) {
-	mv := systems.NewMovement()
-	sys := systems.NewNPCRoutine(mv)
+func newDeterministicNPCRoutine(clock *time.Time) (*npc.NPCRoutine, *world.Movement) {
+	mv := world.NewMovement()
+	sys := npc.NewNPCRoutine(mv)
 	sys.SetClock(func() time.Time { return *clock })
 	sys.SetRNG(rand.New(rand.NewPCG(42, 99)))
 	return sys, mv
 }
 
-func stepTicks(s *stage.Stage, clock *time.Time, ai *systems.NPCRoutine, mv *systems.Movement, ticks int, dt float64) {
+func stepTicks(s *stage.Stage, clock *time.Time, ai *npc.NPCRoutine, mv *world.Movement, ticks int, dt float64) {
 	for i := 0; i < ticks; i++ {
 		*clock = clock.Add(time.Duration(dt * float64(time.Second)))
 		ai.Tick(s, dt)
@@ -146,7 +147,7 @@ func TestNPCRoutine_LocalShiftStaysWithinHomeRadius(t *testing.T) {
 	ai, mv := newDeterministicNPCRoutine(&now)
 
 	home := spatial.Vec3{X: 20, Y: 0, Z: 20}
-	npc := spawnTestNPC(s, home, 3.0, stage.NPCRoutineComponent{
+	npcID := spawnTestNPC(s, home, 3.0, stage.NPCRoutineComponent{
 		Mode:       stage.NPCRoutineLocalShift,
 		HomeRadius: 3.5,
 		DwellMin:   stage.Duration(100 * time.Millisecond),
@@ -155,7 +156,7 @@ func TestNPCRoutine_LocalShiftStaysWithinHomeRadius(t *testing.T) {
 
 	for i := 0; i < 120; i++ {
 		stepTicks(s, &now, ai, mv, 1, 0.1)
-		tr, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+		tr, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 		dist := math.Hypot(tr.Position.X-home.X, tr.Position.Z-home.Z)
 		if dist > 3.55 {
 			t.Fatalf("local_shift wandered %.2fm from home (radius 3.5m)", dist)
@@ -169,18 +170,18 @@ func TestNPCRoutine_AnchoredReturnsHome(t *testing.T) {
 	ai, mv := newDeterministicNPCRoutine(&now)
 
 	home := spatial.Vec3{X: 10, Y: 0, Z: 10}
-	npc := spawnTestNPC(s, home, 3.0, stage.NPCRoutineComponent{
+	npcID := spawnTestNPC(s, home, 3.0, stage.NPCRoutineComponent{
 		Mode:     stage.NPCRoutineAnchored,
 		DwellMin: stage.Duration(100 * time.Millisecond),
 		DwellMax: stage.Duration(100 * time.Millisecond),
 	})
 
 	stepTicks(s, &now, ai, mv, 2, 0.1)
-	tr, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	tr, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	tr.Position = spatial.Vec3{X: 14, Y: 0, Z: 10}
 
 	stepTicks(s, &now, ai, mv, 50, 0.1)
-	tr, _ = ecs.Get[spatial.Transform](s.ECS, npc)
+	tr, _ = ecs.Get[spatial.Transform](s.ECS, npcID)
 	if tr.Position.Sub(home).Length() > 0.1 {
 		t.Fatalf("expected anchored NPC to return home, got %+v", tr.Position)
 	}
@@ -196,7 +197,7 @@ func TestNPCRoutine_DialogueRefCountAndGraceResume(t *testing.T) {
 	now := time.Unix(1000, 0)
 	ai, mv := newDeterministicNPCRoutine(&now)
 
-	npc := spawnTestNPC(s, spatial.Vec3{X: 2, Y: 0, Z: 2}, 4.0, stage.NPCRoutineComponent{
+	npcID := spawnTestNPC(s, spatial.Vec3{X: 2, Y: 0, Z: 2}, 4.0, stage.NPCRoutineComponent{
 		Mode:       stage.NPCRoutinePatrol,
 		RouteID:    "r",
 		PauseGrace: stage.Duration(2 * time.Second),
@@ -206,39 +207,39 @@ func TestNPCRoutine_DialogueRefCountAndGraceResume(t *testing.T) {
 
 	// Wait until NPC starts moving toward X=10.
 	stepTicks(s, &now, ai, mv, 35, 0.1)
-	trBefore, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trBefore, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	if trBefore.Position.X <= 2.1 {
 		t.Fatalf("expected NPC to have begun walking, got %+v", trBefore.Position)
 	}
 
 	// Both players lock the NPC.
-	ai.AcquireDialogueLock(s, npc, p1)
-	ai.AcquireDialogueLock(s, npc, p2)
+	ai.AcquireDialogueLock(s, npcID, p1)
+	ai.AcquireDialogueLock(s, npcID, p2)
 	pausedPos := trBefore.Position
 	stepTicks(s, &now, ai, mv, 15, 0.1)
-	trPaused, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trPaused, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	if trPaused.Position.Sub(pausedPos).Length() > 1e-4 {
 		t.Fatalf("NPC moved while locked: before=%+v after=%+v", pausedPos, trPaused.Position)
 	}
 
 	// Release p1: p2 still holds lock so NPC must remain paused.
-	ai.ReleaseDialogueLock(s, npc, p1)
+	ai.ReleaseDialogueLock(s, npcID, p1)
 	stepTicks(s, &now, ai, mv, 30, 0.1)
-	trStillPaused, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trStillPaused, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	if trStillPaused.Position.Sub(pausedPos).Length() > 1e-4 {
 		t.Fatalf("NPC resumed before last player released lock")
 	}
 
 	// Release p2: stays paused during 2s grace, then resumes walking.
-	ai.ReleaseDialogueLock(s, npc, p2)
+	ai.ReleaseDialogueLock(s, npcID, p2)
 	stepTicks(s, &now, ai, mv, 15, 0.1) // 1.5s < 2.0s grace
-	trGrace, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trGrace, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	if trGrace.Position.Sub(pausedPos).Length() > 1e-4 {
 		t.Fatalf("NPC resumed before PauseGrace elapsed")
 	}
 
 	stepTicks(s, &now, ai, mv, 15, 0.1) // 3.0s > 2.0s grace
-	trResumed, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trResumed, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	if trResumed.Position.X <= pausedPos.X+0.2 {
 		t.Fatalf("expected NPC to resume walking after grace, paused=%+v now=%+v", pausedPos, trResumed.Position)
 	}
@@ -254,7 +255,7 @@ func TestNPCRoutine_MerchantTimedLockAndRangeClear(t *testing.T) {
 	now := time.Unix(1000, 0)
 	ai, mv := newDeterministicNPCRoutine(&now)
 
-	npc := spawnTestNPC(s, spatial.Vec3{X: 2, Y: 0, Z: 2}, 4.0, stage.NPCRoutineComponent{
+	npcID := spawnTestNPC(s, spatial.Vec3{X: 2, Y: 0, Z: 2}, 4.0, stage.NPCRoutineComponent{
 		Mode:       stage.NPCRoutinePatrol,
 		RouteID:    "r",
 		PauseGrace: stage.Duration(1 * time.Second),
@@ -262,15 +263,15 @@ func TestNPCRoutine_MerchantTimedLockAndRangeClear(t *testing.T) {
 	player := spawnTestPlayer(s, spatial.Vec3{X: 3, Y: 0, Z: 2})
 
 	stepTicks(s, &now, ai, mv, 35, 0.1)
-	trStart, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trStart, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	startPos := trStart.Position
-	ai.RefreshTimedLock(s, npc, player, systems.MerchantPauseDuration)
+	ai.RefreshTimedLock(s, npcID, player, npc.MerchantPauseDuration)
 
 	// Move player within range — NPC stays paused.
 	pTr, _ := ecs.Get[spatial.Transform](s.ECS, player)
 	pTr.Position = startPos.Add(spatial.Vec3{X: 3.0, Y: 0, Z: 0})
 	stepTicks(s, &now, ai, mv, 10, 0.1)
-	trMid, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trMid, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	if trMid.Position.Sub(startPos).Length() > 1e-4 {
 		t.Fatalf("NPC moved while merchant timed lock active within range")
 	}
@@ -278,7 +279,7 @@ func TestNPCRoutine_MerchantTimedLockAndRangeClear(t *testing.T) {
 	// Move player > 4.5m away — timed lock clears immediately, then resumes after grace.
 	pTr.Position = startPos.Add(spatial.Vec3{X: 6.0, Y: 0, Z: 0})
 	stepTicks(s, &now, ai, mv, 20, 0.1)
-	trAfter, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trAfter, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	if trAfter.Position.X <= startPos.X+0.2 {
 		t.Fatalf("expected NPC to resume after player moved out of range, start=%+v after=%+v", startPos, trAfter.Position)
 	}
@@ -294,22 +295,22 @@ func TestNPCRoutine_StallRecoveryWithoutTeleport(t *testing.T) {
 	now := time.Unix(1000, 0)
 	ai, mv := newDeterministicNPCRoutine(&now)
 
-	npc := spawnTestNPC(s, spatial.Vec3{X: 2, Y: 0, Z: 2}, 4.0, stage.NPCRoutineComponent{
+	npcID := spawnTestNPC(s, spatial.Vec3{X: 2, Y: 0, Z: 2}, 4.0, stage.NPCRoutineComponent{
 		Mode:    stage.NPCRoutinePatrol,
 		RouteID: "r",
 	})
 	// Start moving, sync progress on one AI tick without movement, then advance past stall timeout.
 	stepTicks(s, &now, ai, mv, 35, 0.1)
 	ai.Tick(s, 0.1)
-	trBefore, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	trBefore, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	posBefore := trBefore.Position
 
 	now = now.Add(4 * time.Second)
 	ai.Tick(s, 0.1)
 
-	rc, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, npc)
-	mc, _ := ecs.Get[stage.MovementComponent](s.ECS, npc)
-	trAfter, _ := ecs.Get[spatial.Transform](s.ECS, npc)
+	rc, _ := ecs.Get[stage.NPCRoutineComponent](s.ECS, npcID)
+	mc, _ := ecs.Get[stage.MovementComponent](s.ECS, npcID)
+	trAfter, _ := ecs.Get[spatial.Transform](s.ECS, npcID)
 	if rc.State != stage.NPCStateIdle {
 		t.Fatalf("expected stall recovery to transition to idle, got %q", rc.State)
 	}

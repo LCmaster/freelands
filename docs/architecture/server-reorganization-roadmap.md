@@ -135,17 +135,17 @@ Break up the remaining `stage/` god files (`components.go`, `stage.go`, `loader.
 
 Organize the 15 simulation systems cleanly with zero circular dependencies (`npc -> world` is the only cross-sub-package edge).
 
-- [ ] `server/internal/game/systems/world/`:
-  - [ ] `movement.go`, `door.go`, `respawn.go` (+ `movement_coastal_test.go`, `respawn_test.go`, `elevation_test.go`)
-- [ ] `server/internal/game/systems/combat/`:
-  - [ ] `attack.go`, `damage.go`, `technique.go`, `weapon.go`, `resource_regen.go`, `ai.go` (+ `attack_test.go`, `technique_test.go`, `ai_test.go`, `equipment_combat_test.go`, `progression_combat_test.go`)
-- [ ] `server/internal/game/systems/npc/`:
-  - [ ] `npc_ai.go`, `dialogue.go`, `quest.go`, `merchant.go` (+ `npc_ai_test.go`, `merchant_test.go`)
-- [ ] `server/internal/game/systems/items/`:
-  - [ ] `loot.go`, `pickup.go`, `consumable.go` (+ `loot_test.go`, `pickup_test.go`, `consumable_test.go`)
-- [ ] Update imports in `internal/game/` (and any test callers).
-- [ ] Verify: `cd server && go test -race ./internal/game/...`
-- [ ] Commit: `refactor(systems): partition systems into world, combat, npc, and items packages`
+- [x] `server/internal/game/systems/world/`:
+  - [x] `movement.go`, `door.go`, `respawn.go` (+ `movement_coastal_test.go`, `respawn_test.go`, `elevation_test.go`)
+- [x] `server/internal/game/systems/combat/`:
+  - [x] `attack.go`, `damage.go`, `technique.go`, `weapon.go`, `resource_regen.go`, `ai.go` (+ `attack_test.go`, `technique_test.go`, `ai_test.go`, `equipment_combat_test.go`, `progression_combat_test.go`)
+- [x] `server/internal/game/systems/npc/`:
+  - [x] `npc_ai.go`, `dialogue.go`, `quest.go`, `merchant.go` (+ `npc_ai_test.go`, `merchant_test.go`)
+- [x] `server/internal/game/systems/items/`:
+  - [x] `loot.go`, `pickup.go`, `consumable.go` (+ `loot_test.go`, `pickup_test.go`, `consumable_test.go`)
+- [x] Update imports in `internal/game/` (and promote `Stage.ResolveEntitySurface` into `stage/` so `combat` never imports `world`).
+- [x] Verify: `cd server && go test -race ./internal/game/... ./internal/app/...`
+- [x] Commit: `refactor(systems): partition systems into world, combat, npc, and items packages`
 
 ---
 

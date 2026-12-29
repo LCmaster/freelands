@@ -1,4 +1,4 @@
-package systems_test
+package world_test
 
 import (
 	"errors"
@@ -9,7 +9,8 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
-	"github.com/LCmaster/freelands/server/internal/game/systems"
+	"github.com/LCmaster/freelands/server/internal/game/systems/combat"
+	"github.com/LCmaster/freelands/server/internal/game/systems/items"
 	"github.com/LCmaster/freelands/server/internal/item"
 	"github.com/google/uuid"
 )
@@ -30,13 +31,13 @@ func TestElevationAwareInteractionAttackAndLoot(t *testing.T) {
 	ecs.Set(s.ECS, targetID, stage.InteractableComponent{Action: stage.ActionTargetAttack, Label: "Attack", Range: 3.5})
 	ecs.Set(s.ECS, targetID, stage.AttackableComponent{})
 	ecs.Set(s.ECS, targetID, stage.HealthComponent{Current: 20, Maximum: 20})
-	atk := systems.NewAttack()
+	atk := combat.NewAttack()
 	if err := atk.Attack(s, actorID, targetID); err == nil {
 		t.Fatal("expected cross-tier Attack to be rejected")
 	}
 
 	// Dropping loot on Tier 2 (Y=3) must preserve Y=3 and not merge into a bag on Tier 1 (Y=0).
-	loot := systems.NewLoot()
+	loot := items.NewLoot()
 	goldDef, ok := s.ItemCatalog.Get(item.ItemDefinitionID("/currency/gold_coin"))
 	if !ok {
 		for _, def := range s.ItemCatalog.ItemDefinitions {

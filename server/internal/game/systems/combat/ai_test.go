@@ -1,4 +1,4 @@
-package systems
+package combat
 
 import (
 	"math"
@@ -8,6 +8,7 @@ import (
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
 	"github.com/LCmaster/freelands/server/internal/game/stage"
+	"github.com/LCmaster/freelands/server/internal/game/systems/world"
 	"github.com/google/uuid"
 )
 
@@ -148,13 +149,13 @@ func TestAIWanderFallbackWithoutOriginOrZeroRadius(t *testing.T) {
 	}
 }
 
-func newCombatTestStage(t *testing.T) (*stage.Stage, *Attack, *AI, *Movement, *[]stage.EntityDamagedEvent, *[]stage.AttackStartedEvent) {
+func newCombatTestStage(t *testing.T) (*stage.Stage, *Attack, *AI, *world.Movement, *[]stage.EntityDamagedEvent, *[]stage.AttackStartedEvent) {
 	t.Helper()
 	s := stage.New(stage.NewStageID(), "test", "Test", 40, 40, nil, nil)
 	s.Events = stage.NewEventBus()
 	attack := NewAttack()
 	ai := NewAI(attack)
-	movement := NewMovement()
+	movement := world.NewMovement()
 	damage := NewDamage()
 
 	var damaged []stage.EntityDamagedEvent
