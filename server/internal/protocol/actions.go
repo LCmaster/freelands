@@ -25,15 +25,15 @@ const (
 	ActionChatMessage Action = "chat.message"
 
 	// World Interactions (C->S requests & responses)
-	ActionDoorOpen     Action = "door.open"
-	ActionDoorClose    Action = "door.close"
+	ActionDoorOpen       Action = "door.open"
+	ActionDoorClose      Action = "door.close"
 	ActionNPCTalk        Action = "npc.talk"
 	ActionDialogueChoose Action = "dialogue.choose"
 	ActionDialogueClose  Action = "dialogue.close"
 	ActionDialogueState  Action = "dialogue.state"
 	ActionDialogueEnded  Action = "dialogue.ended"
 	ActionTargetAttack   Action = "target.attack"
-	ActionItemPickup   Action = "item.pickup"
+	ActionItemPickup     Action = "item.pickup"
 
 	// Inventory (C->S requests & responses)
 	ActionInventoryEquip   Action = "inventory.equip"

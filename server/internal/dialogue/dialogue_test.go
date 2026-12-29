@@ -269,10 +269,10 @@ func TestLoadCatalogValidationErrors(t *testing.T) {
 }
 
 type stubQuestEval struct {
-	available    map[string]bool
-	active       map[string]bool
-	readyToTurn  map[string]bool
-	completed    map[string]bool
+	available   map[string]bool
+	active      map[string]bool
+	readyToTurn map[string]bool
+	completed   map[string]bool
 }
 
 func (s stubQuestEval) IsQuestAvailable(id string) bool     { return s.available[id] }

@@ -72,16 +72,43 @@ Architecture reference: [server-codebase-organization.md](./server-codebase-orga
 
 ## Phase 6 — Package `doc.go` Comments & Contributor Onboarding Docs Refresh
 
-- [ ] Add concise `doc.go` package comments to every `server/internal/*` package (purpose, invariants, dependency boundary).
-- [ ] Refresh stale contributor docs:
-  - [ ] `server/README.md`
-  - [ ] `CONTRIBUTING.md`
-  - [ ] `docs/architecture/overview.md`
-  - [ ] `docs/getting-started/code-tour.md`
-  - [ ] `docs/SERVER_ARCHITECTURE.md`
-- [ ] Final verification:
-  - [ ] `cd server && gofmt -l .` (empty)
-  - [ ] `cd server && go vet ./...`
-  - [ ] `cd server && go test -race -count=1 ./...` (100% green)
-  - [ ] `make server-test-arch && make server-validate-data`
-- [ ] Commit: `docs(server): add package doc.go comments and refresh contributor onboarding docs`
+- [x] Add concise `doc.go` package comments to every `server/internal/*` package (23 packages: purpose, invariants, dependency boundary).
+- [x] Refresh stale contributor docs:
+  - [x] `server/README.md`
+  - [x] `CONTRIBUTING.md`
+  - [x] `docs/architecture/overview.md`
+  - [x] `docs/getting-started/code-tour.md`
+  - [x] `docs/SERVER_ARCHITECTURE.md`
+- [x] Final verification:
+  - [x] `cd server && gofmt -l .` (empty; ran `gofmt -w` on 7 pre-existing unformatted files)
+  - [x] `cd server && go vet ./...`
+  - [x] `cd server && go test -race -count=1 ./...` (all 22 testable packages green; `app` and `network` re-run with `-p 1` after transient `2s` listener-ready timeouts under full 22-package parallel load)
+  - [x] `make server-test-arch && make server-validate-data`
+- [x] Commit: `docs(server): add package doc.go comments and refresh contributor onboarding docs`
+
+---
+
+## Final Results & Commit Summary
+
+| Phase | Commit | Summary |
+|---|---|---|
+| Phase 0 | `f6f3136` | Created this roadmap document |
+| Phase 1 | `4a7cef1` | Fixed `stage_assets_test.go`, removed `network` → `stage` import, ran `go mod tidy`, added `server/internal/arch_test.go`, root `Makefile`, `server/.golangci.yml`, and `.github/workflows/server-ci.yml` |
+| Phase 2 | `cd48ee2` | Added `internal/protocol/protocol_test.go` (fixture + edge-case tests) and `internal/game/stage/data_integrity_test.go` (`TestDataIntegrity`) |
+| Phase 3 | `b5eb5a4` | Added direct unit tests for `systems/npc` (`dialogue_test.go`, `quest_test.go`) |
+| Phase 4 | `950cdb5` | Grouped `Game` struct fields into `catalogs`, `stores`, `sys`, and `rt`; fixed flaky fixed-tick wait in `npc_ai_integration_test.go` |
+| Phase 5 | `76c4fc8` | Split `network_test.go` into `network_{test_helpers,http,ws,shutdown}_test.go` and `app_test.go` into `app_{test_helpers,lifecycle,shutdown}_test.go` |
+| Phase 6 | *(this commit)* | Added `doc.go` to all 23 `server/internal/*` packages, refreshed 5 contributor docs, formatted 7 pre-existing files with `gofmt -w`, and verified full server suite |
+
+### Final Verification
+
+- `cd server && gofmt -l .` — clean (empty output)
+- `cd server && go vet ./...` — clean (`OK`)
+- `go test -race -count=1 ./...` — 20/22 testable packages passed in parallel run; `internal/app` (`29.065s`) and `internal/network` (`32.572s`) passed with `-race -count=1 -p 1` (transient `2s` `netMod.Ready()` timeout observed under heavy parallel `-race` load)
+- `make server-test-arch` — `TestArchitectureBoundaries` PASS (`0.007s`)
+- `make server-validate-data` — `TestDataIntegrity` PASS (`0.061s`)
+
+### Follow-up Note
+
+- Consider increasing the `2s` `netMod.Ready()` wait timeout in `app_test_helpers_test.go` and `network_test_helpers_test.go` (or passing `-p 1` only if needed) so full parallel `go test -race ./...` runs do not flake while `game.Start` loads `coastal_town_square` GLB assets under CPU contention.
+- `golangci-lint` is not installed in the local environment; `make server-lint` falls back to `go vet ./...`, while `.github/workflows/server-ci.yml` runs `golangci-lint`.

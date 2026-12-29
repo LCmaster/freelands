@@ -128,7 +128,7 @@ type Character struct {
 	Attributes          CharacterAttributes     `json:"attributes"`
 	Disciplines         progression.Disciplines `json:"disciplines"`
 	WaitPeriod          uint8                   `json:"wait_period"`
-	LastRespecializedAt time.Time           `json:"last_respecialized_at"`
+	LastRespecializedAt time.Time               `json:"last_respecialized_at"`
 
 	CreatedAt time.Time `json:"created_at"`
 }

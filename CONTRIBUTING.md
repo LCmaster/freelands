@@ -49,8 +49,9 @@ Before changing behavior, take a few minutes to understand how modules fit toget
 * **Understand before editing:** Read the relevant package implementation and its `*_test.go` files first so you know which invariants existing tests protect.
 * **Respect module boundaries:**
   * Only `cmd/server/main.go` imports `internal/config`.
-  * Keep `internal/protocol` isolated inside `internal/network` (especially `game_adapter.go`) — do not import it from `internal/game`.
+  * Keep `internal/protocol` isolated inside `internal/network` (`adapter.go` and `adapter_*.go`) — do not import it from `internal/game`.
   * Keep `internal/game` single-writer: mutate `stages`, `ECS`, and `sessions` only from `Game.Run` / shutdown draining.
+  * Follow the package layout (`handler_*.go`, `components_*.go`, `adapter_*.go`, `systems/{world,combat,npc,items}/`), enforced automatically by `server/internal/arch_test.go`.
 * **Keep changes small and direct:** Avoid speculative interfaces, generic command frameworks, or extra goroutines unless a concrete requirement demands them.
 
 ---
@@ -58,6 +59,13 @@ Before changing behavior, take a few minutes to understand how modules fit toget
 ## 4. Checks to Run Before Submitting
 
 ### Server (`server/`)
+From the repository root via [`Makefile`](Makefile):
+```bash
+make server-check          # format check + go vet + go test -race -count=1 ./...
+make server-test-arch      # import-boundary guard (internal/arch_test.go)
+make server-validate-data  # cross-validate data/ catalogs, spawns, and routes
+```
+Or directly inside `server/`:
 ```bash
 cd server
 gofmt -l .

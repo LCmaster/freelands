@@ -12,12 +12,12 @@ import (
 type ConditionType string
 
 const (
-	ConditionAlways              ConditionType = "always"
-	ConditionDisciplineAtLeast   ConditionType = "discipline_at_least"
-	ConditionQuestAvailable      ConditionType = "quest_available"
-	ConditionQuestActive         ConditionType = "quest_active"
-	ConditionQuestReadyToTurnIn  ConditionType = "quest_ready_to_turn_in"
-	ConditionQuestCompleted      ConditionType = "quest_completed"
+	ConditionAlways             ConditionType = "always"
+	ConditionDisciplineAtLeast  ConditionType = "discipline_at_least"
+	ConditionQuestAvailable     ConditionType = "quest_available"
+	ConditionQuestActive        ConditionType = "quest_active"
+	ConditionQuestReadyToTurnIn ConditionType = "quest_ready_to_turn_in"
+	ConditionQuestCompleted     ConditionType = "quest_completed"
 )
 
 type ActionType string

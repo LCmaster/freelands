@@ -159,11 +159,11 @@ Freelands intentionally isolates two separate event scopes plus one translation 
   * *Consequence 1:* Nested `Publish` and unsubscribes inside handlers never deadlock.
   * *Consequence 2:* An in-flight `Publish` that already snapshotted a handler can still invoke that handler concurrently while `game.unsubscribe()` is running — which is why `Game` serializes `enqueue` and `closeAndDrain` inside `gameInbox.mu`.
 
-### B. Domain-Owned Contracts & `network/game_adapter.go`
+### B. Domain-Owned Contracts & `network/adapter.go` (`adapter_*.go`)
 
 * [`server/internal/network/events/events.go`](../server/internal/network/events/events.go): owns `SessionID = uuid.UUID`, `SessionConnected` (carrying `AccountID` and the selected `character.Character`), and `SessionDisconnected`. `game` understands sessions via opaque `SessionID`s plus the persistent `Character` bound into `stage.Player`.
 * [`server/internal/game/events/events.go`](../server/internal/game/events/events.go): owns all gameplay requests (`StageLoadedRequested`, `MoveRequested`, `ChatRequested`, `DoorOpenRequested`, `DoorCloseRequested`, `NPCTalkRequested`) and gameplay facts (`StageLoadAssigned`, `StageSnapshotUpdated`, `PlayerJoinedStage`, `PlayerLeftStage`, `ChatMessageBroadcast`, `MoveResolved`, `InteractionResolved`, `ActionRejected`), plus domain types `InteractionAction` (`InteractionDoorOpen`, `InteractionDoorClose`, `InteractionNPCTalk`, used on both `InteractionResolved.Action` and `InteractableView.Action`) and `RejectionCode`. Requests carry an opaque `CorrelationID string` (never tied to WebSocket JSON). Broadcast facts carry explicit `Recipients []uuid.UUID` computed inside `game`. `StageSnapshotUpdated.Initial` signals an authoritative stage-entry snapshot (carrying `LocalEntityID` for the recipient's live ECS entity) vs a periodic tick snapshot; transport delivery (`hub.Send` vs `hub.SendSnapshot`) is decided by `gameAdapter`.
-* [`server/internal/network/game_adapter.go`](../server/internal/network/game_adapter.go): the **only** file allowed to translate between `internal/protocol` wire JSON and `internal/game/events`.
+* [`server/internal/network/adapter.go`](../server/internal/network/adapter.go) (and `adapter_*.go`): the **only** adapter files allowed to translate between `internal/protocol` wire JSON and `internal/game/events`.
   * **Inbound (`handleInbound`):** checks `msg.Type == MsgRequest`, rejects duplicate `session.handshake` with `ErrAlreadyHandshaked` (`2002`) and unknown actions with `ErrUnknownAction` (`1201`), decodes JSON payloads (`protocol.DecodePayload`), parses UUIDs, and publishes pure `gameevents.*Requested`.
   * **Outbound (`subscribe`):** translates each `gameevents.*` fact into a `protocol.Message` **once** before iterating over `Recipients`, routing `StageSnapshotUpdated{Initial: true}` to reliable `hub.Send` and periodic snapshots (`Initial: false`) to droppable latest-wins `hub.SendSnapshot`. `InteractionResolved.Action` and `InteractableView.Action` are explicitly mapped via `mapInteractionAction`; unsupported `InteractionAction` values log an error (and send `ErrInternal` `5000` when correlated on `InteractionResolved`, or omit invalid interactable metadata from snapshots) rather than emitting arbitrary wire action names.
 
@@ -409,22 +409,22 @@ Keep these invariants intact on every change:
 Example: adding an action like `emote.perform` (request -> validation -> gameplay system -> stage broadcast / response).
 
 1. **Wire Contract (`internal/protocol/`, `client/src/lib/protocol/index.ts`, `docs/NETWORK_PROTOCOL.md`):**
-   * Add `Action*` constant in `server/internal/protocol/actions.go`, request/response/event payload structs in `server/internal/protocol/payloads.go`, and any new CSNN error code in `server/internal/protocol/errors.go`.
+   * Add `Action*` constant in `server/internal/protocol/actions.go`, request/response/event payload structs in the matching `server/internal/protocol/payloads_*.go` file, and any new CSNN error code in `server/internal/protocol/errors.go`.
    * Mirror constants/types in `client/src/lib/protocol/index.ts` and document them in `docs/NETWORK_PROTOCOL.md`.
-2. **Domain Events (`server/internal/game/events/events.go`):**
+2. **Domain Events (`server/internal/game/events/`):**
    * Add `<Action>Requested` struct (`SessionID uuid.UUID`, `CorrelationID string`, plus domain inputs) and outbound fact struct(s) (`*Resolved` with `CorrelationID`, or `*Broadcast` with `Recipients []uuid.UUID`).
-   * If adding a new `RejectionCode`, add it to `RejectionCode` in `internal/game/events` and map it inside `mapRejectionCode` in `server/internal/network/game_adapter.go`.
+   * If adding a new `RejectionCode`, add it to `RejectionCode` in `internal/game/events` and map it inside `mapRejectionCode` in `server/internal/network/adapter.go`.
 3. **Stage Data / Components / Stage Events (`server/internal/game/stage/` — if needed):**
-   * Define new `Component` types (with value receivers on `ComponentName() string`) in `components.go` and register JSON loaders in `loader.go`.
+   * Define new `Component` types (with value receivers on `ComponentName() string`) in the matching `components_*.go` file and register JSON loaders in `loader.go` / `loader_*.go`.
    * Define intra-game domain events in `stage/events.go` and action constants in `stage/stage.go`.
-4. **Gameplay System (`server/internal/game/systems/`):**
+4. **Gameplay System (`server/internal/game/systems/{world,combat,npc,items}/`):**
    * Implement pure gameplay logic operating on `*stage.Stage` (validating via `s.ResolveInteractable(...)`, querying/updating ECS pools, and emitting internal events onto `s.Events`).
 5. **Inbox Subscription, Router & Snapshot (`server/internal/game/`):**
-   * Register `events.On(g.bus, func(evt gameevents.<Action>Requested) { g.enqueueGameplay(...) })` in `Game.subscribeLocked()` in `server/internal/game/game.go`.
-   * Add a `handle<Action>` method in `server/internal/game/router.go` guarded by `r.requireActiveStage(...)`, dispatching to your system, mapping domain errors via `r.rejectDomainErr(...)`, and publishing the pure outbound domain fact onto `r.bus`.
-   * If tick-driven, add the system to `g.tickSystems` in `game.New()`. If component state must be replicated to clients, extend `gameevents.EntityView`, `snapshot.go`, and `encodeEntityView` in `network/game_adapter.go`.
-6. **Protocol Translation (`server/internal/network/game_adapter.go`):**
+   * Register `events.On(g.bus, func(evt gameevents.<Action>Requested) { g.enqueueGameplay(...) })` in `Game.subscribeLocked()` in `server/internal/game/subscriptions.go`.
+   * Add a `handle<Action>` method in `server/internal/game/router.go` or the matching `handler_*.go` guarded by `r.requireActiveStage(...)`, dispatching to your system, mapping domain errors via `r.rejectDomainErr(...)`, and publishing the pure outbound domain fact onto `r.bus`.
+   * If tick-driven, add the system to `g.sys` in `game.New()`. If component state must be replicated to clients, extend `gameevents.EntityView`, `snapshot.go`, and `encodeEntityView` in `network/adapter.go`.
+6. **Protocol Translation (`server/internal/network/adapter.go` / `adapter_*.go`):**
    * In `gameAdapter.handleInbound`, add a `case` decoding the wire payload, validating UUID/shape, and publishing `gameevents.<Action>Requested`.
    * In `gameAdapter.subscribe`, translate the outbound domain fact into `protocol.Message` and send via `hub.Send` / `hub.SendSnapshot`.
 7. **Tests:**
-   * Add domain & backpressure tests in `server/internal/game/` (zero JSON, testing via `events.Bus` + `g.step()`), wire mapping tests in `server/internal/network/network_test.go`, end-to-end flow tests in `server/internal/app/app_test.go`, and run `cd server && go test -race -count=1 ./...`.
+   * Add domain & backpressure tests in `server/internal/game/` (`game_*_test.go`, zero JSON, testing via `events.Bus` + `g.step()`), wire mapping tests in `server/internal/network/` (`adapter_*_test.go` / `network_*_test.go`), end-to-end flow tests in `server/internal/app/` (`app_*_test.go`), and run `make server-check` (or `cd server && go test -race -count=1 ./...`).

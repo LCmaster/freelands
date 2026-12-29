@@ -8,33 +8,49 @@ Authoritative, server-driven multiplayer simulation written in Go.
 server/
 ├── cmd/server/main.go             # Composition root, config mapping, and build-time Version
 ├── internal/
+│   ├── arch_test.go               # Automated import-boundary check across production .go files
 │   ├── app/                       # Lifecycle orchestrator (Game -> Network start, Network -> Game -> Bus stop)
 │   ├── auth/                      # Transport-free domain auth service and swappable stores/hashers
+│   ├── character/                 # Persistent account-owned Character records and repository/service
 │   ├── config/                    # .env + env + CLI config loading and validation (imported only by main)
+│   ├── dialogue/                  # Data-driven NPC dialogue definitions and JSON loader
 │   ├── events/                    # Pure app-scoped synchronous pub/sub bus (stdlib only)
+│   ├── item/                      # Item and merchant definitions, instances, and JSON loaders
+│   ├── logger/                    # Self-contained structured logger with typed fields and explicit DI
+│   ├── progression/               # Disciplines, knowledge, mastery curves, and XP awards
+│   ├── quest/                     # Quest definitions, state transitions, and JSON loader
+│   ├── storage/                   # Shared SQL repositories, embedded migrations, and SQLite dialect
 │   ├── game/
+│   │   ├── ecs/                   # Pure generic single-threaded ECS Store and Query
 │   │   ├── events/                # Pure gameplay domain requests and facts (zero protocol)
-│   │   ├── game.go                # Game lifecycle, app-bus subscriptions, tick loop
+│   │   ├── spatial/               # 3D math, stage bounds, collision/traversal GLB loaders, NavGrid
+│   │   ├── game.go                # Game struct (catalogs, stores, sys, rt), options, and lifecycle
 │   │   ├── inbox.go               # Mutex-protected double-buffered FIFO gameInbox with backpressure
-│   │   ├── router.go              # Domain action guards, system dispatch, domain fact publishing
+│   │   ├── router.go              # Domain action router + handler_*.go domain guards/dispatch
 │   │   ├── sessions.go            # Active player session registry with kick-old eviction safety
 │   │   ├── snapshot.go            # Domain EntityView snapshot builders
-│   │   ├── stage/                 # Self-contained stage ECS Store/Query, game EventBus, Transform, loader
-│   │   └── systems/               # Focused gameplay systems (Movement, Door, Dialogue)
-│   ├── logger/                    # Self-contained structured logger with typed fields and explicit DI
-│   ├── storage/                   # Shared SQL repositories, embedded migrations, and SQLite dialect
+│   │   ├── stage/                 # Stage world state, components_*.go, event_bus.go, loader*.go
+│   │   └── systems/               # Partitioned gameplay systems:
+│   │       ├── world/             #   movement.go, door.go, respawn.go
+│   │       ├── combat/            #   attack.go, damage.go, technique.go, weapon.go, ai.go, resource_regen.go
+│   │       ├── npc/               #   dialogue.go, quest.go, merchant.go, npc_ai.go
+│   │       └── items/             #   consumable.go, loot.go, pickup.go
 │   ├── network/
 │   │   ├── events/                # Transport session lifecycle events (SessionConnected / SessionDisconnected)
-│   │   ├── network.go             # HTTP server lifecycle, routing, and Options
-│   │   ├── game_adapter.go        # Sole WebSocket/protocol codec bridging wire JSON and game/events
-│   │   ├── auth_handler.go        # REST auth endpoints (/auth/register, /auth/login, /auth/logout, /auth/me)
+│   │   ├── network.go             # HTTP server struct, options, and lifecycle (routes.go, lifecycle.go)
+│   │   ├── adapter.go             # Protocol codec bridging wire JSON and game/events (+ adapter_*.go)
+│   │   ├── auth.go                # REST auth endpoints (/auth/register, /auth/login, /auth/logout, /auth/me)
+│   │   ├── character_handler.go   # REST character endpoints (/characters)
+│   │   ├── progression_handler.go # REST progression endpoints
+│   │   ├── stage_assets_handler.go# Static GLB stage asset serving
 │   │   ├── ws_handler.go          # WebSocket upgrade, 5s token handshake gate, session event publishing
 │   │   ├── hub.go                 # Active WebSocket client registry and single-session-per-account policy
 │   │   ├── client.go              # Per-connection read/write pumps (Reliable + droppable Snapshots)
 │   │   └── cors.go / health.go / info.go / logging.go
-│   └── protocol/                  # Shared wire envelope, actions, CSNN errors, and payloads
+│   └── protocol/                  # Shared wire envelope, actions, CSNN errors, and payloads_*.go
 ├── .air.toml                      # Live-reload config watching server/ and ../data/
 ├── .env.example                   # Documented environment variable defaults
+├── .golangci.yml                  # golangci-lint v2 configuration used in CI
 └── go.mod
 ```
 
@@ -44,7 +60,7 @@ server/
 * **Deep technical reference:** [docs/SERVER_ARCHITECTURE.md](../docs/SERVER_ARCHITECTURE.md) covers exact lock ownership, `gameInbox` backpressure, quiescence guarantees, and shutdown invariants.
 * **Contributing & tests:** See [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-- **Self-contained modules & domain-owned events:** Each internal module (`logger`, `auth`, `network`, `game`, `app`) defines its own `Options` struct, and only `cmd/server/main.go` imports `internal/config`. Synchronous 1-way RPCs (`network` → `auth`) use narrow consumer interfaces. Runtime cross-module events travel over `internal/events.Bus` (pure stdlib) using domain-owned leaf contracts in `internal/network/events` and `internal/game/events`; `internal/network/game_adapter.go` is the sole module component translating `internal/protocol` wire JSON.
+- **Self-contained modules & domain-owned events:** Each internal module (`logger`, `auth`, `character`, `network`, `game`, `app`) defines its own `Options` struct, and only `cmd/server/main.go` imports `internal/config`. Synchronous 1-way RPCs (`network` → `auth` / `character`) use narrow consumer interfaces. Runtime cross-module events travel over `internal/events.Bus` (pure stdlib) using domain-owned leaf contracts in `internal/network/events` and `internal/game/events`; `internal/network/adapter.go` (and `adapter_*.go`) is the sole module component translating `internal/protocol` wire JSON. Boundaries are enforced automatically by `internal/arch_test.go`.
 - **Game-scoped deferred bus (`internal/game/stage.EventBus`):** Intra-simulation gameplay domain facts (`StageTransitionEvent`, `DoorOpenedEvent`, `NPCSpokeEvent`, etc.) remain scoped inside `game` and flush deterministically at the end of each simulation tick.
 - **WebSocket auth gate (`internal/network`):** Unauthenticated sockets must send a valid `session.handshake` with a login Bearer `token` within `SERVER_WS_AUTH_TIMEOUT` (default `5s`) before joining `hub` or publishing `netevents.SessionConnected`. Active WebSocket admission is capped (`network.Options.MaxConnections`, default `512`), and duplicate logins for the same account evict the previous connection.
 - **Stage-per-world simulation (`internal/game`):** Each `stage.Stage` owns an isolated ECS `Store`, entities, spawn points, and players. `Game` runs a single-goroutine tick loop over its bounded `gameInbox` (separate bounded capacities for queued gameplay work vs lifecycle events) and active stages without cross-stage locks.
@@ -125,11 +141,28 @@ World content lives in `../data/`:
 - Rotations are stored as intrinsic `'XYZ'` Euler angles in degrees (matching Three.js) and converted to `Quat` on load.
 - JSON parsing uses `DisallowUnknownFields()` and validates UUIDs, entity kinds, component payloads, and parent hierarchy cycles at startup.
 
+## Checks, Makefile & CI
+
+From the repository root, the [`Makefile`](../Makefile) provides standard server tasks:
+
+```bash
+make server-check          # server-fmt + server-vet + server-test
+make server-fmt            # verify gofmt formatting
+make server-vet            # run go vet ./...
+make server-lint           # run golangci-lint (falls back to go vet if not installed)
+make server-test           # run go test -race -count=1 ./...
+make server-test-arch      # run TestArchitectureBoundaries import-boundary check
+make server-validate-data  # run TestDataIntegrity against ../data/ catalogs and stages
+make server-run            # run go run ./cmd/server
+```
+
+Pull requests and pushes touching `server/` or `data/` run these checks in [`.github/workflows/server-ci.yml`](../.github/workflows/server-ci.yml).
+
 ## Adding a Gameplay Feature
 
 See the detailed step-by-step recipe in [docs/SERVER_ARCHITECTURE.md](../docs/SERVER_ARCHITECTURE.md#7-contributor-recipe-adding-a-new-player-action). In short:
 
-1. Add wire actions/payloads in `internal/protocol/` (and mirror in `client/src/lib/protocol/` + `docs/NETWORK_PROTOCOL.md`) plus domain request/fact structs in `internal/game/events/`.
-2. Define any new ECS components/stage events in `internal/game/stage/` and register data-loaded components in `internal/game/stage/loader.go`.
-3. Implement gameplay behavior in `internal/game/systems/` (operating on `*stage.Stage`, emitting domain events onto `s.Events`).
-4. Subscribe in `Game.subscribeLocked()`, dispatch in `internal/game/router.go`, expose client-visible state in `internal/game/snapshot.go`, and translate wire JSON in `internal/network/game_adapter.go`.
+1. Add wire actions/payloads in `internal/protocol/` (`payloads_*.go`, mirrored in `client/src/lib/protocol/` + `docs/NETWORK_PROTOCOL.md`) plus domain request/fact structs in `internal/game/events/`.
+2. Define any new ECS components/stage events in `internal/game/stage/` (`components_*.go`) and register data-loaded components in `internal/game/stage/loader*.go`.
+3. Implement gameplay behavior in `internal/game/systems/{world,combat,npc,items}/` (operating on `*stage.Stage`, emitting domain events onto `s.Events`).
+4. Subscribe in `Game.subscribeLocked()`, dispatch in `internal/game/router.go` / `handler_*.go`, expose client-visible state in `internal/game/snapshot.go`, and translate wire JSON in `internal/network/adapter.go` / `adapter_*.go`.

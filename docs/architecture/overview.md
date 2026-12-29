@@ -39,10 +39,12 @@ Inside [`server/`](../../server/), the application is organized around a small s
 | **Shared Event Bus** | [`internal/events`](../../server/internal/events/bus.go) | Synchronous in-process pub/sub bus connecting `Network` and `Game` without importing each other's implementation packages. |
 | **Game Simulation** | [`internal/game`](../../server/internal/game/game.go) | Runs the fixed-rate simulation loop (`20 Hz` by default), protects its state behind an internal inbox queue (`gameInbox`), tracks active player sessions, routes gameplay requests, ticks systems, and builds snapshots. |
 
-Notice also three small *domain contract* subpackages:
+Notice also the foundation and domain contract subpackages:
 * [`internal/network/events`](../../server/internal/network/events/events.go) — defines transport session events (`SessionConnected`, `SessionDisconnected`).
 * [`internal/game/events`](../../server/internal/game/events/events.go) — defines gameplay requests (`MoveRequested`, `DoorOpenRequested`, etc.) and gameplay outcomes (`MoveResolved`, `StageSnapshotUpdated`, `ActionRejected`, etc.).
-* [`internal/game/stage`](../../server/internal/game/stage/stage.go) — defines stage data, the Entity Component System (`Store` and `Query`), and the game-internal `stage.EventBus` (plus `stage.StageTransitionEvent`, `DoorOpenedEvent`, etc.).
+* [`internal/game/ecs`](../../server/internal/game/ecs/ecs.go) — provides the pure, generic, single-threaded ECS `Store` and `Query`.
+* [`internal/game/spatial`](../../server/internal/game/spatial/bounds.go) — provides 3D math, bounds, GLB collision/traversal loaders, and `NavGrid` pathfinding.
+* [`internal/game/stage`](../../server/internal/game/stage/stage.go) — defines stage world state, ECS components (`components_*.go`), data loaders (`loader*.go`), and the game-internal `stage.EventBus` (plus `stage.StageTransitionEvent`, `DoorOpenedEvent`, etc.).
 
 ---
 
@@ -61,7 +63,7 @@ flowchart TD
     Network -->|"Calls CharacterService interface"| Character["internal/character (Persistent Characters)"]
     Auth --> Storage["internal/storage (SQLite / SQL)"]
     Character --> Storage
-    Network -->|"Translates wire JSON in game_adapter.go"| Protocol["internal/protocol (Wire Contract)"]
+    Network -->|"Translates wire JSON in adapter*.go"| Protocol["internal/protocol (Wire Contract)"]
 
     Network <-->|"Publishes & subscribes via"| Bus
     Game <-->|"Publishes & subscribes via"| Bus
@@ -69,11 +71,13 @@ flowchart TD
     Network -.->|"Owns"| NetEvents["internal/network/events"]
     Game -.->|"Owns"| GameEvents["internal/game/events"]
 
-    Game --> Stage["internal/game/stage (Stages, ECS, stage.EventBus)"]
-    Game --> Systems["internal/game/systems (Movement, Door, Dialogue)"]
+    Game --> Stage["internal/game/stage (Stages, components_*.go, stage.EventBus)"]
+    Game --> Systems["internal/game/systems (world, combat, npc, items)"]
+    Stage --> ECS["internal/game/ecs (Store, Query)"]
+    Stage --> Spatial["internal/game/spatial (Collision, Traversal, NavGrid)"]
     Stage --> Character
     Systems --> Stage
-    Data["data/ (archetypes.json, stages/*.json)"] -->|"Loaded at Game.Start"| Stage
+    Data["data/ (archetypes.json, stages/*)"] -->|"Loaded at Game.Start"| Stage
 ```
 
 ---
@@ -83,13 +87,13 @@ flowchart TD
 Instead of letting every package call methods on every other package directly, Freelands uses three explicit communication paths:
 
 ### 1) Direct method calls across a narrow interface (`Network` -> `Auth`)
-When a player registers, logs in, logs out, or presents a handshake token, `Network` needs an immediate synchronous answer. [`internal/network/auth_handler.go`](../../server/internal/network/auth_handler.go) defines a 4-method `AuthService` interface (`Register`, `Login`, `Logout`, `ValidateToken`), and `main.go` passes `*auth.Service` to `network.New(...)`. `Network` never depends on how accounts or tokens are stored internally.
+When a player registers, logs in, logs out, or presents a handshake token, `Network` needs an immediate synchronous answer. [`internal/network/auth.go`](../../server/internal/network/auth.go) defines a 4-method `AuthService` interface (`Register`, `Login`, `Logout`, `ValidateToken`), and `main.go` passes `*auth.Service` to `network.New(...)`. `Network` never depends on how accounts or tokens are stored internally.
 
 ### 2) Cross-module pub/sub on `events.Bus` (`Network` <-> `Game`)
 `Network` and `Game` must **not** import each other's implementation packages (if they did, you would get tight coupling or circular imports). Instead:
 * Both receive the same `*events.Bus` instance constructed in `main.go`.
 * [`internal/events/bus.go`](../../server/internal/events/bus.go) delivers published events synchronously on the caller's goroutine (under a read-lock snapshot, invoking handlers outside the lock so nested `Publish` and `unsubscribe` calls cannot deadlock).
-* Neither module owns raw WebSocket frames inside `Game`: [`internal/network/game_adapter.go`](../../server/internal/network/game_adapter.go) is the **sole** place in the server that reads `internal/protocol` envelopes, turns valid requests into pure `game/events` structs, and encodes outgoing `game/events` facts back into WebSocket frames.
+* Neither module owns raw WebSocket frames inside `Game`: [`internal/network/adapter.go`](../../server/internal/network/adapter.go) (and `adapter_*.go`) is the **sole** place in the server that reads `internal/protocol` envelopes, turns valid requests into pure `game/events` structs, and encodes outgoing `game/events` facts back into WebSocket frames.
 
 **Why are there three packages named `events`?** Each one sits at a different architectural layer:
 1. `internal/events` is the generic delivery bus itself (it knows nothing about sessions or gameplay).
@@ -112,7 +116,7 @@ One rule keeps concurrency manageable in the Go server: **mutable state has a si
 | Active HTTP server & WebSocket connections | [`network.Network`](../../server/internal/network/network.go), `hub`, `wsHandler`, `client` | `client` goroutines own socket I/O; `hub.mu` coordinates active connection lookup/removal. |
 | Pending events waiting for a simulation tick | [`gameInbox`](../../server/internal/game/inbox.go) | Producers call `enqueue` from `events.Bus` callbacks; `Game.Run` takes batches once per tick under `inbox.mu`. |
 | World stages, entities, components, player sessions, tick count | [`game.Game`](../../server/internal/game/game.go) | Mutated **only** by the single `Game.Run` goroutine (and `Game`'s shutdown finalizer after `Run` exits). Zero locks inside ECS stores or gameplay systems. |
-| World templates & stage definitions on disk | [`data/`](../../data/archetypes.json) JSON files | Read once at startup in `Game.Start()` via [`stage.LoadCatalog`](../../server/internal/game/stage/loader.go). |
+| World templates & stage definitions on disk | [`data/`](../../data/archetypes.json) JSON files | Read once at startup in `Game.Start()` via [`stage.LoadCatalog`](../../server/internal/game/stage/loader.go) (`loader_*.go`). |
 
 Because `Game.Run` is the only goroutine allowed to read or write ECS components and stage maps, gameplay systems (`Movement`, `Door`, `Dialogue`) can be written as straightforward, single-threaded Go code without worrying about locks or data races.
 
@@ -143,7 +147,7 @@ To avoid mistaking planned features for current guarantees, here is what exists 
 |---|---|---|
 | **Accounts & tokens** | Persisted in SQLite (`DB_DRIVER=sqlite`, default `var/freelands.db`) using `BcryptHasher` and SHA-256 `token_hash` via shared portable SQL stores behind `AccountStore` / `TokenStore` (`memory` optional outside production). | Add `dialect_postgres.go` for `DB_DRIVER=postgres` without rewriting shared repositories. |
 | **Player identity** | Persistent `Character` records (`internal/character`) owned by accounts, selected at WS handshake (`character_id`), and bound to ephemeral ECS entities (`EntityID`) via `stage.Player`. | Character deletion, respecialization endpoints, and persisting runtime character state back to storage. |
-| **Wire format** | UTF-8 JSON envelopes (`internal/protocol`) over HTTP/1.1 + WebSocket. | Binary wire codec behind the same `game_adapter.go` boundary. |
+| **Wire format** | UTF-8 JSON envelopes (`internal/protocol`) over HTTP/1.1 + WebSocket. | Binary wire codec behind the same `adapter.go` / `adapter_*.go` boundary. |
 | **World & topology** | Single server process loading all JSON stages from `data/` into memory at startup. | Persistent world state, combat/inventory systems, additional stages. |
 | **Queue & connection limits** | `Network.Options.MaxConnections` (`512`), `Game.Options.MaxSessionInboxSize` (`16`), `Game.Options.LifecycleInboxSize` (`1024`) use constructor defaults (`cmd/server/main.go` currently passes `InboxBufferSize` from config, not the newer bounds). | Exposing additional tuning flags in `internal/config` if operators need to override defaults via `.env` / CLI. |
 

@@ -26,12 +26,12 @@ type Options struct {
 }
 
 type DB struct {
-	sqlDB          *sql.DB
-	dialect        dialect
-	logger         *logger.Logger
-	now            func() time.Time
-	accounts       *AccountStore
-	tokens         *TokenStore
+	sqlDB                *sql.DB
+	dialect              dialect
+	logger               *logger.Logger
+	now                  func() time.Time
+	accounts             *AccountStore
+	tokens               *TokenStore
 	characters           *CharacterStore
 	characterItems       *CharacterItemStore
 	characterProgression *CharacterProgressionStore
@@ -93,12 +93,12 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 	)
 
 	return &DB{
-		sqlDB:          sqlDB,
-		dialect:        d,
-		logger:         log,
-		now:            nowFn,
-		accounts:       accounts,
-		tokens:         tokens,
+		sqlDB:                sqlDB,
+		dialect:              d,
+		logger:               log,
+		now:                  nowFn,
+		accounts:             accounts,
+		tokens:               tokens,
 		characters:           characters,
 		characterItems:       characterItems,
 		characterProgression: characterProgression,

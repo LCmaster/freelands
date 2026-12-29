@@ -324,10 +324,10 @@ func TestLoadoutValidationHybridCostAndEquipmentCompatibility(t *testing.T) {
 		Restoration: 920,
 	}
 	discovered := map[TechniqueID]bool{
-		"/blades/riposte":                   true,
-		"/arcana/sustained":                 true,
-		"/seams/blades__stealth/hamstring":  true,
-		"/restoration/passive":              true,
+		"/blades/riposte":                  true,
+		"/arcana/sustained":                true,
+		"/seams/blades__stealth/hamstring": true,
+		"/restoration/passive":             true,
 	}
 
 	if err := ValidateLoadout(cat, []TechniqueID{"/arcana/sustained"}, d, discovered, false); !errors.Is(err, ErrNotAtPlaceOfContemplation) {

@@ -11,20 +11,20 @@ import (
 const MaxEquippedTechniques = 5
 
 var (
-	ErrTechniqueNotFound          = errors.New("progression: technique not found")
-	ErrTechniqueAlreadyDiscovered = errors.New("progression: technique already discovered")
-	ErrTechniqueNotDiscovered     = errors.New("progression: technique not discovered")
-	ErrTechniqueRequirementsMet   = errors.New("progression: technique proficiency requirements not met")
+	ErrTechniqueNotFound            = errors.New("progression: technique not found")
+	ErrTechniqueAlreadyDiscovered   = errors.New("progression: technique already discovered")
+	ErrTechniqueNotDiscovered       = errors.New("progression: technique not discovered")
+	ErrTechniqueRequirementsMet     = errors.New("progression: technique proficiency requirements not met")
 	ErrTechniquePrerequisitesNotMet = errors.New("progression: technique prerequisites not met")
-	ErrTooManyTechniques          = errors.New("progression: cannot equip more than 5 techniques")
-	ErrDuplicateTechnique         = errors.New("progression: duplicate technique in loadout")
-	ErrGlobalCapacityExceeded     = errors.New("progression: global specialization capacity exceeded")
-	ErrDisciplineAllocExceeded    = errors.New("progression: discipline specialization allocation exceeded")
-	ErrNotAtPlaceOfContemplation  = errors.New("progression: must be at a Place of Contemplation to change loadout")
-	ErrTechniqueNotEquipped       = errors.New("progression: technique is not equipped")
-	ErrTechniqueNotSustained      = errors.New("progression: technique is not sustained")
-	ErrTechniqueIncompatibleEquip = errors.New("progression: technique is incompatible with current equipment")
-	ErrInvalidCatalog             = errors.New("progression: invalid technique catalog")
+	ErrTooManyTechniques            = errors.New("progression: cannot equip more than 5 techniques")
+	ErrDuplicateTechnique           = errors.New("progression: duplicate technique in loadout")
+	ErrGlobalCapacityExceeded       = errors.New("progression: global specialization capacity exceeded")
+	ErrDisciplineAllocExceeded      = errors.New("progression: discipline specialization allocation exceeded")
+	ErrNotAtPlaceOfContemplation    = errors.New("progression: must be at a Place of Contemplation to change loadout")
+	ErrTechniqueNotEquipped         = errors.New("progression: technique is not equipped")
+	ErrTechniqueNotSustained        = errors.New("progression: technique is not sustained")
+	ErrTechniqueIncompatibleEquip   = errors.New("progression: technique is incompatible with current equipment")
+	ErrInvalidCatalog               = errors.New("progression: invalid technique catalog")
 )
 
 type TechniqueID string
