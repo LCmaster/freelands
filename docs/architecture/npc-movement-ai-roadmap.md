@@ -50,14 +50,14 @@ This roadmap tracks the end-to-end implementation of Freelands' **NPC Movement A
 
 ## Phase 2 — Dedicated `systems.NPCRoutine` Engine & Unit Tests
 
-- [ ] Add `server/internal/game/systems/npc_ai.go`:
-  - [ ] `NewNPCRoutine(movement *Movement)`, `Name() == "npc_routine"`, `Tick(s, dt)`.
-  - [ ] Priority pipeline: home capture → lock pruning/pause/lookAt/grace → moving arrival/stall guard → dwell/idle decision.
-  - [ ] All 4 modes: `patrol` (`loop` / `ping_pong`), `poi_roam` (tagged POIs, capacity, `LastPOI` avoidance), `local_shift` (POIs or `RandomWalkableNear`), `anchored`.
-  - [ ] Lock API: `AcquireDialogueLock`, `ReleaseDialogueLock`, `RefreshTimedLock`, `ReleaseAllForPlayer`.
-- [ ] Add `server/internal/game/systems/npc_ai_test.go` covering all modes, loop/ping_pong, POI capacity/LastPOI, dialogue ref-count locks, merchant timed locks + out-of-range clearing, stall recovery, `RetryAfter` cooldown, and empty-stage sleep.
-- [ ] Verify: `cd server && go test -race ./internal/game/systems/...`
-- [ ] Commit: `feat(ai): implement dedicated NPCRoutine system with POI slots and interaction pausing`
+- [x] Add `server/internal/game/systems/npc_ai.go`:
+  - [x] `NewNPCRoutine(movement *Movement)`, `Name() == "npc_routine"`, `Tick(s, dt)`.
+  - [x] Priority pipeline: home capture → lock pruning/pause/lookAt/grace → moving arrival/stall guard → dwell/idle decision.
+  - [x] All 4 modes: `patrol` (`loop` / `ping_pong`), `poi_roam` (tagged POIs, capacity, `LastPOI` avoidance), `local_shift` (POIs or `RandomWalkableNear`), `anchored`.
+  - [x] Lock API: `AcquireDialogueLock`, `ReleaseDialogueLock`, `RefreshTimedLock`, `ReleaseAllForPlayer`.
+- [x] Add `server/internal/game/systems/npc_ai_test.go` covering all modes, loop/ping_pong, POI capacity/LastPOI, dialogue ref-count locks, merchant timed locks + out-of-range clearing, stall recovery, `RetryAfter` cooldown, and empty-stage sleep.
+- [x] Verify: `cd server && go test -race ./internal/game/systems/...`
+- [x] Commit: `feat(ai): implement dedicated NPCRoutine system with POI slots and interaction pausing`
 
 ---
 
