@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { Canvas } from '@threlte/core';
+	import { onDestroy, onMount } from 'svelte';
+	import { StageEngine } from './engine/stage-engine';
+	import type { PerfStatsSnapshot } from './engine/perf-stats';
+	import type { GraphicsQuality } from './graphics-settings';
 	import { getActionCursor, type HoveredInteractable } from './interaction-ui';
 	import type { StagePresentationConfig } from './stage-registry';
-	import StageScene from './StageScene.svelte';
 	import type { EntitySnapshot } from './types';
 
 	interface Props {
@@ -16,8 +18,10 @@
 		stageId?: string;
 		stageConfig?: StagePresentationConfig;
 		interactive?: boolean;
+		graphicsQuality?: GraphicsQuality;
 		onMove?: (x: number, z: number, y?: number) => void;
 		onInteract?: (action: string, targetId: string) => void;
+		onPerfStats?: (stats: PerfStatsSnapshot) => void;
 	}
 
 	let {
@@ -31,37 +35,79 @@
 		stageId = '',
 		stageConfig,
 		interactive = false,
+		graphicsQuality = 'medium',
 		onMove,
-		onInteract
+		onInteract,
+		onPerfStats
 	}: Props = $props();
 
+	let container: HTMLDivElement | undefined = $state();
+	let engine: StageEngine | null = null;
 	let hoveredInteractable = $state<HoveredInteractable | null>(null);
 	let canvasCursor = $derived(getActionCursor(hoveredInteractable?.action, interactive));
-	const canvasDpr =
-		typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 1.5) : 1;
+
+	onMount(() => {
+		if (!container) return;
+		engine = new StageEngine({
+			container,
+			graphicsQuality,
+			onMove,
+			onInteract,
+			onHoverInteractable: (hovered) => {
+				hoveredInteractable = hovered;
+			},
+			onPerfStats
+		});
+		engine.sync({
+			entities,
+			localEntityId,
+			attackTargetId,
+			recentHits,
+			recentAttacks,
+			apiBaseUrl,
+			stageSize,
+			stageId,
+			stageConfig,
+			interactive,
+			graphicsQuality
+		});
+	});
+
+	$effect(() => {
+		if (!engine) return;
+		engine.setCallbacks({
+			onMove,
+			onInteract,
+			onHoverInteractable: (hovered) => {
+				hoveredInteractable = hovered;
+			},
+			onPerfStats
+		});
+		engine.sync({
+			entities,
+			localEntityId,
+			attackTargetId,
+			recentHits,
+			recentAttacks,
+			apiBaseUrl,
+			stageSize,
+			stageId,
+			stageConfig,
+			interactive,
+			graphicsQuality
+		});
+	});
+
+	onDestroy(() => {
+		engine?.dispose();
+		engine = null;
+	});
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
+	bind:this={container}
 	oncontextmenu={(e) => e.preventDefault()}
 	class="relative isolate z-0 h-full w-full bg-sky-100"
 	style:cursor={canvasCursor}
->
-	<Canvas dpr={canvasDpr}>
-		<StageScene
-			{entities}
-			{localEntityId}
-			{attackTargetId}
-			{recentHits}
-			{recentAttacks}
-			{apiBaseUrl}
-			{stageSize}
-			{stageId}
-			{stageConfig}
-			{interactive}
-			{onMove}
-			{onInteract}
-			onHoverInteractable={(hovered) => (hoveredInteractable = hovered)}
-		/>
-	</Canvas>
-</div>
+></div>

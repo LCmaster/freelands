@@ -1,5 +1,6 @@
 <script lang="ts">
 	import MetalButton from '#lib/components/ui/MetalButton.svelte';
+	import { GRAPHICS_PRESETS, type GraphicsQuality } from '#lib/game/graphics-settings.ts';
 
 	export type PlayConnectionStatus =
 		'connecting' | 'loading_stage' | 'in_stage' | 'disconnected' | 'error';
@@ -19,6 +20,10 @@
 		questCount?: number;
 		questLogOpen?: boolean;
 		onToggleQuestLog?: () => void;
+		graphicsQuality?: GraphicsQuality;
+		onCycleQuality?: () => void;
+		perfOpen?: boolean;
+		onTogglePerf?: () => void;
 		onReturnToLobby: () => void;
 		onLogout: () => void;
 	}
@@ -38,6 +43,10 @@
 		questCount = 0,
 		questLogOpen = false,
 		onToggleQuestLog,
+		graphicsQuality = 'medium',
+		onCycleQuality,
+		perfOpen = false,
+		onTogglePerf,
 		onReturnToLobby,
 		onLogout
 	}: Props = $props();
@@ -98,6 +107,28 @@
 					onclick={onToggleQuestLog}
 				>
 					{questCount > 0 ? `Quests (${questCount})` : 'Quests'}
+				</MetalButton>
+			{/if}
+			{#if onCycleQuality}
+				<MetalButton
+					variant="iron"
+					size="sm"
+					disabled={loggingOut}
+					title="Cycle graphics quality (Low / Medium / High)"
+					onclick={onCycleQuality}
+				>
+					{GRAPHICS_PRESETS[graphicsQuality].label}
+				</MetalButton>
+			{/if}
+			{#if onTogglePerf}
+				<MetalButton
+					variant={perfOpen ? 'brass' : 'iron'}
+					size="sm"
+					disabled={loggingOut}
+					title="Toggle performance stats (F3)"
+					onclick={onTogglePerf}
+				>
+					Stats
 				</MetalButton>
 			{/if}
 			<MetalButton variant="iron" size="sm" disabled={loggingOut} onclick={onReturnToLobby}>

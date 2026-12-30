@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import StageCanvas from './StageCanvas.svelte';
 import { COASTAL_TOWN_SQUARE_CONFIG, COASTAL_TOWN_SQUARE_STAGE_ID } from './stage-registry';
 import {
+	applyStageShadowPolicy,
 	clearStageVisualCache,
+	collectWalkableTargets,
 	isWalkableVisualClickHit,
 	loadStageVisualAsset
 } from './stage-visual-loader';
@@ -173,6 +175,28 @@ describe('Coastal Town Square authored stage (browser WebGL)', () => {
 				face: { normal: new THREE.Vector3(0, 1, 0) }
 			})
 		).toBe(true);
+
+		// Confirm walkable target collection and Medium/Low/High shadow policies.
+		const walkableTargets = collectWalkableTargets(asset.scene);
+		expect(walkableTargets).toContain(terrainMesh);
+		expect(walkableTargets).toContain(stairsMesh);
+		expect(walkableTargets).not.toContain(waterMesh);
+		expect(walkableTargets).not.toContain(rocksMesh);
+
+		applyStageShadowPolicy(asset.scene, true, false);
+		expect(terrainMesh.castShadow).toBe(false);
+		expect(terrainMesh.receiveShadow).toBe(true);
+		expect(woodTrimMesh.castShadow).toBe(true);
+		expect(rocksMesh.castShadow).toBe(false);
+		expect(waterMesh.castShadow).toBe(false);
+
+		applyStageShadowPolicy(asset.scene, true, true);
+		expect(rocksMesh.castShadow).toBe(true);
+		expect(terrainMesh.castShadow).toBe(false);
+
+		applyStageShadowPolicy(asset.scene, false, false);
+		expect(woodTrimMesh.castShadow).toBe(false);
+		expect(terrainMesh.receiveShadow).toBe(false);
 	});
 
 	it('mounts StageCanvas with authored visual GLB and marker-derived entities without error', async () => {
