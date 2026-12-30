@@ -210,7 +210,7 @@ export class EntityView {
 		const hideShell = shouldHideProceduralShell(entity, this.meta, state.hideAuthoredShells);
 		if (entity.kind === 'player') {
 			this.isHumanoid = true;
-			this.defaultIdleClip = 'Sword_Idle';
+			this.defaultIdleClip = 'Idle_Loop';
 			this.useSwordCombat = true;
 			this.clearProcedural();
 			const appearance = normalizeAppearance(entity.appearance);

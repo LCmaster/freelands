@@ -86,7 +86,7 @@ export function resolveCharacterModel(
 
 	if (entity.kind === 'player') {
 		slug = isLocalPlayer ? 'player_hero' : 'player_adventurer';
-		defaultIdleClip = 'Sword_Idle';
+		defaultIdleClip = 'Idle_Loop';
 		useSwordCombat = true;
 	} else if (entity.archetype_id === '/characters/humanoids/townsfolk/town_civilian') {
 		slug = hashString(entity.id) % 2 === 0 ? 'town_civilian_m' : 'town_civilian_f';

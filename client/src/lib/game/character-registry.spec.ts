@@ -30,7 +30,7 @@ describe('character-registry', () => {
 			slug: 'player_hero',
 			assetUrl: 'http://localhost:4321/api/assets/characters/player_hero.glb',
 			animationsUrl: 'http://localhost:4321/api/assets/characters/animations.glb',
-			defaultIdleClip: 'Sword_Idle',
+			defaultIdleClip: 'Idle_Loop',
 			useSwordCombat: true
 		});
 		expect(remote?.slug).toBe('player_adventurer');

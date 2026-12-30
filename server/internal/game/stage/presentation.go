@@ -11,8 +11,8 @@ import (
 const (
 	defaultCameraNear    = 0.1
 	defaultCameraFar     = 250.0
-	defaultCameraMinZoom = 6.0
-	defaultCameraMaxZoom = 45.0
+	defaultCameraMinZoom = 48.0
+	defaultCameraMaxZoom = 96.0
 )
 
 // StagePresentationDef holds optional client presentation metadata authored in stage.json.

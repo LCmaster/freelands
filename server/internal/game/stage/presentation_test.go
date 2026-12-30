@@ -32,13 +32,13 @@ func TestStagePresentationValidateEffectiveBounds(t *testing.T) {
 		},
 		{
 			name:    "min_zoom exceeds fallback max_zoom",
-			def:     StagePresentationDef{Camera: &StageCameraDef{MinZoom: floatPtr(50)}},
+			def:     StagePresentationDef{Camera: &StageCameraDef{MinZoom: floatPtr(100)}},
 			bounds:  smallBounds,
 			wantErr: true,
 		},
 		{
 			name:    "max_zoom below fallback min_zoom",
-			def:     StagePresentationDef{Camera: &StageCameraDef{MaxZoom: floatPtr(4)}},
+			def:     StagePresentationDef{Camera: &StageCameraDef{MaxZoom: floatPtr(40)}},
 			bounds:  smallBounds,
 			wantErr: true,
 		},

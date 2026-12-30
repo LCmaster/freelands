@@ -32,6 +32,11 @@ import {
 	loadStageVisualAsset
 } from '../stage-visual-loader';
 import type { EntitySnapshot } from '../types';
+import {
+	computeCameraBasePolar,
+	computeZoomCurvePolar,
+	computeZoomFocusLift
+} from './camera-zoom-curve';
 import { EntityView } from './entity-view';
 import { PerfMonitor, type PerfStatsSnapshot } from './perf-stats';
 
@@ -88,6 +93,7 @@ export class StageEngine {
 	private readonly targetFocus = new THREE.Vector3();
 	private readonly currentFocus = new THREE.Vector3();
 	private readonly focusDelta = new THREE.Vector3();
+	private readonly cameraTarget = new THREE.Vector3();
 	private readonly snappedFocus = new THREE.Vector3();
 
 	private onMove?: (x: number, z: number, y?: number) => void;
@@ -126,6 +132,9 @@ export class StageEngine {
 	private trackedLocalEntityId = '';
 
 	private focusInitialized = false;
+	private hasLocalPlayer = false;
+	private basePolarAngle = 0.955;
+	private currentPolarAngle = 0.955;
 	private markerHideAt = 0;
 	private pointerDownPos: { x: number; y: number; button: number } | null = null;
 	private width = 1;
@@ -155,8 +164,8 @@ export class StageEngine {
 				viewSpan: 34,
 				near: 0.1,
 				far: 250,
-				minZoom: 6,
-				maxZoom: 45,
+				minZoom: 48,
+				maxZoom: 96,
 				shadowExtent: 40
 			}
 		};
@@ -261,8 +270,8 @@ export class StageEngine {
 				viewSpan: state.stageSize * 0.85,
 				near: 0.1,
 				far: 250,
-				minZoom: 6,
-				maxZoom: 45,
+				minZoom: 48,
+				maxZoom: 96,
 				shadowExtent: state.stageSize
 			}
 		};
@@ -292,6 +301,7 @@ export class StageEngine {
 		}
 
 		const localEntity = this.entities.find((e) => e.id === this.localEntityId);
+		this.hasLocalPlayer = Boolean(localEntity);
 		if (localEntity) {
 			this.targetFocus.set(
 				localEntity.position.x,
@@ -447,6 +457,11 @@ export class StageEngine {
 		sc.updateProjectionMatrix();
 	}
 
+	private computeDefaultZoom(cfg: StagePresentationConfig): number {
+		const rawZoom = Math.min(this.width, this.height) / cfg.camera.viewSpan;
+		return Math.min(cfg.camera.maxZoom, Math.max(cfg.camera.minZoom, rawZoom));
+	}
+
 	private applyStageConfig(cfg: StagePresentationConfig): void {
 		this.scene.background = new THREE.Color(cfg.backgroundColor);
 		const fog = cfg.atmosphere?.fog;
@@ -455,10 +470,19 @@ export class StageEngine {
 
 		this.camera.near = cfg.camera.near;
 		this.camera.far = cfg.camera.far;
-		this.camera.zoom = Math.min(this.width, this.height) / cfg.camera.viewSpan;
+		this.camera.zoom = this.computeDefaultZoom(cfg);
 		this.camera.updateProjectionMatrix();
 		this.controls.minZoom = cfg.camera.minZoom;
 		this.controls.maxZoom = cfg.camera.maxZoom;
+		this.basePolarAngle = computeCameraBasePolar(cfg.camera.offset);
+		this.currentPolarAngle = computeZoomCurvePolar(
+			this.basePolarAngle,
+			this.camera.zoom,
+			cfg.camera.minZoom,
+			cfg.camera.maxZoom
+		);
+		this.controls.minPolarAngle = this.currentPolarAngle;
+		this.controls.maxPolarAngle = this.currentPolarAngle;
 
 		const lighting = cfg.lighting;
 		this.hemiLight.color.set(lighting?.hemisphereSky ?? '#f8fafc');
@@ -645,7 +669,7 @@ export class StageEngine {
 		this.camera.right = halfW;
 		this.camera.top = halfH;
 		this.camera.bottom = -halfH;
-		this.camera.zoom = Math.min(this.width, this.height) / this.activeConfig.camera.viewSpan;
+		this.camera.zoom = this.computeDefaultZoom(this.activeConfig);
 		this.camera.updateProjectionMatrix();
 
 		const pr = Math.min(window.devicePixelRatio || 1, this.preset.maxDpr);
@@ -858,25 +882,53 @@ export class StageEngine {
 		const delta = Math.min(0.05, frameMs * 0.001);
 		this.lastFrameTime = now;
 
-		// Camera follow preserving orbit angle
+		// Camera follow preserving horizontal orbit angle while curving polar pitch with zoom
 		const camOffset = this.activeConfig.camera.offset;
+		const minZoom = this.activeConfig.camera.minZoom;
+		const maxZoom = this.activeConfig.camera.maxZoom;
+		const targetPolar = computeZoomCurvePolar(
+			this.basePolarAngle,
+			this.camera.zoom,
+			minZoom,
+			maxZoom
+		);
+		const focusLift = this.hasLocalPlayer
+			? computeZoomFocusLift(this.camera.zoom, minZoom, maxZoom)
+			: 0;
 		if (!this.focusInitialized) {
 			this.currentFocus.copy(this.targetFocus);
-			this.camera.position.set(
-				this.currentFocus.x + camOffset[0],
-				this.currentFocus.y + camOffset[1],
-				this.currentFocus.z + camOffset[2]
+			this.currentPolarAngle = targetPolar;
+			this.cameraTarget.set(
+				this.currentFocus.x,
+				this.currentFocus.y + focusLift,
+				this.currentFocus.z
 			);
-			this.controls.target.copy(this.currentFocus);
+			this.camera.position.set(
+				this.cameraTarget.x + camOffset[0],
+				this.cameraTarget.y + camOffset[1],
+				this.cameraTarget.z + camOffset[2]
+			);
+			this.controls.target.copy(this.cameraTarget);
+			this.controls.minPolarAngle = this.currentPolarAngle;
+			this.controls.maxPolarAngle = this.currentPolarAngle;
 			this.controls.update();
 			this.focusInitialized = true;
 		} else {
 			const alpha = 1 - Math.exp(-10 * delta);
+			const polarAlpha = 1 - Math.exp(-12 * delta);
+			this.currentPolarAngle += (targetPolar - this.currentPolarAngle) * polarAlpha;
 			this.focusDelta.copy(this.currentFocus);
 			this.currentFocus.lerp(this.targetFocus, alpha);
 			this.focusDelta.subVectors(this.currentFocus, this.focusDelta);
 			this.camera.position.add(this.focusDelta);
-			this.controls.target.copy(this.currentFocus);
+			this.cameraTarget.set(
+				this.currentFocus.x,
+				this.currentFocus.y + focusLift,
+				this.currentFocus.z
+			);
+			this.controls.target.copy(this.cameraTarget);
+			this.controls.minPolarAngle = this.currentPolarAngle;
+			this.controls.maxPolarAngle = this.currentPolarAngle;
 			this.controls.update();
 		}
 

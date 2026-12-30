@@ -107,8 +107,8 @@ function defaultCameraFor(size: number): StageCameraConfig {
 		viewSpan: size * 0.85,
 		near: 0.1,
 		far: 250,
-		minZoom: 6,
-		maxZoom: 45,
+		minZoom: 48,
+		maxZoom: 96,
 		shadowExtent: size
 	};
 }
