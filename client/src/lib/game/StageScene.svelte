@@ -86,9 +86,7 @@
 	let span = $derived(boundsSpan(activeConfig.bounds));
 	let initialZoom = $derived(Math.min($size.width, $size.height) / activeConfig.camera.viewSpan);
 	let camOffset = $derived(activeConfig.camera.offset);
-	let shadowSize = $derived<[number, number]>(
-		activeConfig.visualAssetUrl ? [2048, 2048] : [1024, 1024]
-	);
+	let shadowSize = $derived<[number, number]>([1024, 1024]);
 	let lighting = $derived(activeConfig.lighting);
 	let atmosphere = $derived(activeConfig.atmosphere);
 	let directionalOffset = $derived<[number, number, number]>(
@@ -177,7 +175,7 @@
 		if (!composer) {
 			composerRT = new THREE.WebGLRenderTarget(Math.floor(w * pr), Math.floor(h * pr), {
 				type: THREE.HalfFloatType,
-				samples: 4
+				samples: 0
 			});
 			composer = new EffectComposer(renderer, composerRT);
 			composer.setPixelRatio(pr);

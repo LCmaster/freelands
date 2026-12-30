@@ -105,48 +105,73 @@ describe('Coastal Town Square authored stage (browser WebGL)', () => {
 		clearStageVisualCache();
 	});
 
-	it('loads visual.glb preserving geometry, packed textures, vertex colors, extras, and Y-up positions', async () => {
+	it('loads visual.glb preserving merged geometry, packed textures, vertex colors, and raycast filtering', async () => {
 		const url = COASTAL_TOWN_SQUARE_CONFIG.visualAssetUrl!;
 		const asset = await loadStageVisualAsset(url);
 
-		expect(asset.stats.nodeCount).toBeGreaterThanOrEqual(1600);
-		expect(asset.stats.meshCount).toBeGreaterThanOrEqual(1600);
-		expect(asset.stats.uniqueGeometryCount).toBeGreaterThanOrEqual(150);
+		expect(asset.stats.nodeCount).toBeGreaterThanOrEqual(20);
+		expect(asset.stats.nodeCount).toBeLessThanOrEqual(60);
+		expect(asset.stats.meshCount).toBeGreaterThanOrEqual(20);
+		expect(asset.stats.meshCount).toBeLessThanOrEqual(60);
 		expect(asset.stats.textureCount).toBeGreaterThanOrEqual(20);
-		expect(asset.stats.vertexColorPrimitiveCount).toBeGreaterThanOrEqual(15);
+		expect(asset.stats.vertexColorPrimitiveCount).toBeGreaterThanOrEqual(1);
 
 		// Confirm caching returns the same loaded instance without refetching.
 		const cached = await loadStageVisualAsset(url);
 		expect(cached).toBe(asset);
 
-		// Verify Y-up landmark objects exist at Pass 2 coordinates.
-		const worldPos = new THREE.Vector3();
+		// Verify separated walkable/water nodes and merged rock geometry exist.
 		const terrain = asset.scene.getObjectByName('VIS_Terrain_Hillside');
-		const hallRoof = asset.scene.getObjectByName('VIS_Hall_of_Contemplation_Roof');
+		const stairs = asset.scene.getObjectByName('VIS_Walkable_Stairs');
 		const water = asset.scene.getObjectByName('VIS_Coastal_Water');
+		const rocks = asset.scene.getObjectByName('VIS_Merged_M_Stylized_Rock');
+		const woodTrim = asset.scene.getObjectByName('VIS_Merged_MI_WoodTrim');
 
 		expect(terrain).toBeTruthy();
-		expect(hallRoof).toBeTruthy();
+		expect(stairs).toBeTruthy();
 		expect(water).toBeTruthy();
+		expect(rocks).toBeTruthy();
+		expect(woodTrim).toBeTruthy();
 
-		hallRoof!.getWorldPosition(worldPos);
-		expect(worldPos.x).toBeCloseTo(0.0, 2);
-		expect(worldPos.y).toBeCloseTo(12.0, 2);
-		expect(worldPos.z).toBeCloseTo(-35.0, 2);
+		// Confirm dedicated walkable meshes keep default raycast while non-walkable meshes are disabled.
+		const findMesh = (obj: THREE.Object3D): THREE.Mesh => {
+			let found: THREE.Mesh | null = null;
+			obj.traverse((child) => {
+				if (!found && child instanceof THREE.Mesh) found = child;
+			});
+			expect(found).toBeTruthy();
+			return found!;
+		};
 
-		// Confirm water clicks are rejected by the lightweight surface filter.
-		let waterMesh: THREE.Object3D = water!;
-		water!.traverse((child) => {
-			if (child instanceof THREE.Mesh) waterMesh = child;
-		});
+		const terrainMesh = findMesh(terrain!);
+		const stairsMesh = findMesh(stairs!);
+		const waterMesh = findMesh(water!);
+		const rocksMesh = findMesh(rocks!);
+		const woodTrimMesh = findMesh(woodTrim!);
+
+		expect(terrainMesh.raycast).toBe(THREE.Mesh.prototype.raycast);
+		expect(stairsMesh.raycast).toBe(THREE.Mesh.prototype.raycast);
+		expect(terrainMesh.castShadow).toBe(false);
+		expect(waterMesh.castShadow).toBe(false);
+		expect(waterMesh.raycast).not.toBe(THREE.Mesh.prototype.raycast);
+		expect(rocksMesh.raycast).not.toBe(THREE.Mesh.prototype.raycast);
+		expect(woodTrimMesh.raycast).not.toBe(THREE.Mesh.prototype.raycast);
+
+		// Confirm water clicks and vertical normals are rejected by the surface filter.
 		expect(
 			isWalkableVisualClickHit({ object: waterMesh, face: { normal: new THREE.Vector3(0, 1, 0) } })
 		).toBe(false);
 		expect(
-			isWalkableVisualClickHit({ object: hallRoof!, face: { normal: new THREE.Vector3(1, 0, 0) } })
+			isWalkableVisualClickHit({
+				object: woodTrimMesh,
+				face: { normal: new THREE.Vector3(1, 0, 0) }
+			})
 		).toBe(false);
 		expect(
-			isWalkableVisualClickHit({ object: hallRoof!, face: { normal: new THREE.Vector3(0, 1, 0) } })
+			isWalkableVisualClickHit({
+				object: woodTrimMesh,
+				face: { normal: new THREE.Vector3(0, 1, 0) }
+			})
 		).toBe(true);
 	});
 
