@@ -30,6 +30,12 @@ func normalizeName(name string) string {
 }
 
 func (s *MemoryCharacterStore) Create(_ context.Context, ch Character) error {
+	if ch.Appearance == (CharacterAppearance{}) {
+		ch.Appearance = DefaultAppearance()
+	} else if !ch.Appearance.IsValid() {
+		return ErrInvalidAppearance
+	}
+	ch.Appearance = ch.Appearance.Normalize()
 	if !ch.Disciplines.IsValid() {
 		return ErrInvalidDisciplines
 	}
@@ -101,7 +107,7 @@ func (s *MemoryCharacterStore) DeleteByIDAndAccount(_ context.Context, id Charac
 
 	ch, ok := s.byID[id]
 	if !ok || ch.OwnerID != accountID {
-		return nil
+		return ErrNotFound
 	}
 	delete(s.byID, id)
 	delete(s.names, normalizeName(ch.Name))

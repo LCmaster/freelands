@@ -1,4 +1,5 @@
 import type {
+	CharacterAppearanceSnapshot,
 	DialogueResponseOptionSnapshot,
 	DisciplineMasterySnapshot,
 	DoorSnapshot,
@@ -146,6 +147,56 @@ export function isMerchantOfferSnapshot(value: unknown): value is MerchantOfferS
 	);
 }
 
+const VALID_BODIES = new Set(['male', 'female']);
+const VALID_SKIN_COLORS = new Set(['fair', 'warm', 'olive', 'tan', 'brown', 'deep']);
+const VALID_HAIRS = new Set(['none', 'simple_parted', 'long', 'buns', 'buzzed', 'buzzed_female']);
+const VALID_HAIR_COLORS = new Set([
+	'chestnut',
+	'dark_brown',
+	'black',
+	'golden_blonde',
+	'auburn',
+	'copper_red',
+	'silver_grey',
+	'platinum'
+]);
+const VALID_OUTFITS = new Set(['peasant', 'ranger']);
+const VALID_OUTFIT_COLORS = new Set([
+	'forest',
+	'cobalt',
+	'crimson',
+	'slate',
+	'ochre',
+	'umber',
+	'violet',
+	'linen'
+]);
+
+export function isCharacterAppearanceSnapshot(
+	value: unknown
+): value is CharacterAppearanceSnapshot {
+	if (!isRecord(value)) return false;
+	return (
+		typeof value.body === 'string' &&
+		VALID_BODIES.has(value.body) &&
+		typeof value.skin_color === 'string' &&
+		VALID_SKIN_COLORS.has(value.skin_color) &&
+		typeof value.hair === 'string' &&
+		VALID_HAIRS.has(value.hair) &&
+		typeof value.hair_color === 'string' &&
+		VALID_HAIR_COLORS.has(value.hair_color) &&
+		typeof value.beard === 'boolean' &&
+		typeof value.outfit === 'string' &&
+		VALID_OUTFITS.has(value.outfit) &&
+		typeof value.outfit_color === 'string' &&
+		VALID_OUTFIT_COLORS.has(value.outfit_color) &&
+		typeof value.accent_color === 'string' &&
+		VALID_OUTFIT_COLORS.has(value.accent_color) &&
+		typeof value.pauldron === 'boolean' &&
+		typeof value.hood === 'boolean'
+	);
+}
+
 export function isEntitySnapshot(value: unknown): value is EntitySnapshot {
 	if (!isRecord(value)) return false;
 	return (
@@ -159,7 +210,8 @@ export function isEntitySnapshot(value: unknown): value is EntitySnapshot {
 		isQuat(value.rotation) &&
 		(value.health === undefined || isHealthSnapshot(value.health)) &&
 		(value.interactable === undefined || isInteractableSnapshot(value.interactable)) &&
-		(value.door === undefined || isDoorSnapshot(value.door))
+		(value.door === undefined || isDoorSnapshot(value.door)) &&
+		(value.appearance === undefined || isCharacterAppearanceSnapshot(value.appearance))
 	);
 }
 

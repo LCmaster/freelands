@@ -201,6 +201,19 @@ func buildEntityView(s *stage.Stage, id ecs.EntityID) gameevents.EntityView {
 	for _, p := range s.Players {
 		if p != nil && p.EntityID == id {
 			view.Name = p.Name
+			app := p.Appearance.Normalize()
+			view.Appearance = &gameevents.CharacterAppearanceView{
+				Body:        app.Body,
+				SkinColor:   app.SkinColor,
+				Hair:        app.Hair,
+				HairColor:   app.HairColor,
+				Beard:       app.Beard,
+				Outfit:      app.Outfit,
+				OutfitColor: app.OutfitColor,
+				AccentColor: app.AccentColor,
+				Pauldron:    app.Pauldron,
+				Hood:        app.Hood,
+			}
 			break
 		}
 	}

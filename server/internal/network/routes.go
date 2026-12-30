@@ -30,6 +30,7 @@ func buildHTTPMux(
 	mux.Handle("GET "+apiPrefix+"/auth/me", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(authH.handleMe))))
 	mux.Handle("GET "+apiPrefix+"/characters", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleGetCharacters))))
 	mux.Handle("POST "+apiPrefix+"/characters", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleCreateCharacter))))
+	mux.Handle("DELETE "+apiPrefix+"/characters/{id}", loggingMiddleware(log, authMiddleware(authSvc, http.HandlerFunc(charH.handleDeleteCharacter))))
 	mux.Handle("GET "+apiPrefix+"/progression/catalog", loggingMiddleware(log, newProgressionCatalogHandler(opts.ProgressionCatalog)))
 	mux.Handle("GET "+apiPrefix+"/stages/{slug}/visual.glb", loggingMiddleware(log, newStageVisualAssetHandler(opts.DataDir)))
 	mux.Handle("GET "+apiPrefix+"/assets/characters/{file}", loggingMiddleware(log, newCharacterAssetHandler(opts.DataDir)))

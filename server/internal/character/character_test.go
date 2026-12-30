@@ -504,3 +504,63 @@ func TestServiceAndMemoryStoreUpdateDisciplines(t *testing.T) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
+
+func TestAppearanceValidationSlotCapAndDelete(t *testing.T) {
+	ctx := context.Background()
+	store := character.NewMemoryCharacterStore()
+	svc := character.New(store)
+	accID := character.AccountID(uuid.New())
+	attr := character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15}
+
+	custom := character.CharacterAppearance{
+		Body:        "female",
+		SkinColor:   "olive",
+		Hair:        "buns",
+		HairColor:   "copper_red",
+		Beard:       false,
+		Outfit:      "ranger",
+		OutfitColor: "forest",
+		AccentColor: "ochre",
+		Pauldron:    true,
+		Hood:        false,
+	}
+	if !custom.IsValid() {
+		t.Fatalf("expected custom appearance valid: %+v", custom)
+	}
+
+	bad := custom
+	bad.Body = "orc"
+	if bad.IsValid() {
+		t.Fatalf("expected invalid body rejected")
+	}
+	if _, err := svc.CreateWithAppearance(ctx, accID, "Bad", attr, bad); !errors.Is(err, character.ErrInvalidAppearance) {
+		t.Fatalf("expected ErrInvalidAppearance, got %v", err)
+	}
+	if bad.Normalize().Body != character.DefaultAppearance().Body {
+		t.Fatalf("expected Normalize to fall back to default body")
+	}
+
+	c1, err := svc.CreateWithAppearance(ctx, accID, "Lyra", attr, custom)
+	if err != nil {
+		t.Fatalf("CreateWithAppearance c1: %v", err)
+	}
+	if c1.Appearance != custom {
+		t.Fatalf("expected saved appearance %+v, got %+v", custom, c1.Appearance)
+	}
+	if _, err := svc.Create(ctx, accID, "Two", attr); err != nil {
+		t.Fatalf("Create c2: %v", err)
+	}
+	if _, err := svc.Create(ctx, accID, "Three", attr); err != nil {
+		t.Fatalf("Create c3: %v", err)
+	}
+	if _, err := svc.Create(ctx, accID, "Four", attr); !errors.Is(err, character.ErrTooManyCharacters) {
+		t.Fatalf("expected ErrTooManyCharacters, got %v", err)
+	}
+
+	if err := svc.DeleteByIDAndAccount(ctx, c1.ID, accID); err != nil {
+		t.Fatalf("DeleteByIDAndAccount: %v", err)
+	}
+	if err := svc.DeleteByIDAndAccount(ctx, c1.ID, accID); !errors.Is(err, character.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound deleting missing character, got %v", err)
+	}
+}

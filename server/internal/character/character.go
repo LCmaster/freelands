@@ -126,6 +126,7 @@ type Character struct {
 
 	Name                string                  `json:"name"`
 	Attributes          CharacterAttributes     `json:"attributes"`
+	Appearance          CharacterAppearance     `json:"appearance"`
 	Disciplines         progression.Disciplines `json:"disciplines"`
 	WaitPeriod          uint8                   `json:"wait_period"`
 	LastRespecializedAt time.Time               `json:"last_respecialized_at"`
@@ -156,6 +157,10 @@ func (attr *CharacterAttributes) IsValid() bool {
 }
 
 func NewCharacter(accountId AccountID, name string, attr CharacterAttributes) (Character, error) {
+	return NewCharacterWithAppearance(accountId, name, attr, DefaultAppearance())
+}
+
+func NewCharacterWithAppearance(accountId AccountID, name string, attr CharacterAttributes, appearance CharacterAppearance) (Character, error) {
 	if uuid.UUID(accountId) == uuid.Nil {
 		return Character{}, ErrInvalidAccountId
 	}
@@ -165,12 +170,16 @@ func NewCharacter(accountId AccountID, name string, attr CharacterAttributes) (C
 	if !attr.IsValid() {
 		return Character{}, ErrInvalidAttributes
 	}
+	if !appearance.IsValid() {
+		return Character{}, ErrInvalidAppearance
+	}
 	createdAt := time.Now()
 	return Character{
 		ID:                  NewCharacterID(),
 		OwnerID:             accountId,
 		Name:                name,
 		Attributes:          attr,
+		Appearance:          appearance,
 		Disciplines:         progression.Disciplines{},
 		WaitPeriod:          0,
 		LastRespecializedAt: createdAt,

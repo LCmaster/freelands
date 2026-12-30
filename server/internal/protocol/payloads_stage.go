@@ -189,18 +189,32 @@ type PlayerResourcesPayload struct {
 	Focus    *ResourceSnapshot `json:"focus,omitempty"`
 }
 
+type CharacterAppearanceSnapshot struct {
+	Body        string `json:"body"`
+	SkinColor   string `json:"skin_color"`
+	Hair        string `json:"hair"`
+	HairColor   string `json:"hair_color"`
+	Beard       bool   `json:"beard"`
+	Outfit      string `json:"outfit"`
+	OutfitColor string `json:"outfit_color"`
+	AccentColor string `json:"accent_color"`
+	Pauldron    bool   `json:"pauldron"`
+	Hood        bool   `json:"hood"`
+}
+
 type EntitySnapshot struct {
-	ID           string                `json:"id"`
-	Kind         string                `json:"kind"`
-	ArchetypeID  string                `json:"archetype_id,omitempty"`
-	ItemID       string                `json:"item_id,omitempty"`
-	Quantity     int32                 `json:"quantity,omitempty"`
-	Name         string                `json:"name,omitempty"`
-	Position     Vec3Payload           `json:"position"`
-	Rotation     QuatPayload           `json:"rotation"`
-	Health       *HealthSnapshot       `json:"health,omitempty"`
-	Interactable *InteractableSnapshot `json:"interactable,omitempty"`
-	Door         *DoorSnapshot         `json:"door,omitempty"`
+	ID           string                       `json:"id"`
+	Kind         string                       `json:"kind"`
+	ArchetypeID  string                       `json:"archetype_id,omitempty"`
+	ItemID       string                       `json:"item_id,omitempty"`
+	Quantity     int32                        `json:"quantity,omitempty"`
+	Name         string                       `json:"name,omitempty"`
+	Position     Vec3Payload                  `json:"position"`
+	Rotation     QuatPayload                  `json:"rotation"`
+	Health       *HealthSnapshot              `json:"health,omitempty"`
+	Interactable *InteractableSnapshot        `json:"interactable,omitempty"`
+	Door         *DoorSnapshot                `json:"door,omitempty"`
+	Appearance   *CharacterAppearanceSnapshot `json:"appearance,omitempty"`
 }
 
 type StageSnapshotPayload struct {

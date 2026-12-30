@@ -1,0 +1,1 @@
+ALTER TABLE characters ADD COLUMN appearance TEXT NOT NULL DEFAULT '';

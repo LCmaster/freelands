@@ -11,6 +11,7 @@ import (
 
 type CharacterService interface {
 	Create(ctx context.Context, accountID character.AccountID, name string, attr character.CharacterAttributes) (character.Character, error)
+	CreateWithAppearance(ctx context.Context, accountID character.AccountID, name string, attr character.CharacterAttributes, appearance character.CharacterAppearance) (character.Character, error)
 	GetByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) (character.Character, error)
 	ListByAccount(ctx context.Context, accountID character.AccountID) ([]character.Character, error)
 	DeleteByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) error
@@ -54,8 +55,9 @@ func (h *characterHandler) handleCreateCharacter(w http.ResponseWriter, r *http.
 	}
 
 	descriptor := struct {
-		Name       string                        `json:"name"`
-		Attributes character.CharacterAttributes `json:"attributes"`
+		Name       string                         `json:"name"`
+		Attributes character.CharacterAttributes  `json:"attributes"`
+		Appearance *character.CharacterAppearance `json:"appearance,omitempty"`
 	}{}
 	if err := decodeJSONBody(w, r, &descriptor); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
@@ -69,10 +71,26 @@ func (h *characterHandler) handleCreateCharacter(w http.ResponseWriter, r *http.
 		writeJSONError(w, http.StatusBadRequest, "Invalid attributes")
 		return
 	}
-	char, err := h.service.Create(r.Context(), character.AccountID(identity.AccountID), descriptor.Name, descriptor.Attributes)
+	appearance := character.DefaultAppearance()
+	if descriptor.Appearance != nil {
+		appearance = *descriptor.Appearance
+		if !appearance.IsValid() {
+			writeJSONError(w, http.StatusBadRequest, "Invalid appearance")
+			return
+		}
+	}
+	char, err := h.service.CreateWithAppearance(r.Context(), character.AccountID(identity.AccountID), descriptor.Name, descriptor.Attributes, appearance)
 	if err != nil {
 		if errors.Is(err, character.ErrNameTaken) {
 			writeJSONError(w, http.StatusConflict, "name already taken")
+			return
+		}
+		if errors.Is(err, character.ErrTooManyCharacters) {
+			writeJSONError(w, http.StatusConflict, "maximum character slots reached")
+			return
+		}
+		if errors.Is(err, character.ErrInvalidAppearance) {
+			writeJSONError(w, http.StatusBadRequest, "Invalid appearance")
 			return
 		}
 
@@ -80,4 +98,26 @@ func (h *characterHandler) handleCreateCharacter(w http.ResponseWriter, r *http.
 		return
 	}
 	writeJSON(w, http.StatusCreated, char)
+}
+
+func (h *characterHandler) handleDeleteCharacter(w http.ResponseWriter, r *http.Request) {
+	identity, ok := identityFromContext(r.Context())
+	if !ok {
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id, err := character.ParseCharacterID(r.PathValue("id"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid character id")
+		return
+	}
+	if err := h.service.DeleteByIDAndAccount(r.Context(), id, character.AccountID(identity.AccountID)); err != nil {
+		if errors.Is(err, character.ErrNotFound) {
+			writeJSONError(w, http.StatusNotFound, "character not found")
+			return
+		}
+		writeJSONError(w, http.StatusInternalServerError, "failed to delete character")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -181,15 +181,30 @@ func TestMapInteractionActionAndAdapterTranslation(t *testing.T) {
 		}
 	}
 
-	// Name and Health map onto protocol.EntitySnapshot, and nil Health stays omitted.
+	// Name, Health, and Appearance map onto protocol.EntitySnapshot, and nil values stay omitted.
 	playerSnap := adapter.encodeEntityView(gameevents.EntityView{
 		ID:     target,
 		Kind:   "player",
 		Name:   "Aldric",
 		Health: &gameevents.HealthView{Current: 95, Maximum: 125},
+		Appearance: &gameevents.CharacterAppearanceView{
+			Body:        "female",
+			SkinColor:   "olive",
+			Hair:        "long",
+			HairColor:   "golden_blonde",
+			Beard:       false,
+			Outfit:      "ranger",
+			OutfitColor: "forest",
+			AccentColor: "ochre",
+			Pauldron:    true,
+			Hood:        false,
+		},
 	})
 	if playerSnap.Name != "Aldric" || playerSnap.Health == nil || playerSnap.Health.Current != 95 || playerSnap.Health.Maximum != 125 {
 		t.Fatalf("expected Name and Health mapped onto EntitySnapshot, got %+v", playerSnap)
+	}
+	if playerSnap.Appearance == nil || playerSnap.Appearance.Body != "female" || playerSnap.Appearance.OutfitColor != "forest" {
+		t.Fatalf("expected Appearance mapped onto EntitySnapshot, got %+v", playerSnap.Appearance)
 	}
 	noHealthSnap := adapter.encodeEntityView(gameevents.EntityView{
 		ID:   target,

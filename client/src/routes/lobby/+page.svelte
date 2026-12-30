@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { authSession } from '#lib/auth/session.svelte.ts';
+	import CharacterPreview3D from '#lib/components/lobby/CharacterPreview3D.svelte';
 	import CharacterSlotsPanel from '#lib/components/lobby/CharacterSlotsPanel.svelte';
 	import CharacterSummaryPanel from '#lib/components/lobby/CharacterSummaryPanel.svelte';
 	import ServerStatusBadge from '#lib/components/lobby/ServerStatusBadge.svelte';
@@ -11,8 +12,13 @@
 	import MetalButton from '#lib/components/ui/MetalButton.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
 	import TopBeamBar from '#lib/components/ui/TopBeamBar.svelte';
-	import { loadSelectedCharacter, saveSelectedCharacter } from '#lib/characters/selection.ts';
-	import { fetchCharacters, type Character } from '#lib/net/characters.ts';
+	import {
+		clearSelectedCharacter,
+		loadSelectedCharacter,
+		saveSelectedCharacter
+	} from '#lib/characters/selection.ts';
+	import { summarizeAppearance } from '#lib/game/character-appearance.ts';
+	import { deleteCharacter, fetchCharacters, type Character } from '#lib/net/characters.ts';
 	import { fetchServerStatus, type ServerStatus } from '#lib/net/server-status.ts';
 
 	let serverStatus = $state<ServerStatus | null>(null);
@@ -21,7 +27,10 @@
 	let characters = $state<Character[]>([]);
 	let charactersLoading = $state(true);
 	let charactersError = $state<string | null>(null);
+	let deletingId = $state<string | null>(null);
 	let selectedCharacterId = $state<string | null>(loadSelectedCharacter()?.id ?? null);
+
+	let selectedCharacter = $derived(characters.find((c) => c.id === selectedCharacterId) ?? null);
 
 	async function refreshServerStatus() {
 		statusLoading = true;
@@ -34,10 +43,36 @@
 	});
 
 	async function enterWorld() {
-		const chosen = characters.find((c) => c.id === selectedCharacterId);
+		const chosen = selectedCharacter;
 		if (!chosen) return;
-		saveSelectedCharacter({ id: chosen.id, name: chosen.name, attributes: chosen.attributes });
+		saveSelectedCharacter({
+			id: chosen.id,
+			name: chosen.name,
+			attributes: chosen.attributes,
+			...(chosen.appearance ? { appearance: chosen.appearance } : {})
+		});
 		await goto(resolve('/play'));
+	}
+
+	async function handleDeleteCharacter(id: string) {
+		const token = authSession.session?.token;
+		if (!token || deletingId) return;
+		deletingId = id;
+		charactersError = null;
+		try {
+			await deleteCharacter(PUBLIC_API_URL, token, id);
+			characters = characters.filter((c) => c.id !== id);
+			if (selectedCharacterId === id) {
+				selectedCharacterId = characters[0]?.id ?? null;
+				if (!selectedCharacterId) {
+					clearSelectedCharacter();
+				}
+			}
+		} catch (err) {
+			charactersError = err instanceof Error ? err.message : 'Failed to delete character';
+		} finally {
+			deletingId = null;
+		}
 	}
 
 	async function handleLogout() {
@@ -80,7 +115,6 @@
 <ProtectedRouteGuard>
 	{#if authSession.session}
 		<div class="relative flex min-h-screen flex-col overflow-hidden bg-[#0e1013] text-[#ece4d3]">
-			<!-- Dusk campfire clearing backdrop — keep campfire warm and vivid -->
 			<div
 				aria-hidden="true"
 				class="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat"
@@ -134,7 +168,7 @@
 
 			<!-- 3-Column Frontier Lobby Layout -->
 			<main
-				class="relative z-10 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-6 px-4 py-7 sm:px-6 lg:grid-cols-[340px_1fr_340px] lg:py-8"
+				class="relative z-10 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[340px_1fr_340px] lg:py-8"
 			>
 				<div class="order-2 lg:order-1">
 					<CharacterSlotsPanel
@@ -142,8 +176,10 @@
 						loading={charactersLoading}
 						error={charactersError}
 						selectedId={selectedCharacterId}
+						{deletingId}
 						onCreate={() => void goto(resolve('/lobby/create'))}
 						onSelect={(id) => (selectedCharacterId = id)}
+						onDelete={(id) => void handleDeleteCharacter(id)}
 						onRetry={() => {
 							const token = authSession.session?.token;
 							if (token) void loadCharacters(token);
@@ -151,25 +187,35 @@
 					/>
 				</div>
 
-				<!-- Center campfire focal column -->
+				<!-- Center live 3D campfire turntable -->
 				<div
-					class="order-1 flex flex-col items-center justify-end gap-5 py-6 lg:order-2 lg:min-h-[480px]"
+					class="order-1 flex flex-col items-center justify-end gap-4 py-4 lg:order-2 lg:min-h-[480px]"
 				>
+					{#if selectedCharacter}
+						<CharacterPreview3D
+							appearance={selectedCharacter.appearance}
+							apiBaseUrl={PUBLIC_API_URL}
+							class="h-[340px] w-full max-w-[380px] sm:h-[390px]"
+						/>
+					{/if}
+
 					<div
 						class="fl-wood relative rounded-sm border-2 border-[#a87e3b] px-8 py-3 text-center shadow-[0_14px_34px_rgba(0,0,0,0.92)]"
 					>
 						<p class="fl-gold-text font-display text-xl font-bold tracking-[0.12em] uppercase">
-							{authSession.session.username}
+							{selectedCharacter ? selectedCharacter.name : authSession.session.username}
 						</p>
 						<p class="mt-0.5 text-[11px] font-medium tracking-wider text-[#cbb894] uppercase">
-							Frontier Account · Starting Stage Ready
+							{selectedCharacter
+								? summarizeAppearance(selectedCharacter.appearance)
+								: 'Select or Forge a Character'}
 						</p>
 					</div>
 
 					<MetalButton
 						variant="brass"
 						size="lg"
-						disabled={!selectedCharacterId}
+						disabled={!selectedCharacter}
 						onclick={() => void enterWorld()}
 						class="shadow-[0_12px_34px_rgba(0,0,0,0.92)]"
 					>
@@ -178,7 +224,11 @@
 				</div>
 
 				<div class="order-3">
-					<CharacterSummaryPanel username={authSession.session.username} {serverStatus} />
+					<CharacterSummaryPanel
+						username={authSession.session.username}
+						{selectedCharacter}
+						{serverStatus}
+					/>
 				</div>
 			</main>
 

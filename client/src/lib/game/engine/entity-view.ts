@@ -1,6 +1,18 @@
 import * as THREE from 'three';
-import { resolveCharacterModel } from '../character-registry';
-import { instantiateCharacterModel, loadCharacterAnimations } from '../character-visual-loader';
+import {
+	appearanceMeshKey,
+	normalizeAppearance,
+	type CharacterAppearance
+} from '../character-appearance';
+import { CHARACTER_ANIMATIONS_ASSET, resolveCharacterModel } from '../character-registry';
+import {
+	applyAppearanceColors,
+	disposeModularCharacterMaterials,
+	instantiateCharacterModel,
+	instantiateModularCharacter,
+	loadCharacterAnimations
+} from '../character-visual-loader';
+import { resolveVisualAssetUrl } from '../stage-registry';
 import {
 	getEntityVisualMeta,
 	shouldHideProceduralShell,
@@ -99,6 +111,7 @@ export class EntityView {
 	private oneShotRemaining = 0;
 	private isShowingDeath = false;
 	private isHumanoid = false;
+	private activeAppearance: CharacterAppearance | null = null;
 
 	private trackedHitSeq = -1;
 	private trackedAttackSeq = -1;
@@ -194,53 +207,65 @@ export class EntityView {
 		}
 
 		// Sync visual representation
-		const charSpec =
-			entity.kind === 'player' || entity.kind === 'npc'
-				? resolveCharacterModel(entity, isLocalPlayer, state.apiBaseUrl)
-				: null;
 		const hideShell = shouldHideProceduralShell(entity, this.meta, state.hideAuthoredShells);
-
-		if (charSpec) {
+		if (entity.kind === 'player') {
 			this.isHumanoid = true;
-			this.defaultIdleClip = charSpec.defaultIdleClip;
-			this.useSwordCombat = charSpec.useSwordCombat;
+			this.defaultIdleClip = 'Sword_Idle';
+			this.useSwordCombat = true;
 			this.clearProcedural();
-			this.ensureHumanoid(charSpec.assetUrl, charSpec.animationsUrl);
+			const appearance = normalizeAppearance(entity.appearance);
+			const animUrl =
+				resolveVisualAssetUrl(CHARACTER_ANIMATIONS_ASSET, state.apiBaseUrl) ??
+				CHARACTER_ANIMATIONS_ASSET;
+			this.ensureModularHumanoid(appearance, animUrl, state.apiBaseUrl);
 		} else {
-			this.isHumanoid = false;
-			this.clearHumanoid();
+			const charSpec =
+				entity.kind === 'npc'
+					? resolveCharacterModel(entity, isLocalPlayer, state.apiBaseUrl)
+					: null;
 
-			const nextKindKey =
-				entity.kind === 'creature'
-					? `creature:${this.meta.creatureVariant}`
-					: entity.kind === 'item' || this.meta.isLootBag
-						? `item:${this.meta.isLootBag ? 'loot_bag' : 'item'}`
-						: hideShell
-							? 'hidden'
-							: `building:${entity.kind}:${entity.archetype_id ?? ''}:${this.meta.isDoor ? 'door' : ''}`;
-
-			if (nextKindKey !== this.visualKindKey) {
+			if (charSpec) {
+				this.isHumanoid = true;
+				this.defaultIdleClip = charSpec.defaultIdleClip;
+				this.useSwordCombat = charSpec.useSwordCombat;
 				this.clearProcedural();
-				this.visualKindKey = nextKindKey;
-				if (entity.kind === 'creature') {
-					this.proceduralHandle = createCreatureMesh(this.meta.creatureVariant);
-				} else if (entity.kind === 'item' || this.meta.isLootBag) {
-					this.proceduralHandle = createWorldItemMesh(
-						this.meta.isLootBag ? 'loot_bag' : 'item'
-					);
-				} else if (!hideShell) {
-					this.proceduralHandle = createBuildingMesh(entity, this.meta);
-				}
-				if (this.proceduralHandle) {
-					this.group.add(this.proceduralHandle.group);
-					this.applyShadowFlagToObject(this.proceduralHandle.group, state.shadowsEnabled);
-					if (this.proceduralHandle.doorPivot && !this.doorInitialized) {
-						this.proceduralHandle.doorPivot.rotation.y = this.targetDoorAngle;
-						this.doorInitialized = true;
+				this.ensureHumanoid(charSpec.assetUrl, charSpec.animationsUrl);
+			} else {
+				this.isHumanoid = false;
+				this.clearHumanoid();
+
+				const nextKindKey =
+					entity.kind === 'creature'
+						? `creature:${this.meta.creatureVariant}`
+						: entity.kind === 'item' || this.meta.isLootBag
+							? `item:${this.meta.isLootBag ? 'loot_bag' : 'item'}`
+							: hideShell
+								? 'hidden'
+								: `building:${entity.kind}:${entity.archetype_id ?? ''}:${this.meta.isDoor ? 'door' : ''}`;
+
+				if (nextKindKey !== this.visualKindKey) {
+					this.clearProcedural();
+					this.visualKindKey = nextKindKey;
+					if (entity.kind === 'creature') {
+						this.proceduralHandle = createCreatureMesh(this.meta.creatureVariant);
+					} else if (entity.kind === 'item' || this.meta.isLootBag) {
+						this.proceduralHandle = createWorldItemMesh(
+							this.meta.isLootBag ? 'loot_bag' : 'item'
+						);
+					} else if (!hideShell) {
+						this.proceduralHandle = createBuildingMesh(entity, this.meta);
+					}
+					if (this.proceduralHandle) {
+						this.group.add(this.proceduralHandle.group);
+						this.applyShadowFlagToObject(this.proceduralHandle.group, state.shadowsEnabled);
+						if (this.proceduralHandle.doorPivot && !this.doorInitialized) {
+							this.proceduralHandle.doorPivot.rotation.y = this.targetDoorAngle;
+							this.doorInitialized = true;
+						}
 					}
 				}
+				this.proceduralHandle?.setDead?.(this.meta.isEntityDead);
 			}
-			this.proceduralHandle?.setDead?.(this.meta.isEntityDead);
 		}
 
 		if (this.fallbackHandle) {
@@ -382,6 +407,73 @@ export class EntityView {
 		this.group.add(mesh);
 		this.colliderMesh = mesh;
 		this.activeColliderKey = key;
+	}
+
+	private ensureModularHumanoid(
+		appearance: CharacterAppearance,
+		animationsUrl: string,
+		apiBaseUrl?: string
+	): void {
+		const nextKey = `mod|${appearanceMeshKey(appearance)}|${animationsUrl}`;
+		this.activeAppearance = appearance;
+		if (nextKey === this.loadedCharKey) {
+			if (this.modelRoot) {
+				applyAppearanceColors(this.modelRoot, appearance);
+			}
+			return;
+		}
+		this.clearHumanoid();
+		this.loadedCharKey = nextKey;
+		this.activeAppearance = appearance;
+		const seq = ++this.charLoadSeq;
+
+		this.fallbackHandle = createHumanoidFallback(this.meta.bodyColor, this.meta.headColor);
+		this.fallbackHandle.setDead?.(this.meta.isEntityDead);
+		this.applyShadowFlagToObject(this.fallbackHandle.group, this.shadowsEnabled);
+		this.group.add(this.fallbackHandle.group);
+
+		const idleClip = this.defaultIdleClip;
+		Promise.all([
+			instantiateModularCharacter(appearance, apiBaseUrl),
+			loadCharacterAnimations(animationsUrl)
+		])
+			.then(([instance, clips]) => {
+				if (seq !== this.charLoadSeq) {
+					disposeModularCharacterMaterials(instance);
+					return;
+				}
+				this.clearFallback();
+				if (this.activeAppearance) {
+					applyAppearanceColors(instance, this.activeAppearance);
+				}
+				this.modelRoot = instance;
+				this.applyShadowFlagToObject(instance, this.shadowsEnabled);
+				this.group.add(instance);
+
+				this.mixer = new THREE.AnimationMixer(instance);
+				this.actions = {};
+				for (const [name, clip] of clips.entries()) {
+					this.actions[name] = this.mixer.clipAction(clip);
+				}
+
+				if (this.meta.isEntityDead) {
+					const death = this.actions['Death01'];
+					if (death) {
+						death.reset();
+						death.setLoop(THREE.LoopOnce, 1);
+						death.clampWhenFinished = true;
+						death.play();
+						death.time = death.getClip().duration;
+						this.isShowingDeath = true;
+					}
+				} else {
+					this.playLoopClip(idleClip, 0.0, true);
+				}
+				this.mixer.update(0);
+			})
+			.catch(() => {
+				// Keep stacked-cube fallback visible if character fetch fails.
+			});
 	}
 
 	private ensureHumanoid(assetUrl: string, animationsUrl: string): void {
@@ -648,9 +740,11 @@ export class EntityView {
 			this.mixer.uncacheRoot(this.modelRoot);
 		}
 		if (this.modelRoot) {
+			disposeModularCharacterMaterials(this.modelRoot);
 			this.group.remove(this.modelRoot);
 			this.modelRoot = null;
 		}
+		this.activeAppearance = null;
 		this.mixer = null;
 		this.actions = {};
 		this.currentBaseClip = '';

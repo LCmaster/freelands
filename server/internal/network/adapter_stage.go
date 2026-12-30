@@ -273,6 +273,20 @@ func (a *gameAdapter) encodeEntityView(v gameevents.EntityView) protocol.EntityS
 			Maximum: v.Health.Maximum,
 		}
 	}
+	if v.Appearance != nil {
+		snap.Appearance = &protocol.CharacterAppearanceSnapshot{
+			Body:        v.Appearance.Body,
+			SkinColor:   v.Appearance.SkinColor,
+			Hair:        v.Appearance.Hair,
+			HairColor:   v.Appearance.HairColor,
+			Beard:       v.Appearance.Beard,
+			Outfit:      v.Appearance.Outfit,
+			OutfitColor: v.Appearance.OutfitColor,
+			AccentColor: v.Appearance.AccentColor,
+			Pauldron:    v.Appearance.Pauldron,
+			Hood:        v.Appearance.Hood,
+		}
+	}
 	return snap
 }
 

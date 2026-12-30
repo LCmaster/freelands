@@ -1,3 +1,5 @@
+import type { CharacterAppearanceSnapshot } from '#lib/protocol/index.ts';
+
 export interface CharacterAttributes {
 	vigor: number;
 	might: number;
@@ -11,6 +13,7 @@ export interface Character {
 	owner: string;
 	name: string;
 	attributes: CharacterAttributes;
+	appearance?: CharacterAppearanceSnapshot;
 	wait_period: number;
 	last_respecialized_at: string;
 	created_at: string;
@@ -80,12 +83,17 @@ export async function createCharacter(
 	token: string,
 	name: string,
 	attributes: CharacterAttributes,
+	appearance?: CharacterAppearanceSnapshot,
 	fetchFn: typeof fetch = fetch
 ): Promise<Character> {
 	const res = await fetchFn(`${apiUrl.replace(/\/+$/, '')}/characters`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-		body: JSON.stringify({ name: name.trim(), attributes })
+		body: JSON.stringify({
+			name: name.trim(),
+			attributes,
+			...(appearance ? { appearance } : {})
+		})
 	});
 	if (!res.ok) {
 		let message = res.statusText || `HTTP ${res.status}`;
@@ -98,4 +106,29 @@ export async function createCharacter(
 		throw new CharacterError(message, res.status);
 	}
 	return (await res.json()) as Character;
+}
+
+export async function deleteCharacter(
+	apiUrl: string,
+	token: string,
+	characterId: string,
+	fetchFn: typeof fetch = fetch
+): Promise<void> {
+	const res = await fetchFn(
+		`${apiUrl.replace(/\/+$/, '')}/characters/${encodeURIComponent(characterId)}`,
+		{
+			method: 'DELETE',
+			headers: { Authorization: `Bearer ${token}` }
+		}
+	);
+	if (!res.ok) {
+		let message = res.statusText || `HTTP ${res.status}`;
+		try {
+			const data = (await res.json()) as { error?: unknown };
+			if (typeof data?.error === 'string' && data.error.trim()) message = data.error;
+		} catch {
+			// non-JSON body; keep fallback message
+		}
+		throw new CharacterError(message, res.status);
+	}
 }

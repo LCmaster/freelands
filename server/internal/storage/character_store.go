@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -59,7 +60,17 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 		_ = tx.Rollback()
 	}()
 
-	charQuery := s.d.rebind(`INSERT INTO characters (id, account_id, name, name_normalized, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if ch.Appearance == (character.CharacterAppearance{}) {
+		ch.Appearance = character.DefaultAppearance()
+	} else if !ch.Appearance.IsValid() {
+		return character.ErrInvalidAppearance
+	}
+	appearanceJSON, err := json.Marshal(ch.Appearance.Normalize())
+	if err != nil {
+		return fmt.Errorf("marshal character appearance: %w", err)
+	}
+
+	charQuery := s.d.rebind(`INSERT INTO characters (id, account_id, name, name_normalized, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at, appearance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	_, err = tx.ExecContext(ctx, charQuery,
 		ch.ID.String(),
 		ch.OwnerID.String(),
@@ -73,6 +84,7 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 		ch.WaitPeriod,
 		ch.LastRespecializedAt.UTC().UnixNano(),
 		ch.CreatedAt.UTC().UnixNano(),
+		string(appearanceJSON),
 	)
 	if err != nil {
 		if s.d.isUniqueViolation(err) {
@@ -114,7 +126,7 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 	query := s.d.rebind(`
 		SELECT
 			c.name, c.vigor, c.might, c.quickness, c.acuity, c.resolve,
-			c.wait_period, c.last_respecialized_at, c.created_at,
+			c.wait_period, c.last_respecialized_at, c.created_at, c.appearance,
 			d.character_id,
 			d.heavy_arms, d.blades, d.stealth,
 			d.marksmanship, d.wildcraft, d.artifice,
@@ -133,12 +145,13 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 		waitPeriod            uint8
 		lastRespecializedAtNs int64
 		createdAtNs           int64
+		appearanceRaw         string
 		discCharID            sql.NullString
 		discCols              [9]sql.NullInt64
 	)
 	err := s.db.QueryRowContext(ctx, query, id.String(), accountID.String()).Scan(
 		&name, &vigor, &might, &quickness, &acuity, &resolve,
-		&waitPeriod, &lastRespecializedAtNs, &createdAtNs,
+		&waitPeriod, &lastRespecializedAtNs, &createdAtNs, &appearanceRaw,
 		&discCharID,
 		&discCols[0], &discCols[1], &discCols[2],
 		&discCols[3], &discCols[4], &discCols[5],
@@ -168,6 +181,7 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 			Acuity:    acuity,
 			Resolve:   resolve,
 		},
+		Appearance:          decodeAppearance(appearanceRaw),
 		Disciplines:         disc,
 		WaitPeriod:          waitPeriod,
 		LastRespecializedAt: time.Unix(0, lastRespecializedAtNs).UTC(),
@@ -179,7 +193,7 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 	query := s.d.rebind(`
 		SELECT
 			c.id, c.name, c.vigor, c.might, c.quickness, c.acuity, c.resolve,
-			c.wait_period, c.last_respecialized_at, c.created_at,
+			c.wait_period, c.last_respecialized_at, c.created_at, c.appearance,
 			d.character_id,
 			d.heavy_arms, d.blades, d.stealth,
 			d.marksmanship, d.wildcraft, d.artifice,
@@ -207,13 +221,14 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 			waitPeriod            uint8
 			lastRespecializedAtNs int64
 			createdAtNs           int64
+			appearanceRaw         string
 			discCharID            sql.NullString
 			discCols              [9]sql.NullInt64
 		)
 
 		if err := rows.Scan(
 			&id, &name, &vigor, &might, &quickness, &acuity, &resolve,
-			&waitPeriod, &lastRespecializedAtNs, &createdAtNs,
+			&waitPeriod, &lastRespecializedAtNs, &createdAtNs, &appearanceRaw,
 			&discCharID,
 			&discCols[0], &discCols[1], &discCols[2],
 			&discCols[3], &discCols[4], &discCols[5],
@@ -243,6 +258,7 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 				Acuity:    acuity,
 				Resolve:   resolve,
 			},
+			Appearance:          decodeAppearance(appearanceRaw),
 			Disciplines:         disc,
 			WaitPeriod:          waitPeriod,
 			LastRespecializedAt: time.Unix(0, lastRespecializedAtNs).UTC(),
@@ -315,15 +331,33 @@ func (s *CharacterStore) DeleteByIDAndAccount(ctx context.Context, id character.
 		WHERE id = ? AND account_id = ?
 	`)
 
-	_, err := s.db.ExecContext(ctx, query,
+	res, err := s.db.ExecContext(ctx, query,
 		id.String(),
 		accountID.String(),
 	)
 	if err != nil {
 		return fmt.Errorf("delete character: %w", err)
 	}
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete character rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return character.ErrNotFound
+	}
 
 	return nil
+}
+
+func decodeAppearance(raw string) character.CharacterAppearance {
+	if strings.TrimSpace(raw) == "" {
+		return character.DefaultAppearance()
+	}
+	var app character.CharacterAppearance
+	if err := json.Unmarshal([]byte(raw), &app); err != nil {
+		return character.DefaultAppearance()
+	}
+	return app.Normalize()
 }
 
 func normalizeName(name string) string {

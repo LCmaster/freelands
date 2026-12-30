@@ -33,6 +33,27 @@ export interface ResourceSnapshot {
 	maximum: number;
 }
 
+export interface CharacterAppearanceSnapshot {
+	body: 'male' | 'female';
+	skin_color: 'fair' | 'warm' | 'olive' | 'tan' | 'brown' | 'deep';
+	hair: 'none' | 'simple_parted' | 'long' | 'buns' | 'buzzed' | 'buzzed_female';
+	hair_color:
+		| 'chestnut'
+		| 'dark_brown'
+		| 'black'
+		| 'golden_blonde'
+		| 'auburn'
+		| 'copper_red'
+		| 'silver_grey'
+		| 'platinum';
+	beard: boolean;
+	outfit: 'peasant' | 'ranger';
+	outfit_color: 'forest' | 'cobalt' | 'crimson' | 'slate' | 'ochre' | 'umber' | 'violet' | 'linen';
+	accent_color: 'forest' | 'cobalt' | 'crimson' | 'slate' | 'ochre' | 'umber' | 'violet' | 'linen';
+	pauldron: boolean;
+	hood: boolean;
+}
+
 export interface EntitySnapshot {
 	id: string;
 	kind: string;
@@ -45,6 +66,7 @@ export interface EntitySnapshot {
 	health?: HealthSnapshot;
 	interactable?: InteractableSnapshot;
 	door?: DoorSnapshot;
+	appearance?: CharacterAppearanceSnapshot;
 }
 
 // --- Client -> Server request payloads ---

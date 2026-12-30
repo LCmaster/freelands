@@ -35,6 +35,19 @@ type ResourceView struct {
 	Maximum int32 `json:"maximum"`
 }
 
+type CharacterAppearanceView struct {
+	Body        string `json:"body"`
+	SkinColor   string `json:"skin_color"`
+	Hair        string `json:"hair"`
+	HairColor   string `json:"hair_color"`
+	Beard       bool   `json:"beard"`
+	Outfit      string `json:"outfit"`
+	OutfitColor string `json:"outfit_color"`
+	AccentColor string `json:"accent_color"`
+	Pauldron    bool   `json:"pauldron"`
+	Hood        bool   `json:"hood"`
+}
+
 type EntityView struct {
 	ID           uuid.UUID
 	Kind         string
@@ -45,8 +58,9 @@ type EntityView struct {
 	Rotation     Quat
 	Interactable *InteractableView
 	Door         *DoorView
-	Name         string      `json:"name,omitempty"`
-	Health       *HealthView `json:"health,omitempty"`
+	Name         string                   `json:"name,omitempty"`
+	Health       *HealthView              `json:"health,omitempty"`
+	Appearance   *CharacterAppearanceView `json:"appearance,omitempty"`
 }
 
 type InteractionAction uint8

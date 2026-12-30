@@ -1,3 +1,4 @@
+import { isValidAppearance, type CharacterAppearance } from '#lib/game/character-appearance.ts';
 import type { CharacterAttributes } from '#lib/net/characters.ts';
 
 export const SELECTED_CHARACTER_KEY = 'freelands.selectedCharacter.v1';
@@ -6,6 +7,7 @@ export interface SelectedCharacter {
 	id: string;
 	name: string;
 	attributes?: CharacterAttributes;
+	appearance?: CharacterAppearance;
 }
 
 function isValidAttributes(value: unknown): value is CharacterAttributes {
@@ -38,7 +40,8 @@ export function loadSelectedCharacter(store: Storage | null = storage()): Select
 			return {
 				id: data.id,
 				name: data.name,
-				...(isValidAttributes(data.attributes) ? { attributes: data.attributes } : {})
+				...(isValidAttributes(data.attributes) ? { attributes: data.attributes } : {}),
+				...(isValidAppearance(data.appearance) ? { appearance: data.appearance } : {})
 			};
 		}
 	} catch {

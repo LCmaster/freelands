@@ -17,10 +17,22 @@ func New(repository CharacterRepository) *Service {
 }
 
 func (s *Service) Create(ctx context.Context, accountID AccountID, name string, attr CharacterAttributes) (Character, error) {
-	character, err := NewCharacter(
+	return s.CreateWithAppearance(ctx, accountID, name, attr, DefaultAppearance())
+}
+
+func (s *Service) CreateWithAppearance(ctx context.Context, accountID AccountID, name string, attr CharacterAttributes, appearance CharacterAppearance) (Character, error) {
+	existing, err := s.repository.ListByAccount(ctx, accountID)
+	if err != nil {
+		return Character{}, err
+	}
+	if len(existing) >= MaxCharactersPerAccount {
+		return Character{}, ErrTooManyCharacters
+	}
+	character, err := NewCharacterWithAppearance(
 		accountID,
 		name,
 		attr,
+		appearance,
 	)
 	if err != nil {
 		return Character{}, err

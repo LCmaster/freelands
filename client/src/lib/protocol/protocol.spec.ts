@@ -524,6 +524,77 @@ describe('shared protocol fixtures', () => {
 		}
 	});
 
+	it('parses player EntitySnapshot appearance and rejects malformed appearance', () => {
+		const valid = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'snapshot',
+				payload: {
+					stage_id: '55555555-5555-4555-8555-555555555555',
+					tick: 2,
+					entities: [
+						{
+							id: '55555555-0000-4000-8000-000000000099',
+							kind: 'player',
+							name: 'Lyra',
+							position: { x: 0, y: 0, z: 0 },
+							rotation: { x: 0, y: 0, z: 0, w: 1 },
+							appearance: {
+								body: 'female',
+								skin_color: 'olive',
+								hair: 'long',
+								hair_color: 'copper_red',
+								beard: false,
+								outfit: 'ranger',
+								outfit_color: 'forest',
+								accent_color: 'ochre',
+								pauldron: true,
+								hood: false
+							}
+						}
+					]
+				}
+			})
+		);
+		expect(valid?.action).toBe('snapshot');
+		if (valid?.action === 'snapshot') {
+			expect(valid.payload.entities[0]?.appearance?.body).toBe('female');
+			expect(valid.payload.entities[0]?.appearance?.outfit_color).toBe('forest');
+		}
+
+		const invalid = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'snapshot',
+				payload: {
+					stage_id: '55555555-5555-4555-8555-555555555555',
+					tick: 2,
+					entities: [
+						{
+							id: '55555555-0000-4000-8000-000000000099',
+							kind: 'player',
+							position: { x: 0, y: 0, z: 0 },
+							rotation: { x: 0, y: 0, z: 0, w: 1 },
+							appearance: {
+								body: 'invalid',
+								skin_color: 'olive',
+								hair: 'long',
+								hair_color: 'copper_red',
+								beard: false,
+								outfit: 'ranger',
+								outfit_color: 'forest',
+								accent_color: 'ochre',
+								pauldron: true,
+								hood: false
+							}
+						}
+					]
+				}
+			})
+		);
+		expect(invalid).toBeNull();
+	});
+
 	it('parses player.inventory, container, inventory.use/drop, and merchant responses and encodes item requests', () => {
 		const sampleItem = {
 			definition_id: '/weapons/rusty_dagger',
