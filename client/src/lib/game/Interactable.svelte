@@ -103,32 +103,31 @@
 </script>
 
 <T.Group>
-	<!-- Clickable entity geometry + forgiving invisible click collider -->
-	<T.Group
-		onpointerenter={(e: IntersectionEvent<PointerEvent>) => {
-			if (!interactive) return;
-			e.stopPropagation();
-			hovered = true;
-		}}
-		onpointerleave={() => {
-			hovered = false;
-		}}
-		onclick={handleMeshClick}
-	>
-		{@render children()}
+	<!-- Visual entity geometry (non-raycastable for fast pointermove) -->
+	{@render children()}
 
-		{#if interactive}
-			<!-- Raycastable invisible collider (must stay visible=true for Three.js Raycaster) -->
-			<T.Mesh position.y={collider.yOffset}>
-				{#if collider.shape === 'cylinder'}
-					<T.CylinderGeometry args={[collider.radius, collider.radius, collider.height, 16]} />
-				{:else}
-					<T.BoxGeometry args={[collider.width, collider.height, collider.depth]} />
-				{/if}
-				<T.MeshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-			</T.Mesh>
-		{/if}
-	</T.Group>
+	{#if interactive}
+		<!-- Forgiving raycastable invisible collider (must stay visible=true for Three.js Raycaster) -->
+		<T.Mesh
+			position.y={collider.yOffset}
+			onpointerenter={(e: IntersectionEvent<PointerEvent>) => {
+				if (!interactive) return;
+				e.stopPropagation();
+				hovered = true;
+			}}
+			onpointerleave={() => {
+				hovered = false;
+			}}
+			onclick={handleMeshClick}
+		>
+			{#if collider.shape === 'cylinder'}
+				<T.CylinderGeometry args={[collider.radius, collider.radius, collider.height, 16]} />
+			{:else}
+				<T.BoxGeometry args={[collider.width, collider.height, collider.depth]} />
+			{/if}
+			<T.MeshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+		</T.Mesh>
+	{/if}
 
 	{#if showRing}
 		<!-- Entity highlight ring (non-clickable visual) -->
