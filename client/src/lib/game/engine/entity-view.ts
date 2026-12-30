@@ -19,8 +19,6 @@ import { HitPopupManager, NameplateSprite } from './sprite-overlays';
 
 const CORPSE_REST_SECONDS = 5;
 const CORPSE_SINK_SECONDS = 2;
-const CHARACTER_SPHERE_OFFSET_Y = 1.0;
-const CHARACTER_CULL_RADIUS = 2.4;
 
 const noopRaycast = () => {};
 const sharedColliderMat = new THREE.MeshBasicMaterial({
@@ -75,7 +73,6 @@ export class EntityView {
 	private readonly targetPos = new THREE.Vector3();
 	private readonly targetQuat = new THREE.Quaternion();
 	private readonly prevPos = new THREE.Vector3();
-	private readonly cullSphere = new THREE.Sphere(new THREE.Vector3(), CHARACTER_CULL_RADIUS);
 
 	private initialized = false;
 	private doorInitialized = false;
@@ -485,12 +482,7 @@ export class EntityView {
 		return this.isHumanoid;
 	}
 
-	update(
-		delta: number,
-		frustum: THREE.Frustum,
-		cameraFocus: THREE.Vector3,
-		maxAnimDistance: number
-	): boolean {
+	update(delta: number): boolean {
 		// Smooth transform interpolation
 		const alpha = 1 - Math.exp(-15 * delta);
 		this.prevPos.copy(this.group.position);
@@ -566,20 +558,8 @@ export class EntityView {
 		// Floating hit popups
 		this.hitPopups.update(delta);
 
-		// Frustum + distance-culled AnimationMixer update
+		// Update AnimationMixer for every mounted character (no frustum/distance culling)
 		if (!this.mixer) return false;
-
-		this.cullSphere.center.set(
-			this.group.position.x,
-			this.group.position.y + CHARACTER_SPHERE_OFFSET_Y,
-			this.group.position.z
-		);
-		const distSq = this.group.position.distanceToSquared(cameraFocus);
-		const inAnimRange = distSq <= maxAnimDistance * maxAnimDistance;
-		const inView = frustum.intersectsSphere(this.cullSphere);
-		if (!inAnimRange || !inView) {
-			return false;
-		}
 
 		if (this.meta.isEntityDead) {
 			if (!this.isShowingDeath) {

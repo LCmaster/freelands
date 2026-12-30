@@ -12,7 +12,6 @@ export interface GraphicsPresetConfig {
 	shadowExtent: number;
 	bloomEnabled: boolean;
 	shadowCastEnvironmentProps: boolean;
-	maxAnimDistance: number;
 }
 
 export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
@@ -24,8 +23,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
 		shadowMapSize: 512,
 		shadowExtent: 24,
 		bloomEnabled: false,
-		shadowCastEnvironmentProps: false,
-		maxAnimDistance: 26
+		shadowCastEnvironmentProps: false
 	},
 	medium: {
 		quality: 'medium',
@@ -35,8 +33,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
 		shadowMapSize: 1024,
 		shadowExtent: 30,
 		bloomEnabled: false,
-		shadowCastEnvironmentProps: false,
-		maxAnimDistance: 45
+		shadowCastEnvironmentProps: false
 	},
 	high: {
 		quality: 'high',
@@ -46,8 +43,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
 		shadowMapSize: 2048,
 		shadowExtent: 42,
 		bloomEnabled: true,
-		shadowCastEnvironmentProps: true,
-		maxAnimDistance: 80
+		shadowCastEnvironmentProps: true
 	}
 };
 

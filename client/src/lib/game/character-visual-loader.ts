@@ -8,7 +8,6 @@ const animCache = new Map<string, Promise<Map<string, THREE.AnimationClip>>>();
 
 const ALLOWED_POSITION_BONES = new Set(['pelvis', 'root']);
 const FINGER_BONE_RE = /(?:^|\.)(?:index|middle|pinky|ring|thumb)_/;
-const CHARACTER_BOUNDING_SPHERE = new THREE.Sphere(new THREE.Vector3(0, 1.0, 0), 2.2);
 
 function noopRaycast(): void {
 	// Character visual meshes must never run CPU software skinning raycasts;
@@ -51,8 +50,7 @@ function configureCharacterInstance(root: THREE.Group): void {
 			) {
 				node.bind(sharedSkeleton, node.bindMatrix);
 			}
-			node.boundingSphere = CHARACTER_BOUNDING_SPHERE.clone();
-			node.frustumCulled = true;
+			node.frustumCulled = false;
 		}
 	});
 }
@@ -71,8 +69,7 @@ export function loadCharacterTemplate(url: string): Promise<THREE.Group> {
 						node.receiveShadow = true;
 						node.raycast = noopRaycast;
 						if (node instanceof THREE.SkinnedMesh) {
-							node.boundingSphere = CHARACTER_BOUNDING_SPHERE.clone();
-							node.frustumCulled = true;
+							node.frustumCulled = false;
 						}
 					}
 				});

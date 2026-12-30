@@ -68,6 +68,6 @@ func (h *stageVisualAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	}
 
 	w.Header().Set("Content-Type", "model/gltf-binary")
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, visualPath)
 }

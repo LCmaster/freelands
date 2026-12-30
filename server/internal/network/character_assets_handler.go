@@ -55,6 +55,6 @@ func (h *characterAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	}
 
 	w.Header().Set("Content-Type", "model/gltf-binary")
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, assetPath)
 }

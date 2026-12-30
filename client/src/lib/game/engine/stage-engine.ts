@@ -85,8 +85,6 @@ export class StageEngine {
 	private readonly approach = new ApproachController();
 	private readonly perfMonitor = new PerfMonitor();
 
-	private readonly projScreenMatrix = new THREE.Matrix4();
-	private readonly frustum = new THREE.Frustum();
 	private readonly targetFocus = new THREE.Vector3();
 	private readonly currentFocus = new THREE.Vector3();
 	private readonly focusDelta = new THREE.Vector3();
@@ -908,20 +906,12 @@ export class StageEngine {
 			mat.uniforms.uTime.value += delta;
 		}
 
-		// Extract camera frustum once per frame for NPC animation culling
-		this.camera.updateMatrixWorld();
-		this.projScreenMatrix.multiplyMatrices(
-			this.camera.projectionMatrix,
-			this.camera.matrixWorldInverse
-		);
-		this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
-
 		// Update all EntityViews
 		let activeAnimators = 0;
 		let totalCharacters = 0;
 		for (const view of this.entityViews.values()) {
 			if (view.hasCharacterModel) totalCharacters++;
-			if (view.update(delta, this.frustum, this.currentFocus, this.preset.maxAnimDistance)) {
+			if (view.update(delta)) {
 				activeAnimators++;
 			}
 		}

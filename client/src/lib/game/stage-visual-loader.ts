@@ -156,12 +156,16 @@ function collectStatsAndConfigure(root: THREE.Group): StageVisualStats {
 			break;
 		}
 	}
+	const isMergedStage = hasMergedOutdoorMeshes(root);
 
 	root.traverse((node) => {
 		if (node instanceof THREE.Mesh) {
 			meshCount++;
 			node.receiveShadow = !isWaterMeshObject(node);
 			node.castShadow = !isWaterMeshObject(node) && !isTerrainMesh(node);
+			if (isMergedStage || hasNamedAncestor(node, DEDICATED_WALKABLE_NAMES) || isWaterMeshObject(node)) {
+				node.frustumCulled = false;
+			}
 			if (hasDedicatedWalkableMeshes && !hasNamedAncestor(node, DEDICATED_WALKABLE_NAMES)) {
 				node.raycast = noopRaycast;
 			}
