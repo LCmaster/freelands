@@ -79,3 +79,7 @@ vite.config.ts.timestamp-*
 [Ee]hthumbs.db
 [Dd]esktop.ini
 
+# Local Asset Source Kits & Blender Backups
+data/kitbash/
+*.blend1
+

@@ -6,7 +6,7 @@ Freelands is a shared fantasy world where players are free to explore, fight, cr
 
 ## Tech Stack
 
-- **Client:** SvelteKit 3, Svelte 5, TypeScript, Three.js / Threlte, Tailwind CSS 4
+- **Client:** SvelteKit 3, Svelte 5, TypeScript, Three.js, Tailwind CSS 4
 - **Server:** Go (`1.27+`), SQLite (`modernc.org/sqlite`, pure Go)
 - **Communication:** HTTP REST (Auth, Discovery, Characters, Progression, Assets) + WebSocket (JSON)
 
@@ -14,7 +14,7 @@ Freelands is a shared fantasy world where players are free to explore, fight, cr
 
 ```text
 freelands/
-├── client/    # SvelteKit + Threlte 3D web client
+├── client/    # SvelteKit + Three.js 3D web client
 ├── data/      # Shared JSON catalogs (archetypes, dialogues, items, quests, shops, stages, techniques)
 ├── docs/      # Consolidated docs (ARCHITECTURE.md, NETWORK_PROTOCOL.md, GDD.md, protocol-fixtures/)
 ├── server/    # Authoritative Go game server
@@ -114,9 +114,14 @@ Loaded in precedence order: defaults < `.env` / `server/.env` < environment vari
 - [Network Protocol Specification](docs/NETWORK_PROTOCOL.md) — REST/WS envelopes, actions, payloads, and CSNN error codes
 - [Game Design Document](docs/GDD.md) — design pillars, progression, attributes, resources, and open questions
 
+## Credits
+
+3D environments, props, characters, and animations are built from CC0 1.0 kits by **[Quaternius](https://quaternius.com)** (support on [Patreon](https://www.patreon.com/quaternius)). Full pack-by-pack credits, modification notes, and font licenses are listed in [CREDITS.md](CREDITS.md) and [data/credits.json](data/credits.json).
+
 ## License
 
 - Source code: [Apache License 2.0](LICENSE)
 - Original game assets: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- Third-party assets and fonts: see [CREDITS.md](CREDITS.md) for individual licenses (CC0 1.0, SIL OFL 1.1)
 
 Freelands is a work in progress. Contributions and community involvement are welcome.

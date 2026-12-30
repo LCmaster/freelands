@@ -1,0 +1,76 @@
+{
+	"version": 1,
+	"notes": "Single machine-readable source of truth for third-party asset and font credits. Keep CREDITS.md in sync when adding or updating entries.",
+	"categories": {
+		"3d_assets": [
+			{
+				"creator": "Quaternius",
+				"url": "https://quaternius.com",
+				"support_url": "https://www.patreon.com/quaternius",
+				"license": "CC0 1.0 Universal",
+				"license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+				"attribution_required": false,
+				"packs": [
+					{
+						"name": "Medieval Village MegaKit",
+						"edition": "Standard",
+						"used_in": ["data/stages/coastal_town_square/", "data/stages/inn/"],
+						"modifications": "Kitbashed and assembled into stages, decimated, merged by material, texture-compressed, quantized (KHR_mesh_quantization), and re-exported as .glb."
+					},
+					{
+						"name": "Fantasy Props MegaKit",
+						"edition": "Standard",
+						"used_in": ["data/stages/coastal_town_square/", "data/stages/inn/"],
+						"modifications": "Placed and assembled into stages, decimated, merged by material, texture-compressed, quantized (KHR_mesh_quantization), and re-exported as .glb."
+					},
+					{
+						"name": "Stylized Nature MegaKit",
+						"edition": "Standard",
+						"used_in": ["data/stages/coastal_town_square/"],
+						"modifications": "Placed across terrain (bark decimated; foliage cards preserved), merged by material, texture-compressed with alpha MASK patching, quantized, and re-exported as .glb."
+					},
+					{
+						"name": "Universal Base Characters",
+						"edition": "Standard",
+						"used_in": ["data/assets/characters/"],
+						"modifications": "Combined with modular outfits (hidden body geometry trimmed), joined into single SkinnedMesh presets, decimated (~11k to ~4k tris), texture-compressed, and re-exported as .glb."
+					},
+					{
+						"name": "Modular Character Outfits - Fantasy",
+						"edition": "Standard",
+						"used_in": ["data/assets/characters/"],
+						"modifications": "Fitted onto base character rigs, joined into single SkinnedMesh presets, decimated (~11k to ~4k tris), texture-compressed, and re-exported as .glb."
+					},
+					{
+						"name": "Universal Animation Library",
+						"edition": "Standard",
+						"used_in": ["data/assets/characters/animations.glb"],
+						"modifications": "Selected shared gameplay clips, stripped unused finger animation tracks, and re-exported as animations.glb."
+					}
+				]
+			}
+		],
+		"typography": [
+			{
+				"creator": "Natanael Gama",
+				"name": "Cinzel",
+				"package": "@fontsource/cinzel",
+				"url": "https://fonts.google.com/specimen/Cinzel",
+				"license": "SIL Open Font License 1.1",
+				"license_url": "https://openfontlicense.org/",
+				"attribution_required": false,
+				"used_in": ["client/"]
+			},
+			{
+				"creator": "Rasmus Andersson",
+				"name": "Inter",
+				"package": "@fontsource/inter",
+				"url": "https://rsms.me/inter/",
+				"license": "SIL Open Font License 1.1",
+				"license_url": "https://openfontlicense.org/",
+				"attribution_required": false,
+				"used_in": ["client/"]
+			}
+		]
+	}
+}
