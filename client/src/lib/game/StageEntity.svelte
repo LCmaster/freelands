@@ -144,7 +144,10 @@
 	{#if (entity.kind === 'player' || entity.kind === 'npc') && characterModel}
 		<HumanoidMesh
 			entityId={entity.id}
-			modelSpec={characterModel}
+			assetUrl={characterModel.assetUrl}
+			animationsUrl={characterModel.animationsUrl}
+			defaultIdleClip={characterModel.defaultIdleClip}
+			useSwordCombat={characterModel.useSwordCombat}
 			isDead={meta.isEntityDead}
 			{getMoveSpeed}
 			{lastHit}

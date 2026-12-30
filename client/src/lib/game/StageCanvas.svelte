@@ -37,6 +37,8 @@
 
 	let hoveredInteractable = $state<HoveredInteractable | null>(null);
 	let canvasCursor = $derived(getActionCursor(hoveredInteractable?.action, interactive));
+	const canvasDpr =
+		typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 1.5) : 1;
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -45,7 +47,7 @@
 	class="relative isolate z-0 h-full w-full bg-sky-100"
 	style:cursor={canvasCursor}
 >
-	<Canvas>
+	<Canvas dpr={canvasDpr}>
 		<StageScene
 			{entities}
 			{localEntityId}

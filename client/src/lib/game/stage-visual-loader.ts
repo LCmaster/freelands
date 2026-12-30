@@ -19,6 +19,27 @@ export interface LoadedStageVisual {
 }
 
 const MIN_WALKABLE_NORMAL_Y = 0.45;
+const DEDICATED_WALKABLE_NAMES = new Set(['VIS_Terrain_Hillside', 'VIS_Walkable_Stairs']);
+const TERRAIN_MESH_NAME = 'VIS_Terrain_Hillside';
+const noopRaycast = () => {};
+
+function hasNamedAncestor(object: THREE.Object3D, names: Set<string>): boolean {
+	let cur: THREE.Object3D | null = object;
+	while (cur) {
+		if (names.has(cur.name)) return true;
+		cur = cur.parent;
+	}
+	return false;
+}
+
+function isTerrainMesh(object: THREE.Object3D): boolean {
+	let cur: THREE.Object3D | null = object;
+	while (cur) {
+		if (cur.name === TERRAIN_MESH_NAME) return true;
+		cur = cur.parent;
+	}
+	return false;
+}
 
 const loader = new GLTFLoader();
 const cache = new Map<string, Promise<LoadedStageVisual>>();
@@ -50,11 +71,22 @@ function collectStatsAndConfigure(root: THREE.Group): StageVisualStats {
 		}
 	}
 
+	let hasDedicatedWalkableMeshes = false;
+	for (const name of DEDICATED_WALKABLE_NAMES) {
+		if (root.getObjectByName(name)) {
+			hasDedicatedWalkableMeshes = true;
+			break;
+		}
+	}
+
 	root.traverse((node) => {
 		if (node instanceof THREE.Mesh) {
 			meshCount++;
 			node.receiveShadow = true;
-			node.castShadow = !isWaterMeshObject(node);
+			node.castShadow = !isWaterMeshObject(node) && !isTerrainMesh(node);
+			if (hasDedicatedWalkableMeshes && !hasNamedAncestor(node, DEDICATED_WALKABLE_NAMES)) {
+				node.raycast = noopRaycast;
+			}
 
 			const geometry = node.geometry;
 			if (geometry instanceof THREE.BufferGeometry) {

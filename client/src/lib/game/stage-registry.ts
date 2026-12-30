@@ -165,13 +165,7 @@ export const COASTAL_TOWN_SQUARE_CONFIG: StagePresentationConfig = {
 		hemisphereIntensity: 0.72,
 		directionalColor: '#ffe4b8',
 		directionalIntensity: 2.15,
-		directionalOffset: [-40, 38, 34],
-		pointLights: [
-			{ position: [0.0, 5.2, -6.0], color: '#ffbb66', intensity: 10, distance: 16, decay: 1.5 },
-			{ position: [-16.5, 5.4, -6.2], color: '#ffaa4d', intensity: 9, distance: 14, decay: 1.5 },
-			{ position: [0.0, 3.0, 19.5], color: '#ffb45c', intensity: 9, distance: 14, decay: 1.5 },
-			{ position: [37.5, 3.0, -2.0], color: '#ffb45c', intensity: 9, distance: 14, decay: 1.5 }
-		]
+		directionalOffset: [-40, 38, 34]
 	},
 	atmosphere: {
 		toneMappingExposure: 1.06,

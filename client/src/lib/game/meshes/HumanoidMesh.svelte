@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { T, useTask } from '@threlte/core';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import * as THREE from 'three';
-	import type { CharacterModelSpec } from '../character-registry';
 	import { instantiateCharacterModel, loadCharacterAnimations } from '../character-visual-loader';
 
 	interface Props {
 		entityId: string;
-		modelSpec: CharacterModelSpec;
+		assetUrl: string;
+		animationsUrl: string;
+		defaultIdleClip: string;
+		useSwordCombat: boolean;
 		isDead: boolean;
 		getMoveSpeed: () => number;
 		lastHit?: { damage: number; seq: number };
@@ -18,7 +20,10 @@
 
 	let {
 		entityId,
-		modelSpec,
+		assetUrl,
+		animationsUrl,
+		defaultIdleClip,
+		useSwordCombat,
 		isDead,
 		getMoveSpeed,
 		lastHit,
@@ -28,6 +33,8 @@
 	}: Props = $props();
 
 	let modelRoot = $state<THREE.Group | null>(null);
+	let activeRoot: THREE.Group | null = null;
+	let loadedKey = '';
 	let mixer: THREE.AnimationMixer | null = null;
 	let actions: Record<string, THREE.AnimationAction> = {};
 	let currentBaseClip = '';
@@ -47,10 +54,11 @@
 	}
 
 	function cleanupMixer() {
-		if (mixer && modelRoot) {
+		if (mixer && activeRoot) {
 			mixer.stopAllAction();
-			mixer.uncacheRoot(modelRoot);
+			mixer.uncacheRoot(activeRoot);
 		}
+		activeRoot = null;
 		mixer = null;
 		actions = {};
 		currentBaseClip = '';
@@ -105,17 +113,25 @@
 	}
 
 	$effect(() => {
-		const assetUrl = modelSpec.assetUrl;
-		const animationsUrl = modelSpec.animationsUrl;
-		const idleClip = modelSpec.defaultIdleClip;
+		const url = assetUrl;
+		const animUrl = animationsUrl;
+		const nextKey = `${url}|${animUrl}`;
+		if (nextKey === loadedKey && activeRoot) {
+			return;
+		}
+		loadedKey = nextKey;
+		const idleClip = untrack(() => defaultIdleClip);
 		let cancelled = false;
 
 		cleanupMixer();
-		modelRoot = null;
+		if (untrack(() => modelRoot) !== null) {
+			modelRoot = null;
+		}
 
-		Promise.all([instantiateCharacterModel(assetUrl), loadCharacterAnimations(animationsUrl)])
+		Promise.all([instantiateCharacterModel(url), loadCharacterAnimations(animUrl)])
 			.then(([instance, clips]) => {
 				if (cancelled) return;
+				activeRoot = instance;
 				modelRoot = instance;
 				mixer = new THREE.AnimationMixer(instance);
 				actions = {};
@@ -162,7 +178,7 @@
 			const isInitial = trackedAttackSeq === -1;
 			trackedAttackSeq = lastAttack.seq;
 			if (!isInitial && !isDead) {
-				triggerOneShot(modelSpec.useSwordCombat ? 'Sword_Attack' : 'Punch_Jab', 0.1);
+				triggerOneShot(useSwordCombat ? 'Sword_Attack' : 'Punch_Jab', 0.1);
 			}
 		}
 	});
@@ -198,7 +214,7 @@
 			oneShotRemaining -= delta;
 			if (oneShotRemaining <= 0) {
 				const desired =
-					speed > 2.6 ? 'Jog_Fwd_Loop' : speed > 0.25 ? 'Walk_Loop' : modelSpec.defaultIdleClip;
+					speed > 2.6 ? 'Jog_Fwd_Loop' : speed > 0.25 ? 'Walk_Loop' : defaultIdleClip;
 				const next = actions[desired] ?? actions['Idle_Loop'];
 				if (next) {
 					next.reset();
@@ -214,7 +230,7 @@
 			}
 		} else {
 			const desired =
-				speed > 2.6 ? 'Jog_Fwd_Loop' : speed > 0.25 ? 'Walk_Loop' : modelSpec.defaultIdleClip;
+				speed > 2.6 ? 'Jog_Fwd_Loop' : speed > 0.25 ? 'Walk_Loop' : defaultIdleClip;
 			playLoopClip(desired, 0.18, false);
 		}
 
@@ -222,6 +238,7 @@
 	});
 
 	onDestroy(() => {
+		loadedKey = '';
 		cleanupMixer();
 	});
 </script>
