@@ -50,6 +50,8 @@
 				localEntityId={world.localEntityId}
 				attackTargetId={world.attackTargetId}
 				recentHits={world.recentHits}
+				recentAttacks={world.recentAttacks}
+				apiBaseUrl={world.apiBaseUrl}
 				stageSize={STAGE_SIZE}
 				stageId={world.stageId}
 				stageConfig={world.stageConfig}

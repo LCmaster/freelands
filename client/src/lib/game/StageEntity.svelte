@@ -5,8 +5,10 @@
 	import Interactable from './Interactable.svelte';
 	import TargetEntity from './TargetEntity.svelte';
 	import { getEntityVisualMeta, shouldHideProceduralShell } from './entity-visuals';
+	import { resolveCharacterModel } from './character-registry';
 	import BuildingMesh from './meshes/BuildingMesh.svelte';
 	import CreatureMesh from './meshes/CreatureMesh.svelte';
+	import HumanoidMesh from './meshes/HumanoidMesh.svelte';
 	import WorldItemMesh from './meshes/WorldItemMesh.svelte';
 	import type { EntitySnapshot } from './types';
 
@@ -18,6 +20,8 @@
 		isPendingTarget?: boolean;
 		isAttackTarget?: boolean;
 		lastHit?: { damage: number; seq: number };
+		lastAttack?: { seq: number };
+		apiBaseUrl?: string;
 		interactive?: boolean;
 		hideAuthoredShells?: boolean;
 		onInteract?: () => void;
@@ -32,6 +36,8 @@
 		isPendingTarget = false,
 		isAttackTarget = false,
 		lastHit,
+		lastAttack,
+		apiBaseUrl,
 		interactive = false,
 		hideAuthoredShells = false,
 		onInteract = () => {},
@@ -45,6 +51,8 @@
 	let doorInitialized = false;
 	let deadElapsed = 0;
 	let isSinking = $state(false);
+	let moveSpeed = $state(0);
+	const prevPos = new THREE.Vector3();
 
 	const CORPSE_REST_SECONDS = 5;
 	const CORPSE_SINK_SECONDS = 2;
@@ -53,6 +61,7 @@
 	const targetQuat = new THREE.Quaternion();
 	let targetDoorAngle = $derived(entity.door?.is_open ? -Math.PI * 0.47 : 0);
 	let meta = $derived(getEntityVisualMeta(entity, isLocalPlayer));
+	let characterModel = $derived(resolveCharacterModel(entity, isLocalPlayer, apiBaseUrl));
 	let hideShell = $derived(shouldHideProceduralShell(entity, meta, hideAuthoredShells));
 	let showNameplate = $derived(
 		meta.showBaseNameplate && !(entity.kind === 'creature' && isSinking)
@@ -64,6 +73,7 @@
 		if (group && !initialized) {
 			group.position.copy(targetPos);
 			group.quaternion.copy(targetQuat);
+			prevPos.copy(targetPos);
 			initialized = true;
 		}
 		if (doorPivot && !doorInitialized) {
@@ -78,11 +88,24 @@
 			if (!initialized) {
 				group.position.copy(targetPos);
 				group.quaternion.copy(targetQuat);
+				prevPos.copy(targetPos);
 				initialized = true;
 			} else {
 				const alpha = 1 - Math.exp(-15 * delta);
+				prevPos.copy(group.position);
 				group.position.lerp(targetPos, alpha);
 				group.quaternion.slerp(targetQuat, alpha);
+				if (delta > 1e-4) {
+					const instSpeed = Math.hypot(
+						group.position.x - prevPos.x,
+						group.position.z - prevPos.z
+					) / delta;
+					const smooth = 1 - Math.exp(-10 * delta);
+					const nextSpeed = moveSpeed + (instSpeed - moveSpeed) * smooth;
+					if (Math.abs(nextSpeed - moveSpeed) > 0.04 || (nextSpeed < 0.05 && moveSpeed !== 0)) {
+						moveSpeed = nextSpeed < 0.05 ? 0 : nextSpeed;
+					}
+				}
 			}
 		}
 
@@ -121,25 +144,17 @@
 </script>
 
 {#snippet meshes()}
-	{#if entity.kind === 'player' || entity.kind === 'npc'}
-		<T.Group
-			position.y={meta.isEntityDead ? 0.5 : 0}
-			rotation.z={meta.isEntityDead ? Math.PI / 2 : 0}
-		>
-			<!-- Stacked cubes: body + head + front visor (+Z) -->
-			<T.Mesh position.y={0.6} castShadow receiveShadow>
-				<T.BoxGeometry args={[1, 1.2, 1]} />
-				<T.MeshStandardMaterial color={meta.bodyColor} roughness={0.6} />
-			</T.Mesh>
-			<T.Mesh position.y={1.525} castShadow receiveShadow>
-				<T.BoxGeometry args={[0.65, 0.65, 0.65]} />
-				<T.MeshStandardMaterial color={meta.headColor} roughness={0.5} />
-			</T.Mesh>
-			<T.Mesh position={[0, 1.55, 0.35]}>
-				<T.BoxGeometry args={[0.35, 0.14, 0.12]} />
-				<T.MeshStandardMaterial color="#f8fafc" roughness={0.3} />
-			</T.Mesh>
-		</T.Group>
+	{#if (entity.kind === 'player' || entity.kind === 'npc') && characterModel}
+		<HumanoidMesh
+			entityId={entity.id}
+			modelSpec={characterModel}
+			isDead={meta.isEntityDead}
+			{moveSpeed}
+			{lastHit}
+			{lastAttack}
+			fallbackBodyColor={meta.bodyColor}
+			fallbackHeadColor={meta.headColor}
+		/>
 	{:else if entity.kind === 'creature'}
 		<CreatureMesh variant={meta.creatureVariant} isDead={meta.isEntityDead} bind:creatureGroup />
 	{:else if entity.kind === 'item' || meta.isLootBag}

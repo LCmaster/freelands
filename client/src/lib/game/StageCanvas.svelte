@@ -10,6 +10,8 @@
 		localEntityId: string;
 		attackTargetId?: string;
 		recentHits?: Record<string, { damage: number; seq: number }>;
+		recentAttacks?: Record<string, { seq: number }>;
+		apiBaseUrl?: string;
 		stageSize?: number;
 		stageId?: string;
 		stageConfig?: StagePresentationConfig;
@@ -23,6 +25,8 @@
 		localEntityId,
 		attackTargetId = '',
 		recentHits = {},
+		recentAttacks = {},
+		apiBaseUrl,
 		stageSize = 40,
 		stageId = '',
 		stageConfig,
@@ -47,6 +51,8 @@
 			{localEntityId}
 			{attackTargetId}
 			{recentHits}
+			{recentAttacks}
+			{apiBaseUrl}
 			{stageSize}
 			{stageId}
 			{stageConfig}

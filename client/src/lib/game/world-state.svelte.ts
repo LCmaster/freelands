@@ -58,6 +58,8 @@ export class WorldController {
 	deathSubtitle = $state('');
 	attackTargetId = $state('');
 	recentHits = $state<Record<string, { damage: number; seq: number }>>({});
+	recentAttacks = $state<Record<string, { seq: number }>>({});
+	readonly apiBaseUrl = PUBLIC_API_URL;
 	shopOpen = $state(false);
 	shopMerchantName = $state('Shop Keeper');
 	shopGreeting = $state('');
@@ -183,6 +185,7 @@ export class WorldController {
 		this.localEntityId = '';
 		this.attackTargetId = '';
 		this.recentHits = {};
+		this.recentAttacks = {};
 		this.tick = 0;
 		this.isDead = false;
 		this.shopOpen = false;
@@ -544,6 +547,7 @@ export class WorldController {
 		this.progressionFeedback = '';
 		this.attackTargetId = '';
 		this.recentHits = {};
+		this.recentAttacks = {};
 		this.localStamina = undefined;
 		this.localFocus = undefined;
 		this.techniqueCooldownDeadlines = {};
@@ -666,6 +670,12 @@ export class WorldController {
 					...this.recentHits,
 					[msg.payload.target_id]: { damage: msg.payload.damage, seq: this.nextHitSeq++ }
 				};
+				if (msg.payload.attacker_id) {
+					this.recentAttacks = {
+						...this.recentAttacks,
+						[msg.payload.attacker_id]: { seq: this.nextHitSeq++ }
+					};
+				}
 				if (this.localEntityId && msg.payload.attacker_id === this.localEntityId) {
 					this.addLog(
 						'system',

@@ -31,6 +31,8 @@
 		localEntityId: string;
 		attackTargetId?: string;
 		recentHits?: Record<string, { damage: number; seq: number }>;
+		recentAttacks?: Record<string, { seq: number }>;
+		apiBaseUrl?: string;
 		stageSize: number;
 		stageId?: string;
 		stageConfig?: StagePresentationConfig;
@@ -45,6 +47,8 @@
 		localEntityId,
 		attackTargetId = '',
 		recentHits = {},
+		recentAttacks = {},
+		apiBaseUrl,
 		stageSize,
 		stageId = '',
 		stageConfig,
@@ -530,6 +534,8 @@
 		isPendingTarget={entity.id === pendingTargetId}
 		isAttackTarget={entity.id === attackTargetId}
 		lastHit={recentHits[entity.id]}
+		lastAttack={recentAttacks[entity.id]}
+		{apiBaseUrl}
 		{interactive}
 		hideAuthoredShells={activeConfig.hideAuthoredShells}
 		onInteract={() => handleEntityInteract(entity)}

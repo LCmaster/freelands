@@ -136,7 +136,7 @@ export function getEntityVisualMeta(
 						? 2.1
 						: entity.kind === 'creature'
 							? 1.85
-							: 2.9;
+							: 2.35;
 
 	const promptY = isLootBag
 		? 0.95
