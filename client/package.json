@@ -52,8 +52,6 @@
 	"dependencies": {
 		"@fontsource/cinzel": "^5.3.1",
 		"@fontsource/inter": "^5.3.1",
-		"@threlte/core": "^8.7.0",
-		"@threlte/extras": "^9.23.1",
 		"three": "^0.187.0"
 	}
 }

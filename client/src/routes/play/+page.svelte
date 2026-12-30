@@ -7,17 +7,48 @@
 	import InventoryPanel from '#lib/components/play/InventoryPanel.svelte';
 	import KnowledgeAtlasModal from '#lib/components/knowledge/KnowledgeAtlasModal.svelte';
 	import LootPanel from '#lib/components/play/LootPanel.svelte';
+	import PerfOverlay from '#lib/components/play/PerfOverlay.svelte';
 	import PlayHud from '#lib/components/play/PlayHud.svelte';
 	import QuestLogPanel from '#lib/components/play/QuestLogPanel.svelte';
 	import ShopPanel from '#lib/components/play/ShopPanel.svelte';
 	import StageChat from '#lib/components/play/StageChat.svelte';
 	import TechniqueBar from '#lib/components/play/TechniqueBar.svelte';
 	import ProtectedRouteGuard from '#lib/components/ui/ProtectedRouteGuard.svelte';
+	import type { PerfStatsSnapshot } from '#lib/game/engine/perf-stats.ts';
+	import {
+		DEFAULT_GRAPHICS_QUALITY,
+		GRAPHICS_QUALITY_ORDER,
+		loadGraphicsQuality,
+		saveGraphicsQuality,
+		type GraphicsQuality
+	} from '#lib/game/graphics-settings.ts';
 	import StageCanvas from '#lib/game/StageCanvas.svelte';
 	import { STAGE_SIZE, WorldController } from '#lib/game/world-state.svelte.ts';
 	import type { TechniqueDefSnapshot } from '#lib/protocol/index.ts';
 
 	const world = new WorldController();
+	let graphicsQuality = $state<GraphicsQuality>(DEFAULT_GRAPHICS_QUALITY);
+	let perfOpen = $state(false);
+	let perfStats = $state<PerfStatsSnapshot | null>(null);
+
+	function setQuality(next: GraphicsQuality) {
+		graphicsQuality = next;
+		saveGraphicsQuality(next);
+	}
+
+	function cycleQuality() {
+		const idx = GRAPHICS_QUALITY_ORDER.indexOf(graphicsQuality);
+		setQuality(GRAPHICS_QUALITY_ORDER[(idx + 1) % GRAPHICS_QUALITY_ORDER.length]);
+	}
+
+	function handleWindowKeyDown(event: KeyboardEvent) {
+		if (event.key === 'F3') {
+			event.preventDefault();
+			perfOpen = !perfOpen;
+			return;
+		}
+		world.handleKeyDown(event);
+	}
 
 	let techniquesById = $derived.by(() => {
 		const map: Record<string, TechniqueDefSnapshot> = {};
@@ -28,6 +59,7 @@
 	});
 
 	onMount(() => {
+		graphicsQuality = loadGraphicsQuality();
 		world.init();
 	});
 
@@ -36,7 +68,7 @@
 	});
 </script>
 
-<svelte:window onkeydown={world.handleKeyDown} />
+<svelte:window onkeydown={handleWindowKeyDown} />
 
 <svelte:head>
 	<title>{world.stageName ? `${world.stageName} · Freelands` : 'Play · Freelands'}</title>
@@ -56,8 +88,12 @@
 				stageId={world.stageId}
 				stageConfig={world.stageConfig}
 				interactive={world.status === 'in_stage' && !world.isDead && !world.knowledgeOpen}
+				{graphicsQuality}
 				onMove={world.move}
 				onInteract={world.interact}
+				onPerfStats={(s) => {
+					if (perfOpen) perfStats = s;
+				}}
 			/>
 
 			<PlayHud
@@ -75,8 +111,20 @@
 				questCount={world.activeQuestCount}
 				questLogOpen={world.questLogOpen}
 				onToggleQuestLog={world.toggleQuestLog}
+				{graphicsQuality}
+				onCycleQuality={cycleQuality}
+				{perfOpen}
+				onTogglePerf={() => (perfOpen = !perfOpen)}
 				onReturnToLobby={world.returnToLobby}
 				onLogout={() => void world.logout()}
+			/>
+
+			<PerfOverlay
+				open={perfOpen}
+				stats={perfStats}
+				quality={graphicsQuality}
+				onSelectQuality={setQuality}
+				onClose={() => (perfOpen = false)}
 			/>
 
 			<ShopPanel

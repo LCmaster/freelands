@@ -21,6 +21,23 @@ export interface LoadedStageVisual {
 const MIN_WALKABLE_NORMAL_Y = 0.45;
 const DEDICATED_WALKABLE_NAMES = new Set(['VIS_Terrain_Hillside', 'VIS_Walkable_Stairs']);
 const TERRAIN_MESH_NAME = 'VIS_Terrain_Hillside';
+const MERGED_MESH_PREFIX = 'VIS_Merged_';
+const HERO_SHADOW_CAST_NAMES = new Set([
+	'VIS_Walkable_Stairs',
+	'VIS_Merged_MI_Plaster',
+	'VIS_Merged_MI_UnevenBrick',
+	'VIS_Merged_MI_Brick',
+	'VIS_Merged_MI_RockTrim',
+	'VIS_Merged_MI_RoundTiles',
+	'VIS_Merged_MI_RoundTiles_SlateBlue',
+	'VIS_Merged_MI_WoodTrim',
+	'VIS_Merged_MI_WoodTrim_Wear',
+	'VIS_Merged_MI_WindowGlass',
+	'VIS_Merged_MI_MetalOrnaments',
+	'VIS_Merged_Bark_NormalTree',
+	'VIS_Merged_Bark_TwistedTree'
+]);
+
 const noopRaycast = () => {};
 
 function hasNamedAncestor(object: THREE.Object3D, names: Set<string>): boolean {
@@ -39,6 +56,67 @@ function isTerrainMesh(object: THREE.Object3D): boolean {
 		cur = cur.parent;
 	}
 	return false;
+}
+
+function hasMergedOutdoorMeshes(root: THREE.Object3D): boolean {
+	let found = false;
+	root.traverse((node) => {
+		if (!found && node.name.startsWith(MERGED_MESH_PREFIX)) {
+			found = true;
+		}
+	});
+	return found;
+}
+
+export function collectWalkableTargets(root: THREE.Group): THREE.Object3D[] {
+	let hasDedicated = false;
+	for (const name of DEDICATED_WALKABLE_NAMES) {
+		if (root.getObjectByName(name)) {
+			hasDedicated = true;
+			break;
+		}
+	}
+
+	const targets: THREE.Object3D[] = [];
+	root.traverse((node) => {
+		if (!(node instanceof THREE.Mesh)) return;
+		if (hasDedicated) {
+			if (hasNamedAncestor(node, DEDICATED_WALKABLE_NAMES)) {
+				targets.push(node);
+			}
+		} else if (!isWaterMeshObject(node)) {
+			targets.push(node);
+		}
+	});
+	return targets;
+}
+
+export function applyStageShadowPolicy(
+	root: THREE.Group,
+	shadowsEnabled: boolean,
+	castEnvironmentProps: boolean
+): void {
+	const isMergedStage = hasMergedOutdoorMeshes(root);
+
+	root.traverse((node) => {
+		if (!(node instanceof THREE.Mesh)) return;
+		if (!shadowsEnabled) {
+			node.castShadow = false;
+			node.receiveShadow = false;
+			return;
+		}
+
+		const isWater = isWaterMeshObject(node);
+		node.receiveShadow = !isWater;
+
+		if (isWater || isTerrainMesh(node)) {
+			node.castShadow = false;
+		} else if (castEnvironmentProps || !isMergedStage) {
+			node.castShadow = true;
+		} else {
+			node.castShadow = hasNamedAncestor(node, HERO_SHADOW_CAST_NAMES);
+		}
+	});
 }
 
 const loader = new GLTFLoader();
@@ -82,7 +160,7 @@ function collectStatsAndConfigure(root: THREE.Group): StageVisualStats {
 	root.traverse((node) => {
 		if (node instanceof THREE.Mesh) {
 			meshCount++;
-			node.receiveShadow = true;
+			node.receiveShadow = !isWaterMeshObject(node);
 			node.castShadow = !isWaterMeshObject(node) && !isTerrainMesh(node);
 			if (hasDedicatedWalkableMeshes && !hasNamedAncestor(node, DEDICATED_WALKABLE_NAMES)) {
 				node.raycast = noopRaycast;
