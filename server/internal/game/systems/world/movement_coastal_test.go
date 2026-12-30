@@ -47,9 +47,9 @@ func TestMovementCoastalMultiTierAndObstacles(t *testing.T) {
 		t.Fatal("AddPlayer failed")
 	}
 
-	// Walk from Tier 2 default spawn (0, 3, -0.5) up Grand Stairs to Hall of Contemplation entrance (8.8, 6, -24.5).
+	// Walk from Tier 2 default spawn (0, 3, -0.5) up Sanctuary Stairs to Hall of Contemplation entrance (0, 6, -28.0).
 	tier3Y := 6.0
-	if err := move.Move(s, eid, 8.8, -24.5, &tier3Y); err != nil {
+	if err := move.Move(s, eid, 0.0, -28.0, &tier3Y); err != nil {
 		t.Fatalf("Move to Tier 3 failed: %v", err)
 	}
 	for range 300 {
@@ -59,13 +59,13 @@ func TestMovementCoastalMultiTierAndObstacles(t *testing.T) {
 	if math.Abs(tr.Position.Y-6.0) > 0.05 {
 		t.Fatalf("expected player on Tier 3 (Y=6.0), got pos=%+v", tr.Position)
 	}
-	if math.Hypot(tr.Position.X-8.8, tr.Position.Z-(-24.5)) > 0.5 {
+	if math.Hypot(tr.Position.X-0.0, tr.Position.Z-(-28.0)) > 0.5 {
 		t.Fatalf("expected player near Hall entrance, got pos=%+v", tr.Position)
 	}
 
-	// Click inside The Inn within the 3m snap radius: should snap to nearest walkable porch/doorway cell and NOT clip inside.
+	// Click inside The Inn within the snap radius: should snap to nearest walkable porch/doorway cell and NOT clip inside.
 	innY := 3.0
-	if err := move.Move(s, eid, -17.8, -11.5, &innY); err != nil {
+	if err := move.Move(s, eid, -16.5, -8.5, &innY); err != nil {
 		t.Fatalf("Move targeting inside Inn wall should snap to walkable doorway/porch, got err=%v", err)
 	}
 	for range 400 {
@@ -80,20 +80,23 @@ func TestMovementCoastalMultiTierAndObstacles(t *testing.T) {
 		t.Fatalf("expected player back on Tier 2 (Y=3.0), got %+v", tr.Position)
 	}
 
-	// Walk all the way down Central Stairs to Town Guard on Tier 1 and then out onto Harbor Pier.
-	pierY := -0.4
-	if err := move.Move(s, eid, -8.1, 36.0, &pierY); err != nil {
-		t.Fatalf("Move to Harbor Pier failed: %v", err)
+	// Walk all the way down Central Stairs to Tier 1 East Forest Gate inside (36.5, 0, -2.0).
+	tier1Y := 0.0
+	if err := move.Move(s, eid, 36.5, -2.0, &tier1Y); err != nil {
+		t.Fatalf("Move to East Forest Gate inside failed: %v", err)
 	}
 	for range 600 {
 		move.Tick(s, 0.05)
 		cur, _ := ecs.Get[spatial.Transform](s.ECS, eid)
 		if blocked, _ := s.Collision.CheckCylinder(cur.Position, spatial.DefaultActorRadius, spatial.DefaultActorHeight); blocked {
-			t.Fatalf("player clipped into static collider en route to pier at %+v", cur.Position)
+			t.Fatalf("player clipped into static collider en route to East Forest Gate at %+v", cur.Position)
 		}
 	}
 	tr, _ = ecs.Get[spatial.Transform](s.ECS, eid)
-	if tr.Position.Y > -0.2 {
-		t.Fatalf("expected player on Harbor Pier (Y <= -0.2), got %+v", tr.Position)
+	if math.Abs(tr.Position.Y-0.0) > 0.05 {
+		t.Fatalf("expected player on Tier 1 (Y=0.0), got %+v", tr.Position)
+	}
+	if math.Hypot(tr.Position.X-36.5, tr.Position.Z-(-2.0)) > 0.75 {
+		t.Fatalf("expected player near East Forest Gate inside, got pos=%+v", tr.Position)
 	}
 }

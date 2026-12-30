@@ -322,7 +322,7 @@ func TestInnkeeperConsumablesBuyUseCooldownAndPersistence(t *testing.T) {
 	inn := g.findStageBySlug("inn")
 
 	innkeeperID := uuid.MustParse("22222222-0000-4000-8000-000000000002")
-	ecs.Set(inn.ECS, sess.player.EntityID, spatial.NewTransform(spatial.Vec3{X: 10, Z: 7.5}))
+	ecs.Set(inn.ECS, sess.player.EntityID, spatial.NewTransform(spatial.Vec3{X: 0.9, Z: -4.8}))
 
 	bus.Publish(gameevents.MerchantOpenRequested{SessionID: sid, CorrelationID: "open-inn", TargetID: innkeeperID})
 	g.step(0.05)

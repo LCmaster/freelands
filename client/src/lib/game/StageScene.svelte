@@ -1,10 +1,16 @@
 <script lang="ts">
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import { interactivity, OrbitControls, type IntersectionEvent } from '@threlte/extras';
+	import { onDestroy } from 'svelte';
 	import * as THREE from 'three';
 	import type { OrbitControls as ThreeOrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+	import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+	import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+	import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+	import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 	import AuthoredStageEnvironment from './AuthoredStageEnvironment.svelte';
 	import { ApproachController, distanceXZ } from './approach';
+	import { createSkyEnvironmentTexture, type SkyEnvironmentHandle } from './stage-postprocessing';
 	import {
 		getEntityActions,
 		resolveEntityLeftClick,
@@ -50,7 +56,7 @@
 
 	interactivity();
 
-	const { scene, size } = useThrelte();
+	const { scene, size, renderer, camera, autoRender, renderStage } = useThrelte();
 
 	let activeConfig = $derived<StagePresentationConfig>(
 		stageConfig ?? {
@@ -79,9 +85,139 @@
 	let shadowSize = $derived<[number, number]>(
 		activeConfig.visualAssetUrl ? [2048, 2048] : [1024, 1024]
 	);
+	let lighting = $derived(activeConfig.lighting);
+	let atmosphere = $derived(activeConfig.atmosphere);
+	let directionalOffset = $derived<[number, number, number]>(
+		lighting?.directionalOffset ?? [20, 45, 15]
+	);
+
+	let envHandle: SkyEnvironmentHandle | null = null;
+	let composer: EffectComposer | null = null;
+	let composerRT: THREE.WebGLRenderTarget | null = null;
+	let renderPass: RenderPass | null = null;
+	let bloomPass: UnrealBloomPass | null = null;
+	let bloomActive = $state(false);
+
+	function disposeEnv() {
+		if (envHandle) {
+			if (scene.environment === envHandle.texture) {
+				scene.environment = null;
+			}
+			envHandle.dispose();
+			envHandle = null;
+		}
+	}
+
+	function disposeComposer() {
+		if (composer) {
+			composer.dispose();
+			composer = null;
+		}
+		if (composerRT) {
+			composerRT.dispose();
+			composerRT = null;
+		}
+		renderPass = null;
+		bloomPass = null;
+		bloomActive = false;
+		autoRender.set(true);
+	}
 
 	$effect(() => {
 		scene.background = new THREE.Color(activeConfig.backgroundColor);
+	});
+
+	$effect(() => {
+		renderer.outputColorSpace = THREE.SRGBColorSpace;
+		renderer.toneMapping = THREE.ACESFilmicToneMapping;
+		renderer.toneMappingExposure = atmosphere?.toneMappingExposure ?? 1.0;
+	});
+
+	$effect(() => {
+		const fogCfg = atmosphere?.fog;
+		scene.fog = fogCfg ? new THREE.Fog(fogCfg.color, fogCfg.near, fogCfg.far) : null;
+	});
+
+	$effect(() => {
+		const envIntensity = atmosphere?.environmentIntensity ?? 0;
+		const skyCol = lighting?.hemisphereSky ?? '#cbe6ff';
+		const horizonCol = atmosphere?.fog?.color ?? activeConfig.backgroundColor;
+		const groundCol = lighting?.hemisphereGround ?? '#4d7c0f';
+
+		disposeEnv();
+		if (envIntensity > 0 && renderer.getContext()) {
+			envHandle = createSkyEnvironmentTexture(renderer, skyCol, horizonCol, groundCol);
+			scene.environment = envHandle.texture;
+			scene.environmentIntensity = envIntensity;
+		} else {
+			scene.environment = null;
+			scene.environmentIntensity = 0;
+		}
+
+		return () => {
+			disposeEnv();
+		};
+	});
+
+	$effect(() => {
+		const bloomCfg = atmosphere?.bloom;
+		if (!bloomCfg?.enabled || !renderer.getContext()) {
+			disposeComposer();
+			return;
+		}
+
+		const w = Math.max(1, $size.width);
+		const h = Math.max(1, $size.height);
+		const pr = renderer.getPixelRatio();
+
+		if (!composer) {
+			composerRT = new THREE.WebGLRenderTarget(Math.floor(w * pr), Math.floor(h * pr), {
+				type: THREE.HalfFloatType,
+				samples: 4
+			});
+			composer = new EffectComposer(renderer, composerRT);
+			composer.setPixelRatio(pr);
+			composer.setSize(w, h);
+
+			renderPass = new RenderPass(scene, camera.current);
+			bloomPass = new UnrealBloomPass(
+				new THREE.Vector2(w, h),
+				bloomCfg.strength,
+				bloomCfg.radius,
+				bloomCfg.threshold
+			);
+			const outputPass = new OutputPass();
+
+			composer.addPass(renderPass);
+			composer.addPass(bloomPass);
+			composer.addPass(outputPass);
+			bloomActive = true;
+			autoRender.set(false);
+		} else {
+			composer.setPixelRatio(pr);
+			composer.setSize(w, h);
+			if (bloomPass) {
+				bloomPass.strength = bloomCfg.strength;
+				bloomPass.radius = bloomCfg.radius;
+				bloomPass.threshold = bloomCfg.threshold;
+				bloomPass.setSize(w, h);
+			}
+		}
+	});
+
+	useTask(
+		() => {
+			if (!bloomActive || !composer || !renderPass) return;
+			renderPass.camera = camera.current;
+			composer.render();
+		},
+		{ stage: renderStage, autoInvalidate: false }
+	);
+
+	onDestroy(() => {
+		disposeComposer();
+		disposeEnv();
+		scene.fog = null;
 	});
 
 	let cameraRef: THREE.OrthographicCamera | undefined = $state();
@@ -318,11 +454,22 @@
 	/>
 </T.OrthographicCamera>
 
-<T.HemisphereLight args={['#f8fafc', '#4d7c0f', 0.9]} />
+<T.HemisphereLight
+	args={[
+		lighting?.hemisphereSky ?? '#f8fafc',
+		lighting?.hemisphereGround ?? '#4d7c0f',
+		lighting?.hemisphereIntensity ?? 0.9
+	]}
+/>
 
 <T.DirectionalLight
-	position={[center.x + 20, 45, center.z + 15]}
-	intensity={1.15}
+	position={[
+		center.x + directionalOffset[0],
+		directionalOffset[1],
+		center.z + directionalOffset[2]
+	]}
+	color={lighting?.directionalColor ?? '#ffffff'}
+	intensity={lighting?.directionalIntensity ?? 1.15}
 	castShadow
 	shadow.mapSize={shadowSize}
 	shadow.bias={activeConfig.visualAssetUrl ? -0.0005 : 0}
@@ -332,10 +479,21 @@
 	shadow.camera.bottom={-activeConfig.camera.shadowExtent}
 />
 
+{#each lighting?.pointLights ?? [] as light, i (i)}
+	<T.PointLight
+		position={light.position}
+		color={light.color}
+		intensity={light.intensity}
+		distance={light.distance ?? 16}
+		decay={light.decay ?? 1.5}
+	/>
+{/each}
+
 {#if activeConfig.visualAssetUrl}
 	<AuthoredStageEnvironment
 		visualAssetUrl={activeConfig.visualAssetUrl}
 		{interactive}
+		fog={atmosphere?.fog}
 		onGroundClick={dispatchGroundMove}
 	/>
 {:else}

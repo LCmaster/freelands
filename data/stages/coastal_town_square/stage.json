@@ -4,14 +4,48 @@
   "slug": "coastal_town_square",
   "name": "Coastal Town Square",
   "bounds": {
-    "min_x": -48.0,
-    "max_x": 128.0,
-    "min_z": -88.0,
-    "max_z": 96.0
+    "min_x": -25.5,
+    "max_x": 39.5,
+    "min_z": -41.5,
+    "max_z": 21.5
   },
   "visual_asset": "/api/stages/coastal_town_square/visual.glb",
   "collision_asset": "collision.glb",
   "traversal_asset": "traversal.glb",
+  "traversal_seams": [
+    {
+      "source": "TRV_Tier1_Ground",
+      "destination": "TRV_Stairs_Central"
+    },
+    {
+      "source": "TRV_Stairs_Central",
+      "destination": "TRV_Tier2_Plaza"
+    },
+    {
+      "source": "TRV_Tier1_Ground",
+      "destination": "TRV_Stairs_West"
+    },
+    {
+      "source": "TRV_Stairs_West",
+      "destination": "TRV_Tier2_Plaza"
+    },
+    {
+      "source": "TRV_Tier1_Ground",
+      "destination": "TRV_Stairs_East"
+    },
+    {
+      "source": "TRV_Stairs_East",
+      "destination": "TRV_Tier2_Plaza"
+    },
+    {
+      "source": "TRV_Tier2_Plaza",
+      "destination": "TRV_Stairs_Sanctuary"
+    },
+    {
+      "source": "TRV_Stairs_Sanctuary",
+      "destination": "TRV_Tier3_Sanctuary"
+    }
+  ],
   "points_of_interest": {
     "plaza_well_south": {
       "position": { "x": 0.0, "y": 3.0, "z": -0.5 },
@@ -23,7 +57,7 @@
       "dwell_max": "12s"
     },
     "plaza_notice_board": {
-      "position": { "x": 3.8, "y": 3.0, "z": -3.2 },
+      "position": { "x": 4.5, "y": 3.0, "z": -2.4 },
       "facing_yaw": -90,
       "tags": ["plaza", "civic"],
       "capacity": 2,
@@ -32,8 +66,8 @@
       "dwell_max": "14s"
     },
     "inn_porch": {
-      "position": { "x": -14.6, "y": 3.0, "z": -7.6 },
-      "facing_yaw": -156,
+      "position": { "x": -16.5, "y": 3.0, "z": -4.8 },
+      "facing_yaw": 0,
       "tags": ["plaza", "inn"],
       "capacity": 2,
       "scatter_radius": 1.2,
@@ -41,16 +75,16 @@
       "dwell_max": "11s"
     },
     "outfitter_front": {
-      "position": { "x": 15.0, "y": 3.0, "z": -5.2 },
-      "facing_yaw": 160,
+      "position": { "x": 7.8, "y": 3.0, "z": -4.0 },
+      "facing_yaw": 90,
       "tags": ["plaza", "civic"],
       "capacity": 2,
       "scatter_radius": 1.2,
       "dwell_min": "4s",
       "dwell_max": "10s"
     },
-    "westcliff_courtyard": {
-      "position": { "x": -30.0, "y": 3.0, "z": -44.0 },
+    "west_cottage_lane": {
+      "position": { "x": -18.0, "y": 3.0, "z": -18.0 },
       "facing_yaw": 90,
       "tags": ["residential", "plaza"],
       "capacity": 2,
@@ -59,16 +93,25 @@
       "dwell_max": "14s"
     },
     "east_residential_terrace": {
-      "position": { "x": 55.0, "y": 3.0, "z": -31.0 },
-      "facing_yaw": -90,
+      "position": { "x": 26.0, "y": 3.0, "z": -15.8 },
+      "facing_yaw": 180,
       "tags": ["residential"],
       "capacity": 2,
       "scatter_radius": 1.3,
       "dwell_min": "6s",
       "dwell_max": "12s"
     },
+    "apothecary_front": {
+      "position": { "x": 14.0, "y": 3.0, "z": -11.5 },
+      "facing_yaw": 180,
+      "tags": ["plaza", "civic"],
+      "capacity": 2,
+      "scatter_radius": 1.2,
+      "dwell_min": "5s",
+      "dwell_max": "11s"
+    },
     "hall_steps_top": {
-      "position": { "x": 8.8, "y": 6.0, "z": -24.5 },
+      "position": { "x": 0.0, "y": 6.0, "z": -24.5 },
       "facing_yaw": 0,
       "tags": ["terrace", "civic", "guard"],
       "capacity": 2,
@@ -76,36 +119,45 @@
       "dwell_min": "6s",
       "dwell_max": "12s"
     },
-    "orchard_green": {
-      "position": { "x": 46.0, "y": 6.0, "z": -67.0 },
-      "facing_yaw": 180,
+    "sanctuary_west_garden": {
+      "position": { "x": -9.5, "y": 6.0, "z": -26.0 },
+      "facing_yaw": 90,
       "tags": ["terrace", "residential"],
-      "capacity": 3,
-      "scatter_radius": 1.5,
+      "capacity": 2,
+      "scatter_radius": 1.3,
       "dwell_min": "7s",
-      "dwell_max": "15s"
+      "dwell_max": "14s"
+    },
+    "sanctuary_east_garden": {
+      "position": { "x": 9.5, "y": 6.0, "z": -26.0 },
+      "facing_yaw": -90,
+      "tags": ["terrace", "residential"],
+      "capacity": 2,
+      "scatter_radius": 1.3,
+      "dwell_min": "7s",
+      "dwell_max": "14s"
     },
     "harbor_gate_inside": {
-      "position": { "x": -4.8, "y": 0.0, "z": 19.0 },
-      "facing_yaw": 180,
+      "position": { "x": -3.5, "y": 0.0, "z": 18.5 },
+      "facing_yaw": 0,
       "tags": ["gate", "guard", "harbor"],
       "capacity": 2,
       "scatter_radius": 1.2,
       "dwell_min": "6s",
       "dwell_max": "12s"
     },
-    "lower_ward_promenade": {
-      "position": { "x": 17.0, "y": 0.0, "z": 29.5 },
+    "harbor_avenue_east": {
+      "position": { "x": 3.5, "y": 0.0, "z": 14.5 },
       "facing_yaw": 0,
-      "tags": ["market", "harbor"],
+      "tags": ["harbor", "market"],
       "capacity": 2,
       "scatter_radius": 1.3,
       "dwell_min": "5s",
       "dwell_max": "10s"
     },
     "market_square_center": {
-      "position": { "x": 58.0, "y": 0.0, "z": -1.0 },
-      "facing_yaw": -90,
+      "position": { "x": 12.5, "y": 0.0, "z": 11.5 },
+      "facing_yaw": 0,
       "tags": ["market", "craft"],
       "capacity": 3,
       "scatter_radius": 1.5,
@@ -113,7 +165,7 @@
       "dwell_max": "12s"
     },
     "blacksmith_yard": {
-      "position": { "x": 36.5, "y": 0.0, "z": 5.2 },
+      "position": { "x": 21.5, "y": 0.0, "z": 13.2 },
       "facing_yaw": 0,
       "tags": ["craft", "market"],
       "capacity": 2,
@@ -122,39 +174,12 @@
       "dwell_max": "12s"
     },
     "east_forest_gate_inside": {
-      "position": { "x": 83.0, "y": 0.0, "z": 18.0 },
-      "facing_yaw": 90,
+      "position": { "x": 36.5, "y": 0.0, "z": -2.0 },
+      "facing_yaw": -90,
       "tags": ["gate", "guard"],
       "capacity": 2,
       "scatter_radius": 1.2,
       "dwell_min": "6s",
-      "dwell_max": "12s"
-    },
-    "harbor_square": {
-      "position": { "x": 8.0, "y": -0.4, "z": 51.0 },
-      "facing_yaw": 0,
-      "tags": ["harbor", "market"],
-      "capacity": 3,
-      "scatter_radius": 1.5,
-      "dwell_min": "5s",
-      "dwell_max": "12s"
-    },
-    "central_wharf": {
-      "position": { "x": 10.5, "y": -0.4, "z": 92.0 },
-      "facing_yaw": 0,
-      "tags": ["harbor"],
-      "capacity": 2,
-      "scatter_radius": 1.2,
-      "dwell_min": "5s",
-      "dwell_max": "12s"
-    },
-    "east_fishing_pier": {
-      "position": { "x": 47.5, "y": -0.4, "z": 80.0 },
-      "facing_yaw": 0,
-      "tags": ["harbor"],
-      "capacity": 2,
-      "scatter_radius": 1.2,
-      "dwell_min": "5s",
       "dwell_max": "12s"
     }
   },
@@ -171,7 +196,7 @@
       "mode": "loop",
       "stops": [
         { "poi_id": "harbor_gate_inside", "dwell_min": "4s", "dwell_max": "7s" },
-        { "poi_id": "lower_ward_promenade", "dwell_min": "3s", "dwell_max": "6s" },
+        { "poi_id": "harbor_avenue_east", "dwell_min": "3s", "dwell_max": "6s" },
         { "poi_id": "market_square_center", "dwell_min": "4s", "dwell_max": "8s" },
         { "poi_id": "east_forest_gate_inside", "dwell_min": "5s", "dwell_max": "9s" }
       ]
@@ -182,15 +207,15 @@
         { "poi_id": "plaza_well_south" },
         { "poi_id": "inn_porch" },
         { "poi_id": "market_square_center" },
-        { "poi_id": "harbor_square" }
+        { "poi_id": "harbor_avenue_east" }
       ]
     },
     "scholar_terrace_study": {
       "mode": "ping_pong",
       "stops": [
         { "poi_id": "hall_steps_top" },
-        { "poi_id": "east_residential_terrace" },
-        { "poi_id": "orchard_green" }
+        { "poi_id": "sanctuary_west_garden" },
+        { "poi_id": "east_residential_terrace" }
       ]
     }
   },
@@ -209,49 +234,49 @@
     },
     "north_gate": {
       "position": {
-        "x": 83.0,
+        "x": 36.5,
         "y": 0.0,
-        "z": 18.0
+        "z": -2.0
       },
       "rotation": {
         "x": 0,
-        "y": 90,
+        "y": -90,
         "z": 0
       }
     },
     "inn_entrance": {
       "position": {
-        "x": -14.6,
+        "x": -16.5,
         "y": 3.0,
-        "z": -7.6
+        "z": -4.8
       },
       "rotation": {
         "x": 0,
-        "y": -156,
+        "y": 0,
         "z": 0
       }
     },
     "outfitter_entrance": {
       "position": {
-        "x": 15.0,
+        "x": 7.8,
         "y": 3.0,
-        "z": -5.2
+        "z": -4.0
       },
       "rotation": {
         "x": 0,
-        "y": 160,
+        "y": -90,
         "z": 0
       }
     },
     "contemplation_hall_entrance": {
       "position": {
-        "x": 8.8,
+        "x": 0.0,
         "y": 6.0,
-        "z": -24.5
+        "z": -28.0
       },
       "rotation": {
         "x": 0,
-        "y": -180,
+        "y": 0,
         "z": 0
       }
     }
@@ -263,13 +288,13 @@
       "archetype_id": "/structures/buildings/inn/inn_building",
       "transform": {
         "position": {
-          "x": -19.17,
+          "x": -16.5,
           "y": 3.0,
-          "z": -13.23
+          "z": -11.0
         },
         "rotation": {
           "x": 0,
-          "y": 24,
+          "y": 0,
           "z": 0
         }
       }
@@ -281,9 +306,9 @@
       "parent_id": "11111111-0000-4000-8000-000000000002",
       "transform": {
         "position": {
-          "x": 1.6,
+          "x": 0.0,
           "y": 0.0,
-          "z": 3.28
+          "z": 4.2
         }
       },
       "components": {
@@ -304,13 +329,13 @@
       "archetype_id": "/structures/buildings/outfitter/outfitter_building",
       "transform": {
         "position": {
-          "x": 14.58,
+          "x": 14.0,
           "y": 3.0,
-          "z": -11.07
+          "z": -4.0
         },
         "rotation": {
           "x": 0,
-          "y": -20,
+          "y": 0,
           "z": 0
         }
       }
@@ -322,9 +347,14 @@
       "parent_id": "11111111-0000-4000-8000-000000000006",
       "transform": {
         "position": {
-          "x": 2.15,
+          "x": -4.2,
           "y": 0.0,
-          "z": 2.86
+          "z": 0.0
+        },
+        "rotation": {
+          "x": 0,
+          "y": -90,
+          "z": 0
         }
       },
       "components": {
@@ -345,9 +375,9 @@
       "archetype_id": "/structures/buildings/contemplation_hall/contemplation_hall_building",
       "transform": {
         "position": {
-          "x": 8.8,
+          "x": 0.0,
           "y": 6.0,
-          "z": -34.5
+          "z": -35.0
         },
         "rotation": {
           "x": 0,
@@ -365,7 +395,7 @@
         "position": {
           "x": 0.0,
           "y": 0.0,
-          "z": 6.77
+          "z": 4.2
         }
       },
       "components": {
@@ -386,9 +416,9 @@
       "archetype_id": "/structures/doors/wooden/inn_door",
       "transform": {
         "position": {
-          "x": 89.0,
+          "x": 39.2,
           "y": 0.0,
-          "z": 18.0
+          "z": -2.0
         },
         "rotation": {
           "x": 0,
@@ -400,7 +430,7 @@
         "interactable": {
           "action": "door.open",
           "label": "Enter The Town Skirt's Forest",
-          "range": 3.5
+          "range": 4.5
         },
         "portal": {
           "target_stage_id": "a83e9f21-6d42-4b87-9c31-2f5e8a71d604",
@@ -414,9 +444,9 @@
       "archetype_id": "/characters/humanoids/guards/town_guard",
       "transform": {
         "position": {
-          "x": -4.8,
+          "x": 3.2,
           "y": 0.0,
-          "z": 19.0
+          "z": 16.8
         },
         "rotation": {
           "x": 0,
@@ -443,9 +473,9 @@
       "archetype_id": "/characters/humanoids/informant/town_informant",
       "transform": {
         "position": {
-          "x": 3.8,
+          "x": 4.5,
           "y": 3.0,
-          "z": -3.2
+          "z": -2.4
         },
         "rotation": {
           "x": 0,
@@ -469,8 +499,8 @@
       "name": "East Gate Guard",
       "archetype_id": "/characters/humanoids/guards/town_guard",
       "transform": {
-        "position": { "x": 83.0, "y": 0.0, "z": 18.0 },
-        "rotation": { "x": 0, "y": 90, "z": 0 }
+        "position": { "x": 35.5, "y": 0.0, "z": -4.8 },
+        "rotation": { "x": 0, "y": -90, "z": 0 }
       },
       "components": {
         "movement": { "speed": 2.2 },
@@ -482,7 +512,7 @@
       "name": "Harbor Watchman",
       "archetype_id": "/characters/humanoids/guards/town_guard",
       "transform": {
-        "position": { "x": 8.0, "y": -0.4, "z": 51.0 },
+        "position": { "x": -3.5, "y": 0.0, "z": 18.5 },
         "rotation": { "x": 0, "y": 0, "z": 0 }
       },
       "components": {
@@ -495,7 +525,7 @@
       "name": "Townsfolk Stroller",
       "archetype_id": "/characters/humanoids/townsfolk/town_civilian",
       "transform": {
-        "position": { "x": 0.0, "y": 3.0, "z": -0.5 },
+        "position": { "x": -7.5, "y": 3.0, "z": -1.5 },
         "rotation": { "x": 0, "y": 0, "z": 0 }
       },
       "components": {
@@ -507,8 +537,8 @@
       "name": "Plaza Resident",
       "archetype_id": "/characters/humanoids/townsfolk/town_civilian",
       "transform": {
-        "position": { "x": -14.6, "y": 3.0, "z": -7.6 },
-        "rotation": { "x": 0, "y": -156, "z": 0 }
+        "position": { "x": 3.2, "y": 3.0, "z": -8.8 },
+        "rotation": { "x": 0, "y": 180, "z": 0 }
       },
       "components": {
         "npc_routine": { "mode": "patrol", "route_id": "civilian_plaza_market_loop" }
@@ -519,7 +549,7 @@
       "name": "Orchard Resident",
       "archetype_id": "/characters/humanoids/townsfolk/town_civilian",
       "transform": {
-        "position": { "x": 46.0, "y": 6.0, "z": -67.0 },
+        "position": { "x": 26.0, "y": 3.0, "z": -15.8 },
         "rotation": { "x": 0, "y": 180, "z": 0 }
       },
       "components": {
@@ -531,8 +561,8 @@
       "name": "Wandering Traveler",
       "archetype_id": "/characters/humanoids/townsfolk/town_traveler",
       "transform": {
-        "position": { "x": 15.0, "y": 3.0, "z": -5.2 },
-        "rotation": { "x": 0, "y": 160, "z": 0 }
+        "position": { "x": -12.0, "y": 0.0, "z": 13.0 },
+        "rotation": { "x": 0, "y": 90, "z": 0 }
       },
       "components": {
         "npc_routine": { "mode": "poi_roam", "allowed_tags": ["inn", "plaza", "harbor", "gate"] }
@@ -543,8 +573,8 @@
       "name": "Coastal Merchant",
       "archetype_id": "/characters/humanoids/townsfolk/market_merchant",
       "transform": {
-        "position": { "x": 58.0, "y": 0.0, "z": -1.0 },
-        "rotation": { "x": 0, "y": -90, "z": 0 }
+        "position": { "x": 12.5, "y": 0.0, "z": 11.5 },
+        "rotation": { "x": 0, "y": 0, "z": 0 }
       },
       "components": {
         "npc_routine": { "mode": "local_shift", "home_radius": 3.5, "allowed_tags": ["market"] }
@@ -555,7 +585,7 @@
       "name": "Dockside Peddler",
       "archetype_id": "/characters/humanoids/townsfolk/market_merchant",
       "transform": {
-        "position": { "x": 10.5, "y": -0.4, "z": 92.0 },
+        "position": { "x": 4.5, "y": 0.0, "z": 12.5 },
         "rotation": { "x": 0, "y": 0, "z": 0 }
       },
       "components": {
@@ -567,7 +597,7 @@
       "name": "Town Blacksmith",
       "archetype_id": "/characters/humanoids/townsfolk/town_craftsman",
       "transform": {
-        "position": { "x": 36.5, "y": 0.0, "z": 5.2 },
+        "position": { "x": 21.5, "y": 0.0, "z": 13.2 },
         "rotation": { "x": 0, "y": 0, "z": 0 }
       },
       "components": {
@@ -579,7 +609,7 @@
       "name": "Terrace Scholar",
       "archetype_id": "/characters/humanoids/townsfolk/town_scholar",
       "transform": {
-        "position": { "x": 8.8, "y": 6.0, "z": -24.5 },
+        "position": { "x": -4.8, "y": 6.0, "z": -25.5 },
         "rotation": { "x": 0, "y": 0, "z": 0 }
       },
       "components": {

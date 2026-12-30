@@ -95,20 +95,20 @@ func TestCoastalTownSquareMarkersAgainstArchetypeCatalog(t *testing.T) {
 }
 
 // TestCurrentStageBoundsClampExposesNegativeCoordinateGap documents and pins the current
-// Stage.ClampPosition / Stage.IsInBounds behavior until server-side change S1 lands.
+// Stage.ClampPosition / Stage.IsInBounds behavior for legacy [0, W] x [0, H] stages.
 func TestCurrentStageBoundsClampExposesNegativeCoordinateGap(t *testing.T) {
 	s := stage.New(
 		stage.NewStageID(),
 		"coastal_town_square_probe",
 		"Coastal Town Square Probe",
-		137.7,
-		123.46,
+		65.0,
+		63.0,
 		nil,
 		nil,
 	)
 
-	// MKR_Spawn_InnEntrance: (-14.6, 3.0, -7.6) in Freelands Y-up space.
-	innSpawn := spatial.Vec3{X: -14.6, Y: 3.0, Z: -7.6}
+	// Inn entrance: (-16.5, 3.0, -4.8) in Freelands Y-up space.
+	innSpawn := spatial.Vec3{X: -16.5, Y: 3.0, Z: -4.8}
 	if s.IsInBounds(innSpawn) {
 		t.Fatalf("expected current [0, Width] x [0, Height] bounds to reject negative Inn spawn %+v", innSpawn)
 	}
@@ -117,13 +117,13 @@ func TestCurrentStageBoundsClampExposesNegativeCoordinateGap(t *testing.T) {
 		t.Fatalf("expected current ClampPosition to clamp Inn spawn to (0, 3, 0), got %+v", clampedInn)
 	}
 
-	// MKR_Spawn_ContemplationHallEntrance: (8.8, 6.0, -24.5) in Freelands Y-up space.
-	hallSpawn := spatial.Vec3{X: 8.8, Y: 6.0, Z: -24.5}
+	// Hall entrance: (0.0, 6.0, -28.0) in Freelands Y-up space.
+	hallSpawn := spatial.Vec3{X: 0.0, Y: 6.0, Z: -28.0}
 	if s.IsInBounds(hallSpawn) {
 		t.Fatalf("expected current [0, Width] x [0, Height] bounds to reject negative Hall spawn %+v", hallSpawn)
 	}
 	clampedHall := s.ClampPosition(hallSpawn)
-	if clampedHall.X != 8.8 || clampedHall.Z != 0 || clampedHall.Y != 6.0 {
+	if clampedHall.X != 0.0 || clampedHall.Z != 0 || clampedHall.Y != 6.0 {
 		t.Fatalf("expected current ClampPosition to clamp Hall spawn Z to 0, got %+v", clampedHall)
 	}
 }
@@ -143,7 +143,7 @@ func TestCoastalStage_S1_ExplicitMinMaxBounds(t *testing.T) {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
 
-	wantBounds := spatial.Bounds{MinX: -48.0, MaxX: 128.0, MinZ: -88.0, MaxZ: 96.0}
+	wantBounds := spatial.Bounds{MinX: -25.5, MaxX: 39.5, MinZ: -41.5, MaxZ: 21.5}
 	if coastal.Bounds != wantBounds {
 		t.Fatalf("expected bounds %+v, got %+v", wantBounds, coastal.Bounds)
 	}
@@ -171,11 +171,11 @@ func TestCoastalStage_S1_ExplicitMinMaxBounds(t *testing.T) {
 		t.Fatalf("unexpected clamp for %+v: got %+v", farPos, got)
 	}
 
-	// Verify parented door WorldTransforms match gameplay-markers.json within 1mm.
+	// Verify parented door WorldTransforms match Pass 2 coordinates within 1mm.
 	wantDoors := map[string]spatial.Vec3{
-		"11111111-0000-4000-8000-000000000003": {X: -16.3742, Y: 3.0, Z: -10.8843},
-		"11111111-0000-4000-8000-000000000007": {X: 15.6222, Y: 3.0, Z: -7.6471},
-		"11111111-0000-4000-8000-000000000009": {X: 8.8, Y: 6.0, Z: -27.73},
+		"11111111-0000-4000-8000-000000000003": {X: -16.5, Y: 3.0, Z: -6.8},
+		"11111111-0000-4000-8000-000000000007": {X: 9.8, Y: 3.0, Z: -4.0},
+		"11111111-0000-4000-8000-000000000009": {X: 0.0, Y: 6.0, Z: -30.8},
 	}
 	for idStr, want := range wantDoors {
 		eid := uuid.MustParse(idStr)
@@ -191,7 +191,7 @@ func TestCoastalStage_S1_ExplicitMinMaxBounds(t *testing.T) {
 	}
 }
 
-func TestCoastalStage_S2_CollisionBlocksWallsAndWater(t *testing.T) {
+func TestCoastalStage_S2_CollisionBlocksWallsAndGates(t *testing.T) {
 	itemCatalog, err := item.LoadCatalog("../../../../data")
 	if err != nil {
 		t.Fatalf("item.LoadCatalog failed: %v", err)
@@ -204,22 +204,26 @@ func TestCoastalStage_S2_CollisionBlocksWallsAndWater(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
-	if coastal.Collision == nil || len(coastal.Collision.Colliders) != 262 {
-		t.Fatalf("expected 262 loaded colliders")
+	if coastal.Collision == nil || len(coastal.Collision.Colliders) != 46 {
+		t.Fatalf("expected 46 loaded colliders, got %v", coastal.Collision)
 	}
 
-	// Water boundary segments exist and block crossing off the pier edge.
-	waterBlocked := false
+	// Perimeter walls and closed gates must block escaping the self-contained town.
+	wallCount, gateCount := 0, 0
 	for _, c := range coastal.Collision.Colliders {
-		if c.Kind == "water_boundary" {
-			if blocked, _ := coastal.Collision.CheckCylinder(c.WorldPos, 0.35, 1.8); blocked {
-				waterBlocked = true
-				break
+		if c.Kind == "wall" || c.Kind == "gate" {
+			if blocked, _ := coastal.Collision.CheckCylinder(c.WorldPos, 0.35, 1.8); !blocked {
+				t.Errorf("expected %s collider %q at %+v to block actor cylinder", c.Kind, c.Name, c.WorldPos)
+			}
+			if c.Kind == "wall" {
+				wallCount++
+			} else {
+				gateCount++
 			}
 		}
 	}
-	if !waterBlocked {
-		t.Fatal("expected at least one water_boundary collider to block actor cylinder")
+	if wallCount < 10 || gateCount != 2 {
+		t.Fatalf("expected >= 10 wall colliders and 2 closed gate colliders, got walls=%d gates=%d", wallCount, gateCount)
 	}
 }
 
@@ -236,11 +240,11 @@ func TestCoastalStage_S3_TraversalMultiElevationAndSeams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveStage(coastal_town_square) failed: %v", err)
 	}
-	if coastal.Traversal == nil || len(coastal.Traversal.Surfaces) != 16 || len(coastal.Traversal.Seams) != 21 {
-		t.Fatalf("expected 16 traversal surfaces and 21 exact seams")
+	if coastal.Traversal == nil || len(coastal.Traversal.Surfaces) != 7 || len(coastal.Traversal.Seams) != 8 {
+		t.Fatalf("expected 7 traversal surfaces and 8 exact seams")
 	}
-	if coastal.NavGrid == nil || coastal.NavGrid.LinkCount < 16 {
-		t.Fatalf("expected NavGrid with >= 16 directed seam links")
+	if coastal.NavGrid == nil || coastal.NavGrid.LinkCount < 8 {
+		t.Fatalf("expected NavGrid with >= 8 directed seam links, got %d", coastal.NavGrid.LinkCount)
 	}
 }
 
@@ -307,8 +311,8 @@ func TestCoastalTownSquareAIWorldAndReachability(t *testing.T) {
 	if coastal.AI == nil {
 		t.Fatal("expected coastal.AI to be populated")
 	}
-	if len(coastal.AI.POIs) < 15 {
-		t.Fatalf("expected >= 15 POIs, got %d", len(coastal.AI.POIs))
+	if len(coastal.AI.POIs) != 15 {
+		t.Fatalf("expected 15 POIs, got %d", len(coastal.AI.POIs))
 	}
 	if len(coastal.AI.Routes) != 4 {
 		t.Fatalf("expected 4 patrol routes, got %d", len(coastal.AI.Routes))

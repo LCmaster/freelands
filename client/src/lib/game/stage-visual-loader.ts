@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { isWaterMeshObject } from './coastal-water';
 
 export interface StageVisualStats {
 	nodeCount: number;
@@ -17,7 +18,6 @@ export interface LoadedStageVisual {
 	stats: StageVisualStats;
 }
 
-const WATER_PLANE_NAME = 'VIS_Coastal_Water_Plane';
 const MIN_WALKABLE_NORMAL_Y = 0.45;
 
 const loader = new GLTFLoader();
@@ -54,7 +54,7 @@ function collectStatsAndConfigure(root: THREE.Group): StageVisualStats {
 		if (node instanceof THREE.Mesh) {
 			meshCount++;
 			node.receiveShadow = true;
-			node.castShadow = !hasNamedAncestor(node, WATER_PLANE_NAME);
+			node.castShadow = !isWaterMeshObject(node);
 
 			const geometry = node.geometry;
 			if (geometry instanceof THREE.BufferGeometry) {
@@ -84,15 +84,6 @@ function collectStatsAndConfigure(root: THREE.Group): StageVisualStats {
 		vertexColorPrimitiveCount,
 		nodesWithMetadata
 	};
-}
-
-function hasNamedAncestor(object: THREE.Object3D, name: string): boolean {
-	let current: THREE.Object3D | null = object;
-	while (current) {
-		if (current.name === name) return true;
-		current = current.parent;
-	}
-	return false;
 }
 
 export function loadStageVisualAsset(url: string): Promise<LoadedStageVisual> {
@@ -141,7 +132,7 @@ export function isWalkableVisualClickHit(hit: {
 	object: THREE.Object3D;
 	face?: { normal: THREE.Vector3 } | null;
 }): boolean {
-	if (hasNamedAncestor(hit.object, WATER_PLANE_NAME)) {
+	if (isWaterMeshObject(hit.object)) {
 		return false;
 	}
 	if (hit.face?.normal) {

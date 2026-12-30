@@ -148,6 +148,18 @@ describe('getEntityVisualMeta', () => {
 			depth: 1.0,
 			yOffset: 1.25
 		});
+		const gatePortal = makeEntity({
+			kind: 'object',
+			name: "Town Skirt's Forest Entrance",
+			archetype_id: '/structures/doors/wooden/inn_door'
+		});
+		expect(getEntityVisualMeta(gatePortal, false).clickCollider).toEqual({
+			shape: 'box',
+			width: 7.0,
+			height: 4.6,
+			depth: 2.2,
+			yOffset: 2.3
+		});
 		expect(getEntityVisualMeta(npc, false).clickCollider).toEqual({
 			shape: 'cylinder',
 			radius: 0.85,
@@ -175,11 +187,19 @@ describe('getEntityVisualMeta', () => {
 		const creature = makeEntity({ kind: 'creature', archetype_id: '/creatures/wildlife/wolf' });
 		const item = makeEntity({ kind: 'item' });
 		const lootBag = makeEntity({ kind: 'object', archetype_id: '/objects/containers/loot_bag' });
+		const woodenCrate = makeEntity({
+			kind: 'object',
+			archetype_id: '/props/inn/wooden_crate',
+			interactable: { action: 'container.open', label: "Search Traveler's Chest", range: 3.0 }
+		});
 
 		const doorMeta = getEntityVisualMeta(canonicalDoor, false);
+		const crateMeta = getEntityVisualMeta(woodenCrate, false);
 		expect(doorMeta.isDoor).toBe(true);
+		expect(crateMeta.isWoodenCrate).toBe(true);
 
 		expect(shouldHideProceduralShell(canonicalDoor, doorMeta, true)).toBe(true);
+		expect(shouldHideProceduralShell(woodenCrate, crateMeta, true)).toBe(true);
 		expect(shouldHideProceduralShell(building, getEntityVisualMeta(building, false), true)).toBe(
 			true
 		);
@@ -200,6 +220,7 @@ describe('getEntityVisualMeta', () => {
 
 		// Legacy stages (hideAuthoredShells = false) keep every procedural shell visible.
 		expect(shouldHideProceduralShell(canonicalDoor, doorMeta, false)).toBe(false);
+		expect(shouldHideProceduralShell(woodenCrate, crateMeta, false)).toBe(false);
 		expect(shouldHideProceduralShell(building, getEntityVisualMeta(building, false), false)).toBe(
 			false
 		);

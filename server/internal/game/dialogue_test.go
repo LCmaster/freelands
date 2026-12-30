@@ -414,7 +414,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	inn.AddPlayer(p, stage.DefaultSpawnPoint)
 
 	// Out-of-range merchant.open on Innkeeper rejects with RejectionOutOfRange.
-	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 10, Z: 18})
+	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 0, Z: 8.4})
 	rec.reset()
 	g.router.handleMerchantOpen(gameevents.MerchantOpenRequested{
 		SessionID:     sessID,
@@ -426,7 +426,7 @@ func TestDialogueFirstBrowseWaresForInnkeeperAndShopkeeper(t *testing.T) {
 	}
 
 	// 1. Innkeeper dialogue -> cellar_rats -> browse_wares opens shop (3 offers) & closes dialogue cleanly.
-	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 10, Z: 6.5})
+	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 0.9, Z: -4.8})
 	rec.reset()
 	g.router.handleNPCTalk(gameevents.NPCTalkRequested{SessionID: sessID, CorrelationID: "inn-talk", TargetID: innkeeperID})
 	if len(rec.states) != 1 || rec.states[0].NodeID != "greeting" || rec.states[0].NPCName != "Innkeeper" {

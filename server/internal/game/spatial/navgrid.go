@@ -213,12 +213,17 @@ func BuildNavGrid(trv *TraversalWorld, col *CollisionWorld) *NavGrid {
 			nodeB := NavNode{SurfaceID: sm.SurfaceB, GX: bx, GZ: bz}
 			portal := Vec3{X: px, Y: py, Z: pz}
 			if col != nil {
-				if blocked, _ := col.CheckCylinder(portal, DefaultActorRadius, DefaultActorHeight); blocked {
-					// Use midpoint between the two clear walkable cells when the exact seam vertex touches a wall corner.
-					posA := gA.cellPos(ax, az)
-					posB := gB.cellPos(bx, bz)
+				posA := gA.cellPos(ax, az)
+				posB := gB.cellPos(bx, bz)
+				portalClear := func(p Vec3) bool {
+					return !blockedAt(col, p) &&
+						col.SegmentClear(posA, p, DefaultActorRadius, DefaultActorHeight) &&
+						col.SegmentClear(p, posB, DefaultActorRadius, DefaultActorHeight)
+				}
+				if !portalClear(portal) {
+					// Use midpoint between the two clear walkable cells when the exact seam vertex or corner segment touches a wall.
 					mid := Vec3{X: (posA.X + posB.X) * 0.5, Y: py, Z: (posA.Z + posB.Z) * 0.5}
-					if midBlocked, _ := col.CheckCylinder(mid, DefaultActorRadius, DefaultActorHeight); midBlocked {
+					if !portalClear(mid) {
 						continue
 					}
 					portal = mid
@@ -230,6 +235,11 @@ func BuildNavGrid(trv *TraversalWorld, col *CollisionWorld) *NavGrid {
 	}
 
 	return ng
+}
+
+func blockedAt(col *CollisionWorld, p Vec3) bool {
+	blocked, _ := col.CheckCylinder(p, DefaultActorRadius, DefaultActorHeight)
+	return blocked
 }
 
 func (ng *NavGrid) CellWalkable(surfaceID, gx, gz int) bool {

@@ -286,7 +286,7 @@ func (cw *CollisionWorld) SegmentClear(a, b Vec3, radius, height float64) bool {
 		return true
 	}
 	dist := a.DistanceTo(b)
-	steps := int(math.Ceil(dist / 0.25))
+	steps := int(math.Ceil(dist / 0.05))
 	if steps < 1 {
 		steps = 1
 	}

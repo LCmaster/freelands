@@ -52,35 +52,50 @@ func TestElevationAwareInteractionAttackAndLoot(t *testing.T) {
 		t.Fatal("expected at least one stackable item definition in catalog")
 	}
 
+	// Dropping loot on stacked floors (Inn ground floor Y=0 beneath mezzanine Y=3.4)
+	// must preserve elevation and not merge bags separated vertically.
+	itemCatalog, err := item.LoadCatalog("../../../../data")
+	if err != nil {
+		t.Fatalf("item.LoadCatalog failed: %v", err)
+	}
+	stageCatalog, err := stage.LoadCatalog("../../../../data", itemCatalog)
+	if err != nil {
+		t.Fatalf("stage.LoadCatalog failed: %v", err)
+	}
+	inn, err := stageCatalog.ResolveStage("inn")
+	if err != nil {
+		t.Fatalf("ResolveStage(inn) failed: %v", err)
+	}
+
 	p1 := &stage.Player{Character: character.Character{ID: character.NewCharacterID(), Name: "Dropper1"}}
-	p1.EntityID = s.SpawnEntity(uuid.New(), "Dropper1", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 0, Y: 0, Z: 6}))
+	p1.EntityID = inn.SpawnEntity(uuid.New(), "Dropper1", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 2.2, Y: 0.0, Z: -9.2}))
 	inv1 := stage.NewInventory(10)
 	if _, _, err := inv1.AddStack(goldDef, 2); err != nil {
 		t.Fatalf("AddStack failed: %v", err)
 	}
-	ecs.Set(s.ECS, p1.EntityID, inv1)
+	ecs.Set(inn.ECS, p1.EntityID, inv1)
 
 	p2 := &stage.Player{Character: character.Character{ID: character.NewCharacterID(), Name: "Dropper2"}}
-	p2.EntityID = s.SpawnEntity(uuid.New(), "Dropper2", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 0, Y: 3, Z: 6}))
+	p2.EntityID = inn.SpawnEntity(uuid.New(), "Dropper2", stage.EntityPlayer, "", spatial.NewTransform(spatial.Vec3{X: 2.2, Y: 3.4, Z: -9.2}))
 	inv2 := stage.NewInventory(10)
 	if _, _, err := inv2.AddStack(goldDef, 2); err != nil {
 		t.Fatalf("AddStack failed: %v", err)
 	}
-	ecs.Set(s.ECS, p2.EntityID, inv2)
+	ecs.Set(inn.ECS, p2.EntityID, inv2)
 
-	res1, _, err := loot.DropFromInventory(s, p1, 0, 1)
+	res1, _, err := loot.DropFromInventory(inn, p1, 0, 1)
 	if err != nil {
-		t.Fatalf("DropFromInventory Tier 1 failed: %v", err)
+		t.Fatalf("DropFromInventory ground floor failed: %v", err)
 	}
-	res2, _, err := loot.DropFromInventory(s, p2, 0, 1)
+	res2, _, err := loot.DropFromInventory(inn, p2, 0, 1)
 	if err != nil {
-		t.Fatalf("DropFromInventory Tier 2 failed: %v", err)
+		t.Fatalf("DropFromInventory mezzanine failed: %v", err)
 	}
 	if res1.BagID == res2.BagID {
-		t.Fatal("expected bags separated by 3m vertically NOT to merge")
+		t.Fatal("expected bags separated by 3.4m vertically NOT to merge")
 	}
-	bag2Tr, _ := ecs.Get[spatial.Transform](s.ECS, res2.BagID)
-	if math.Abs(bag2Tr.Position.Y-3.0) > 0.05 {
-		t.Fatalf("expected Tier 2 loot bag at Y=3.0, got %+v", bag2Tr.Position)
+	bag2Tr, _ := ecs.Get[spatial.Transform](inn.ECS, res2.BagID)
+	if math.Abs(bag2Tr.Position.Y-3.4) > 0.05 {
+		t.Fatalf("expected mezzanine loot bag at Y=3.4, got %+v", bag2Tr.Position)
 	}
 }

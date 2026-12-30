@@ -17,6 +17,44 @@ export interface StageCameraConfig {
 	shadowExtent: number;
 }
 
+export interface StagePointLightConfig {
+	position: [number, number, number];
+	color: string;
+	intensity: number;
+	distance?: number;
+	decay?: number;
+}
+
+export interface StageLightingConfig {
+	hemisphereSky?: string;
+	hemisphereGround?: string;
+	hemisphereIntensity?: number;
+	directionalColor?: string;
+	directionalIntensity?: number;
+	directionalOffset?: [number, number, number];
+	pointLights?: StagePointLightConfig[];
+}
+
+export interface StageBloomConfig {
+	enabled: boolean;
+	threshold: number;
+	strength: number;
+	radius: number;
+}
+
+export interface StageFogConfig {
+	color: string;
+	near: number;
+	far: number;
+}
+
+export interface StageAtmosphereConfig {
+	toneMappingExposure?: number;
+	environmentIntensity?: number;
+	fog?: StageFogConfig;
+	bloom?: StageBloomConfig;
+}
+
 export interface StagePresentationConfig {
 	id: string;
 	slug: string;
@@ -25,6 +63,8 @@ export interface StagePresentationConfig {
 	hideAuthoredShells: boolean;
 	backgroundColor: string;
 	camera: StageCameraConfig;
+	lighting?: StageLightingConfig;
+	atmosphere?: StageAtmosphereConfig;
 }
 
 export function stageBoundsFromSize(size: number): StageBounds {
@@ -92,39 +132,124 @@ export const DEFAULT_STAGE_CONFIG: StagePresentationConfig = makeLegacyStageConf
 );
 
 export const COASTAL_TOWN_SQUARE_STAGE_ID = '11111111-1111-4111-8111-111111111112';
+export const INN_STAGE_ID = '22222222-2222-4222-8222-222222222222';
 
 /**
  * Authored Coastal Town Square presentation config.
- * Bounds match the authored `traversal.glb` Y-up AABB (not `visual.glb`'s oversized
- * [-400, 400] water plane).
+ * Bounds match the authored `traversal.glb` Y-up AABB (not `visual.glb`'s ocean plane).
  */
 export const COASTAL_TOWN_SQUARE_CONFIG: StagePresentationConfig = {
 	id: COASTAL_TOWN_SQUARE_STAGE_ID,
 	slug: 'coastal_town_square',
 	bounds: {
-		minX: -51.3,
-		maxX: 86.4,
-		minZ: -75.6,
-		maxZ: 47.86
+		minX: -25.5,
+		maxX: 39.5,
+		minZ: -41.5,
+		maxZ: 21.5
 	},
 	visualAssetUrl: '/api/stages/coastal_town_square/visual.glb',
 	hideAuthoredShells: true,
-	backgroundColor: '#c8e2f5',
+	backgroundColor: '#a9d2ee',
 	camera: {
 		offset: [-42, 46, 52],
-		viewSpan: 44,
+		viewSpan: 46,
 		near: 0.5,
 		far: 600,
-		minZoom: 4,
-		maxZoom: 45,
-		shadowExtent: 75
+		minZoom: 5,
+		maxZoom: 48,
+		shadowExtent: 72
+	},
+	lighting: {
+		hemisphereSky: '#cbe6ff',
+		hemisphereGround: '#596b3b',
+		hemisphereIntensity: 0.72,
+		directionalColor: '#ffe4b8',
+		directionalIntensity: 2.15,
+		directionalOffset: [-40, 38, 34],
+		pointLights: [
+			{ position: [0.0, 5.2, -6.0], color: '#ffbb66', intensity: 10, distance: 16, decay: 1.5 },
+			{ position: [-16.5, 5.4, -6.2], color: '#ffaa4d', intensity: 9, distance: 14, decay: 1.5 },
+			{ position: [0.0, 3.0, 19.5], color: '#ffb45c', intensity: 9, distance: 14, decay: 1.5 },
+			{ position: [37.5, 3.0, -2.0], color: '#ffb45c', intensity: 9, distance: 14, decay: 1.5 }
+		]
+	},
+	atmosphere: {
+		toneMappingExposure: 1.06,
+		environmentIntensity: 0.42,
+		fog: {
+			color: '#bddcf0',
+			near: 120,
+			far: 280
+		},
+		bloom: {
+			enabled: true,
+			threshold: 1.05,
+			strength: 0.32,
+			radius: 0.42
+		}
+	}
+};
+
+/**
+ * Authored stylized cutaway Inn interior presentation config.
+ * Uses a dark warm diorama void, SW isometric camera matching the cutaway opening,
+ * and warm practical point lights for the hearth, chandelier, bar, cellar arch, and mezzanine.
+ */
+export const INN_STAGE_CONFIG: StagePresentationConfig = {
+	id: INN_STAGE_ID,
+	slug: 'inn',
+	bounds: {
+		minX: -11.8,
+		maxX: 11.8,
+		minZ: -10.8,
+		maxZ: 10.8
+	},
+	visualAssetUrl: '/api/stages/inn/visual.glb',
+	hideAuthoredShells: true,
+	backgroundColor: '#1c1917',
+	camera: {
+		offset: [-26, 28, 30],
+		viewSpan: 26,
+		near: 0.5,
+		far: 300,
+		minZoom: 6,
+		maxZoom: 48,
+		shadowExtent: 26
+	},
+	lighting: {
+		hemisphereSky: '#fde8cc',
+		hemisphereGround: '#3d281c',
+		hemisphereIntensity: 0.65,
+		directionalColor: '#dbeafe',
+		directionalIntensity: 0.72,
+		directionalOffset: [-18, 28, 20],
+		pointLights: [
+			{ position: [-7.8, 1.6, -9.0], color: '#ff7b1c', intensity: 28, distance: 18, decay: 1.4 },
+			{ position: [-5.5, 2.5, -5.2], color: '#ff9e3d', intensity: 12, distance: 15, decay: 1.4 },
+			{ position: [-1.6, 5.0, 1.0], color: '#ffb85c', intensity: 22, distance: 22, decay: 1.4 },
+			{ position: [0.9, 2.5, -6.4], color: '#ffa63b', intensity: 14, distance: 14, decay: 1.4 },
+			{ position: [10.2, 2.4, 5.8], color: '#ff9633', intensity: 11, distance: 12, decay: 1.4 },
+			{ position: [1.6, 5.0, -9.2], color: '#ffaa44', intensity: 11, distance: 14, decay: 1.4 },
+			{ position: [10.2, 5.0, -5.0], color: '#ffaa44', intensity: 11, distance: 14, decay: 1.4 },
+			{ position: [0.0, 2.6, 9.8], color: '#ffb04d', intensity: 9, distance: 12, decay: 1.4 }
+		]
+	},
+	atmosphere: {
+		toneMappingExposure: 1.05,
+		environmentIntensity: 0.22,
+		bloom: {
+			enabled: true,
+			threshold: 1.05,
+			strength: 0.28,
+			radius: 0.38
+		}
 	}
 };
 
 const REGISTERED_STAGES: StagePresentationConfig[] = [
 	COASTAL_TOWN_SQUARE_CONFIG,
+	INN_STAGE_CONFIG,
 	makeLegacyStageConfig('11111111-1111-4111-8111-111111111111', 'town_square', 40),
-	makeLegacyStageConfig('22222222-2222-4222-8222-222222222222', 'inn', 20),
 	makeLegacyStageConfig('55555555-5555-4555-8555-555555555555', 'outfitter', 20),
 	makeLegacyStageConfig('66666666-6666-4666-8666-666666666666', 'contemplation_hall', 24),
 	makeLegacyStageConfig('33333333-3333-4333-8333-333333333333', 'inn_cellar', 20),
@@ -197,6 +322,8 @@ export function resolveStagePresentation(
 		visualAssetUrl,
 		hideAuthoredShells,
 		backgroundColor: base.backgroundColor,
-		camera
+		camera,
+		lighting: base.lighting,
+		atmosphere: base.atmosphere
 	};
 }

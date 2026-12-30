@@ -4,6 +4,8 @@ import {
 	boundsSpan,
 	COASTAL_TOWN_SQUARE_CONFIG,
 	COASTAL_TOWN_SQUARE_STAGE_ID,
+	INN_STAGE_CONFIG,
+	INN_STAGE_ID,
 	resolveStagePresentation,
 	resolveVisualAssetUrl
 } from './stage-registry';
@@ -23,16 +25,18 @@ describe('stage-registry', () => {
 		for (const cfg of [bySlug, byId]) {
 			expect(cfg.visualAssetUrl).toBe('/api/stages/coastal_town_square/visual.glb');
 			expect(cfg.hideAuthoredShells).toBe(true);
-			// Exact traversal.glb Y-up AABB — NOT visual.glb's [-400, 400] water plane.
+			// Exact traversal.glb Y-up AABB — NOT visual.glb's ocean plane.
 			expect(cfg.bounds).toEqual({
-				minX: -51.3,
-				maxX: 86.4,
-				minZ: -75.6,
-				maxZ: 47.86
+				minX: -25.5,
+				maxX: 39.5,
+				minZ: -41.5,
+				maxZ: 21.5
 			});
-			expect(cfg.bounds.minX).toBeGreaterThan(-100);
-			expect(cfg.bounds.maxX).toBeLessThan(150);
 			expect(cfg.camera.far).toBeGreaterThanOrEqual(600);
+			expect(cfg.lighting?.directionalColor).toBe('#ffe4b8');
+			expect(cfg.atmosphere?.bloom?.enabled).toBe(true);
+			expect(cfg.atmosphere?.fog?.near).toBe(120);
+			expect(cfg.atmosphere?.fog?.far).toBe(280);
 		}
 
 		expect(
@@ -58,12 +62,12 @@ describe('stage-registry', () => {
 		);
 
 		const center = boundsCenter(COASTAL_TOWN_SQUARE_CONFIG.bounds);
-		expect(center.x).toBeCloseTo(17.55, 6);
-		expect(center.z).toBeCloseTo(-13.87, 6);
+		expect(center.x).toBeCloseTo(7.0, 6);
+		expect(center.z).toBeCloseTo(-10.0, 6);
 		const span = boundsSpan(COASTAL_TOWN_SQUARE_CONFIG.bounds);
-		expect(span.width).toBeCloseTo(137.7, 3);
-		expect(span.depth).toBeCloseTo(123.46, 3);
-		expect(span.maxSpan).toBeCloseTo(137.7, 3);
+		expect(span.width).toBeCloseTo(65.0, 3);
+		expect(span.depth).toBeCloseTo(63.0, 3);
+		expect(span.maxSpan).toBeCloseTo(65.0, 3);
 	});
 
 	it('allows server-provided bounds and visual_asset to override registry defaults', () => {
@@ -87,10 +91,36 @@ describe('stage-registry', () => {
 		expect(cfg.camera.shadowExtent).toBeGreaterThanOrEqual(36);
 	});
 
+	it('resolves The Inn by slug and ID with cutaway bounds and warm interior lighting', () => {
+		const bySlug = resolveStagePresentation({
+			stage_id: INN_STAGE_ID,
+			stage_name: 'The Inn',
+			stage_slug: 'inn'
+		});
+		const byId = resolveStagePresentation({
+			stage_id: INN_STAGE_ID,
+			stage_name: 'The Inn'
+		});
+
+		for (const cfg of [bySlug, byId]) {
+			expect(cfg.visualAssetUrl).toBe('/api/stages/inn/visual.glb');
+			expect(cfg.hideAuthoredShells).toBe(true);
+			expect(cfg.backgroundColor).toBe('#1c1917');
+			expect(cfg.bounds).toEqual({
+				minX: -11.8,
+				maxX: 11.8,
+				minZ: -10.8,
+				maxZ: 10.8
+			});
+			expect(cfg.lighting?.pointLights?.length).toBeGreaterThanOrEqual(6);
+		}
+		expect(INN_STAGE_CONFIG.camera.offset[0]).toBeLessThan(0);
+		expect(INN_STAGE_CONFIG.camera.offset[2]).toBeGreaterThan(0);
+	});
+
 	it('preserves flat procedural presentation for all legacy stages and unknown IDs', () => {
 		const legacyCases: Array<[string, string, number]> = [
 			['11111111-1111-4111-8111-111111111111', 'town_square', 40],
-			['22222222-2222-4222-8222-222222222222', 'inn', 20],
 			['55555555-5555-4555-8555-555555555555', 'outfitter', 20],
 			['66666666-6666-4666-8666-666666666666', 'contemplation_hall', 24],
 			['33333333-3333-4333-8333-333333333333', 'inn_cellar', 20],

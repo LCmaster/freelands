@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { T } from '@threlte/core';
+	import { T, useTask } from '@threlte/core';
 	import type { IntersectionEvent } from '@threlte/extras';
+	import type * as THREE from 'three';
+	import { upgradeCoastalWaterMaterials, type WaterFogOptions } from './coastal-water';
 	import {
 		isWalkableVisualClickHit,
 		loadStageVisualAsset,
@@ -10,23 +12,27 @@
 	interface Props {
 		visualAssetUrl: string;
 		interactive: boolean;
+		fog?: WaterFogOptions;
 		onGroundClick?: (x: number, y: number, z: number) => void;
 		onLoaded?: (asset: LoadedStageVisual) => void;
 		onError?: (err: Error) => void;
 	}
 
-	let { visualAssetUrl, interactive, onGroundClick, onLoaded, onError }: Props = $props();
+	let { visualAssetUrl, interactive, fog, onGroundClick, onLoaded, onError }: Props = $props();
 
 	let loaded = $state<LoadedStageVisual | null>(null);
+	let waterMaterials: THREE.ShaderMaterial[] = [];
 
 	$effect(() => {
 		const url = visualAssetUrl;
 		let cancelled = false;
 		loaded = null;
+		waterMaterials = [];
 
 		loadStageVisualAsset(url)
 			.then((asset) => {
 				if (cancelled) return;
+				waterMaterials = upgradeCoastalWaterMaterials(asset.scene, fog);
 				loaded = asset;
 				onLoaded?.(asset);
 			})
@@ -38,6 +44,21 @@
 		return () => {
 			cancelled = true;
 		};
+	});
+
+	$effect(() => {
+		if (!loaded || !fog) return;
+		for (const mat of waterMaterials) {
+			mat.uniforms.uFogColor.value.set(fog.color);
+			mat.uniforms.uFogNear.value = fog.near;
+			mat.uniforms.uFogFar.value = fog.far;
+		}
+	});
+
+	useTask((delta) => {
+		for (const mat of waterMaterials) {
+			mat.uniforms.uTime.value += delta;
+		}
 	});
 
 	function handleSurfaceClick(event: IntersectionEvent<MouseEvent>) {

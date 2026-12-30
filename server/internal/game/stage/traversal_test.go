@@ -28,11 +28,11 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 	if tw == nil {
 		t.Fatal("expected coastal.Traversal to be loaded")
 	}
-	if len(tw.Surfaces) != 16 {
-		t.Fatalf("expected 16 traversal surfaces, got %d", len(tw.Surfaces))
+	if len(tw.Surfaces) != 7 {
+		t.Fatalf("expected 7 traversal surfaces, got %d", len(tw.Surfaces))
 	}
-	if len(tw.Seams) != 21 {
-		t.Fatalf("expected 21 exact shared-vertex seams, got %d", len(tw.Seams))
+	if len(tw.Seams) != 8 {
+		t.Fatalf("expected 8 exact shared-vertex seams, got %d", len(tw.Seams))
 	}
 
 	hasSeam := func(a, b string) bool {
@@ -50,27 +50,14 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 	}
 
 	expectedPairs := [][2]string{
-		{"TRV_Central_Stairs", "TRV_Tier1_Ground"},
-		{"TRV_Central_Stairs", "TRV_Tier2_Plaza"},
-		{"TRV_Grand_Stairs", "TRV_Tier2_Plaza"},
-		{"TRV_Grand_Stairs", "TRV_Tier3_HighTerrace"},
-		{"TRV_NW_Terrace_Ledge", "TRV_Tier2_Plaza"},
-		{"TRV_Tier1_Ground", "TRV_West_Wagon_Ramp"},
-		{"TRV_Tier2_Plaza", "TRV_West_Wagon_Ramp"},
-		{"TRV_E5_Market_Stairs", "TRV_Tier1_Ground"},
-		{"TRV_E5_Market_Stairs", "TRV_Tier2_EastTerrace"},
-		{"TRV_E6_East_Ramp", "TRV_Tier1_Ground"},
-		{"TRV_E6_East_Ramp", "TRV_Tier2_EastTerrace"},
-		{"TRV_E7_Westcliff_Stairs", "TRV_NW_Terrace_Ledge"},
-		{"TRV_E7_Westcliff_Stairs", "TRV_Tier3_HighTerrace"},
-		{"TRV_E8_East_Ridge_Stairs", "TRV_Tier2_EastTerrace"},
-		{"TRV_E8_East_Ridge_Stairs", "TRV_Tier3_HighTerrace"},
-		{"TRV_E9_Harbor_Boulevard_Steps", "TRV_Harbor_Quay_And_Pier"},
-		{"TRV_E9_Harbor_Boulevard_Steps", "TRV_Tier1_Ground"},
-		{"TRV_E10_Harbor_East_Steps", "TRV_Harbor_Quay_And_Pier"},
-		{"TRV_E10_Harbor_East_Steps", "TRV_Tier1_Ground"},
-		{"TRV_E11_InnerHarbor_Steps", "TRV_Harbor_Quay_And_Pier"},
-		{"TRV_E11_InnerHarbor_Steps", "TRV_Tier1_Ground"},
+		{"TRV_Tier1_Ground", "TRV_Stairs_Central"},
+		{"TRV_Stairs_Central", "TRV_Tier2_Plaza"},
+		{"TRV_Tier1_Ground", "TRV_Stairs_West"},
+		{"TRV_Stairs_West", "TRV_Tier2_Plaza"},
+		{"TRV_Tier1_Ground", "TRV_Stairs_East"},
+		{"TRV_Stairs_East", "TRV_Tier2_Plaza"},
+		{"TRV_Tier2_Plaza", "TRV_Stairs_Sanctuary"},
+		{"TRV_Stairs_Sanctuary", "TRV_Tier3_Sanctuary"},
 	}
 	for _, pair := range expectedPairs {
 		if !hasSeam(pair[0], pair[1]) {
@@ -78,12 +65,12 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 		}
 	}
 
-	// Disconnected proximate surfaces MUST NOT have a seam.
-	if hasSeam("TRV_NW_Terrace_Ledge", "TRV_Tier3_HighTerrace") {
-		t.Fatal("NW_Terrace_Ledge must not connect directly to Tier3_HighTerrace")
+	// Disconnected tiers MUST NOT have a direct seam.
+	if hasSeam("TRV_Tier1_Ground", "TRV_Tier3_Sanctuary") {
+		t.Fatal("TRV_Tier1_Ground must not connect directly to TRV_Tier3_Sanctuary")
 	}
 
-	// All 5 spawn points and 9 stage entities resolve within 1mm vertically.
+	// All 5 spawn points and 19 stage entities resolve within 1mm vertically.
 	for spID, tr := range coastal.SpawnPoints {
 		py := tr.Position.Y
 		_, gotY, ok := tw.ResolvePoint(tr.Position.X, tr.Position.Z, &py, 0.25)
@@ -120,15 +107,15 @@ func TestTraversalWorldCoastalTownSquare(t *testing.T) {
 	// Declared seam allowlist rejects invalid/non-meeting pair.
 	trvPath := filepath.Join("..", "..", "..", "..", "data", "stages", "coastal_town_square", "traversal.glb")
 	if _, err := spatial.LoadTraversalGLB(trvPath, []spatial.TraversalSeamDef{
-		{Source: "TRV_NW_Terrace_Ledge", Destination: "TRV_Tier3_HighTerrace"},
+		{Source: "TRV_Tier1_Ground", Destination: "TRV_Tier3_Sanctuary"},
 	}); err == nil {
 		t.Fatal("expected error for declared seam lacking exact 1mm shared edge")
 	}
 
 	// Declared seam allowlist can validly restrict seams.
 	filtered, err := spatial.LoadTraversalGLB(trvPath, []spatial.TraversalSeamDef{
-		{Source: "TRV_Grand_Stairs", Destination: "TRV_Tier2_Plaza"},
-		{Source: "TRV_Grand_Stairs", Destination: "TRV_Tier3_HighTerrace"},
+		{Source: "TRV_Tier2_Plaza", Destination: "TRV_Stairs_Sanctuary"},
+		{Source: "TRV_Stairs_Sanctuary", Destination: "TRV_Tier3_Sanctuary"},
 	})
 	if err != nil {
 		t.Fatalf("filtered LoadTraversalGLB failed: %v", err)

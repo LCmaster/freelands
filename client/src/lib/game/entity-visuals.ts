@@ -60,6 +60,7 @@ export function getEntityVisualMeta(
 		entity.archetype_id === 'inn_door' ||
 		entity.archetype_id === '/structures/doors/wooden/inn_door'
 	);
+	const isGatePortal = isDoor && /gate|forest entrance/i.test(entity.name ?? '');
 	const isFountain =
 		entity.archetype_id === 'fountain' || entity.archetype_id === '/props/town/fountain';
 	const isAstrolabeTable = entity.archetype_id === '/objects/furniture/astrolabe_table';
@@ -173,8 +174,10 @@ export function getEntityVisualMeta(
 					? { shape: 'cylinder', radius: 0.95, height: 1.35, yOffset: 0.675 }
 					: entity.kind === 'creature'
 						? { shape: 'cylinder', radius: 0.8, height: 1.1, yOffset: 0.55 }
-						: isDoor
-							? { shape: 'box', width: 1.8, height: 2.5, depth: 1.0, yOffset: 1.25 }
+						: isGatePortal
+							? { shape: 'box', width: 7.0, height: 4.6, depth: 2.2, yOffset: 2.3 }
+							: isDoor
+								? { shape: 'box', width: 1.8, height: 2.5, depth: 1.0, yOffset: 1.25 }
 							: isAstrolabeTable
 								? { shape: 'cylinder', radius: 1.35, height: 2.2, yOffset: 1.1 }
 								: isWoodenCrate || isProvisionBarrel || isGrainSack
@@ -222,5 +225,5 @@ export function shouldHideProceduralShell(
 	meta: EntityVisualMeta,
 	hideAuthoredShells: boolean
 ): boolean {
-	return hideAuthoredShells && (entity.kind === 'location' || meta.isDoor);
+	return hideAuthoredShells && (entity.kind === 'location' || meta.isDoor || meta.isWoodenCrate);
 }

@@ -107,7 +107,7 @@ func setupDialogueQuestGame(
 		CorrelationID: "load-inn",
 		StageID:       uuid.UUID(inn.ID),
 	})
-	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 10, Z: 6.5})
+	movePlayerImmediate(inn, g, sessID, spatial.Vec3{X: 0.9, Z: -4.8})
 	rec.reset()
 	return g, bus, rec, memItems, qStore, sessID, ch, inn
 }
@@ -633,7 +633,7 @@ func TestDialogueQuestSQLiteReconnect(t *testing.T) {
 		g.handleConnect(netevents.SessionConnected{SessionID: sid, Character: ch})
 		inn := g.stages[g.defaultStageID]
 		g.router.handleStageLoaded(gameevents.StageLoadedRequested{SessionID: sid, CorrelationID: "load", StageID: uuid.UUID(inn.ID)})
-		movePlayerImmediate(inn, g, sid, spatial.Vec3{X: 10, Z: 6.5})
+		movePlayerImmediate(inn, g, sid, spatial.Vec3{X: 0.9, Z: -4.8})
 		rec.reset()
 		return g, bus, rec, sid, inn
 	}
