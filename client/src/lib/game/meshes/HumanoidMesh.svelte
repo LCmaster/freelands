@@ -9,7 +9,7 @@
 		entityId: string;
 		modelSpec: CharacterModelSpec;
 		isDead: boolean;
-		moveSpeed: number;
+		getMoveSpeed: () => number;
 		lastHit?: { damage: number; seq: number };
 		lastAttack?: { seq: number };
 		fallbackBodyColor: string;
@@ -20,7 +20,7 @@
 		entityId,
 		modelSpec,
 		isDead,
-		moveSpeed,
+		getMoveSpeed,
 		lastHit,
 		lastAttack,
 		fallbackBodyColor,
@@ -193,15 +193,12 @@
 			return;
 		}
 
+		const speed = getMoveSpeed();
 		if (activeOneShot) {
 			oneShotRemaining -= delta;
 			if (oneShotRemaining <= 0) {
 				const desired =
-					moveSpeed > 2.6
-						? 'Jog_Fwd_Loop'
-						: moveSpeed > 0.25
-							? 'Walk_Loop'
-							: modelSpec.defaultIdleClip;
+					speed > 2.6 ? 'Jog_Fwd_Loop' : speed > 0.25 ? 'Walk_Loop' : modelSpec.defaultIdleClip;
 				const next = actions[desired] ?? actions['Idle_Loop'];
 				if (next) {
 					next.reset();
@@ -217,11 +214,7 @@
 			}
 		} else {
 			const desired =
-				moveSpeed > 2.6
-					? 'Jog_Fwd_Loop'
-					: moveSpeed > 0.25
-						? 'Walk_Loop'
-						: modelSpec.defaultIdleClip;
+				speed > 2.6 ? 'Jog_Fwd_Loop' : speed > 0.25 ? 'Walk_Loop' : modelSpec.defaultIdleClip;
 			playLoopClip(desired, 0.18, false);
 		}
 

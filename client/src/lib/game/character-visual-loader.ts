@@ -7,10 +7,20 @@ const modelCache = new Map<string, Promise<THREE.Group>>();
 const animCache = new Map<string, Promise<Map<string, THREE.AnimationClip>>>();
 
 const ALLOWED_POSITION_BONES = new Set(['pelvis', 'root']);
+const FINGER_BONE_RE = /(?:^|\.)(?:index|middle|pinky|ring|thumb)_/;
+const CHARACTER_BOUNDING_SPHERE = new THREE.Sphere(new THREE.Vector3(0, 1.0, 0), 2.2);
+
+function noopRaycast(): void {
+	// Character visual meshes must never run CPU software skinning raycasts;
+	// pointer events are handled by the lightweight collider in Interactable.svelte.
+}
 
 function sanitizeAnimationClip(clip: THREE.AnimationClip): THREE.AnimationClip {
 	const tracks = clip.tracks.filter((track) => {
 		if (track.name.endsWith('.scale')) {
+			return false;
+		}
+		if (FINGER_BONE_RE.test(track.name)) {
 			return false;
 		}
 		if (track.name.endsWith('.position')) {
@@ -21,6 +31,30 @@ function sanitizeAnimationClip(clip: THREE.AnimationClip): THREE.AnimationClip {
 		return true;
 	});
 	return new THREE.AnimationClip(clip.name, clip.duration, tracks, clip.blendMode);
+}
+
+function configureCharacterInstance(root: THREE.Group): void {
+	let sharedSkeleton: THREE.Skeleton | null = null;
+
+	root.traverse((node) => {
+		if (!(node instanceof THREE.Mesh)) return;
+		node.castShadow = true;
+		node.receiveShadow = true;
+		node.raycast = noopRaycast;
+
+		if (node instanceof THREE.SkinnedMesh) {
+			if (!sharedSkeleton) {
+				sharedSkeleton = node.skeleton;
+			} else if (
+				node.skeleton !== sharedSkeleton &&
+				node.skeleton.bones.length === sharedSkeleton.bones.length
+			) {
+				node.bind(sharedSkeleton, node.bindMatrix);
+			}
+			node.boundingSphere = CHARACTER_BOUNDING_SPHERE.clone();
+			node.frustumCulled = true;
+		}
+	});
 }
 
 export function loadCharacterTemplate(url: string): Promise<THREE.Group> {
@@ -35,8 +69,10 @@ export function loadCharacterTemplate(url: string): Promise<THREE.Group> {
 					if (node instanceof THREE.Mesh) {
 						node.castShadow = true;
 						node.receiveShadow = true;
+						node.raycast = noopRaycast;
 						if (node instanceof THREE.SkinnedMesh) {
-							node.frustumCulled = false;
+							node.boundingSphere = CHARACTER_BOUNDING_SPHERE.clone();
+							node.frustumCulled = true;
 						}
 					}
 				});
@@ -61,15 +97,7 @@ export function loadCharacterTemplate(url: string): Promise<THREE.Group> {
 export async function instantiateCharacterModel(url: string): Promise<THREE.Group> {
 	const template = await loadCharacterTemplate(url);
 	const instance = cloneSkinned(template) as THREE.Group;
-	instance.traverse((node) => {
-		if (node instanceof THREE.Mesh) {
-			node.castShadow = true;
-			node.receiveShadow = true;
-			if (node instanceof THREE.SkinnedMesh) {
-				node.frustumCulled = false;
-			}
-		}
-	});
+	configureCharacterInstance(instance);
 	return instance;
 }
 

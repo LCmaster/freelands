@@ -51,8 +51,9 @@
 	let doorInitialized = false;
 	let deadElapsed = 0;
 	let isSinking = $state(false);
-	let moveSpeed = $state(0);
+	let moveSpeed = 0;
 	const prevPos = new THREE.Vector3();
+	const getMoveSpeed = () => moveSpeed;
 
 	const CORPSE_REST_SECONDS = 5;
 	const CORPSE_SINK_SECONDS = 2;
@@ -96,15 +97,11 @@
 				group.position.lerp(targetPos, alpha);
 				group.quaternion.slerp(targetQuat, alpha);
 				if (delta > 1e-4) {
-					const instSpeed = Math.hypot(
-						group.position.x - prevPos.x,
-						group.position.z - prevPos.z
-					) / delta;
+					const instSpeed =
+						Math.hypot(group.position.x - prevPos.x, group.position.z - prevPos.z) / delta;
 					const smooth = 1 - Math.exp(-10 * delta);
 					const nextSpeed = moveSpeed + (instSpeed - moveSpeed) * smooth;
-					if (Math.abs(nextSpeed - moveSpeed) > 0.04 || (nextSpeed < 0.05 && moveSpeed !== 0)) {
-						moveSpeed = nextSpeed < 0.05 ? 0 : nextSpeed;
-					}
+					moveSpeed = nextSpeed < 0.05 ? 0 : nextSpeed;
 				}
 			}
 		}
@@ -149,7 +146,7 @@
 			entityId={entity.id}
 			modelSpec={characterModel}
 			isDead={meta.isEntityDead}
-			{moveSpeed}
+			{getMoveSpeed}
 			{lastHit}
 			{lastAttack}
 			fallbackBodyColor={meta.bodyColor}
