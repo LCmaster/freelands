@@ -71,7 +71,7 @@ func (h *stageHandler) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 		Recipients:    []uuid.UUID{sess.sessionID},
 		StageID:       uuid.UUID(s.ID),
 		Tick:          *h.ctx.tick,
-		Entities:      buildStageEntities(s),
+		Entities:      buildStageEntitiesWithCatalog(s, h.ctx.appearanceCatalog),
 		Initial:       true,
 		LocalEntityID: uuid.UUID(avatarID),
 	})
@@ -87,7 +87,7 @@ func (h *stageHandler) handleStageLoaded(evt gameevents.StageLoadedRequested) {
 			StageID:     uuid.UUID(s.ID),
 			CharacterID: uuid.UUID(sess.player.ID),
 			PlayerName:  sess.player.Name,
-			Entity:      buildEntityView(s, avatarID),
+			Entity:      buildEntityViewWithCatalog(s, avatarID, h.ctx.appearanceCatalog),
 		})
 	}
 

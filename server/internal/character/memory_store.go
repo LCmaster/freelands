@@ -10,19 +10,35 @@ import (
 )
 
 type MemoryCharacterStore struct {
-	mu     sync.RWMutex
-	byID   map[CharacterID]Character
-	names  map[string]CharacterID
-	nextAt []CharacterID
+	mu                sync.RWMutex
+	byID              map[CharacterID]Character
+	names             map[string]CharacterID
+	nextAt            []CharacterID
+	appearanceCatalog *AppearanceCatalog
 }
 
 var _ CharacterRepository = (*MemoryCharacterStore)(nil)
 
 func NewMemoryCharacterStore() *MemoryCharacterStore {
-	return &MemoryCharacterStore{
-		byID:  make(map[CharacterID]Character),
-		names: make(map[string]CharacterID),
+	return NewMemoryCharacterStoreWithCatalog(nil)
+}
+
+func NewMemoryCharacterStoreWithCatalog(cat *AppearanceCatalog) *MemoryCharacterStore {
+	if cat == nil {
+		cat = defaultAppearanceCatalog
 	}
+	return &MemoryCharacterStore{
+		byID:              make(map[CharacterID]Character),
+		names:             make(map[string]CharacterID),
+		appearanceCatalog: cat,
+	}
+}
+
+func (s *MemoryCharacterStore) catalog() *AppearanceCatalog {
+	if s.appearanceCatalog == nil {
+		return defaultAppearanceCatalog
+	}
+	return s.appearanceCatalog
 }
 
 func normalizeName(name string) string {
@@ -30,12 +46,13 @@ func normalizeName(name string) string {
 }
 
 func (s *MemoryCharacterStore) Create(_ context.Context, ch Character) error {
+	cat := s.catalog()
 	if ch.Appearance == (CharacterAppearance{}) {
-		ch.Appearance = DefaultAppearance()
-	} else if !ch.Appearance.IsValid() {
+		ch.Appearance = cat.Default
+	} else if !cat.IsValid(ch.Appearance) {
 		return ErrInvalidAppearance
 	}
-	ch.Appearance = ch.Appearance.Normalize()
+	ch.Appearance = cat.Normalize(ch.Appearance)
 	if !ch.Disciplines.IsValid() {
 		return ErrInvalidDisciplines
 	}

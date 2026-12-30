@@ -49,7 +49,7 @@ type AppearanceCatalog struct {
 	Presets      map[string]CharacterAppearance `json:"presets,omitempty"`
 
 	bodySet        map[string]bool
-	outfitSet      map[string]bool
+	outfitByID     map[string]AppearanceOutfitOption
 	hairSet        map[string]bool
 	skinColorSet   map[string]bool
 	hairColorSet   map[string]bool
@@ -60,7 +60,18 @@ type AppearanceCatalog struct {
 func DefaultAppearanceCatalog() *AppearanceCatalog {
 	cat := &AppearanceCatalog{
 		Version: appearanceCatalogVersion,
-		Default: DefaultAppearance(),
+		Default: CharacterAppearance{
+			Body:        "male",
+			SkinColor:   "warm",
+			Hair:        "simple_parted",
+			HairColor:   "chestnut",
+			Beard:       false,
+			Outfit:      "ranger",
+			OutfitColor: "cobalt",
+			AccentColor: "umber",
+			Pauldron:    true,
+			Hood:        false,
+		},
 		Bodies: []AppearanceOption{
 			{ID: "male", Label: "Male"},
 			{ID: "female", Label: "Female"},
@@ -213,15 +224,15 @@ func (c *AppearanceCatalog) buildAndValidate() error {
 	if len(c.Outfits) == 0 {
 		return fmt.Errorf("outfits cannot be empty")
 	}
-	c.outfitSet = make(map[string]bool, len(c.Outfits))
+	c.outfitByID = make(map[string]AppearanceOutfitOption, len(c.Outfits))
 	for _, o := range c.Outfits {
 		if o.ID == "" || o.Label == "" {
 			return fmt.Errorf("outfits entry requires non-empty id and label")
 		}
-		if c.outfitSet[o.ID] {
+		if _, exists := c.outfitByID[o.ID]; exists {
 			return fmt.Errorf("duplicate outfits id %q", o.ID)
 		}
-		c.outfitSet[o.ID] = true
+		c.outfitByID[o.ID] = o
 	}
 	if c.hairSet, err = buildOptionSet("hairs", c.Hairs); err != nil {
 		return err
@@ -235,38 +246,51 @@ func (c *AppearanceCatalog) buildAndValidate() error {
 	if c.outfitColorSet, err = buildSwatchSet("outfit_colors", c.OutfitColors); err != nil {
 		return err
 	}
-	if !c.IsValid(c.Default) {
+	if !c.isValid(c.Default) {
 		return fmt.Errorf("default appearance %+v is invalid", c.Default)
 	}
 	for id, preset := range c.Presets {
 		if id == "" {
 			return fmt.Errorf("preset id cannot be empty")
 		}
-		if !c.IsValid(preset) {
+		if !c.isValid(preset) {
 			return fmt.Errorf("preset %q appearance %+v is invalid", id, preset)
 		}
 	}
 	return nil
 }
 
-// IsValid reports whether every field of a matches a valid entry in this catalog.
-func (c *AppearanceCatalog) IsValid(a CharacterAppearance) bool {
-	if c == nil {
-		return a.IsValid()
+func (c *AppearanceCatalog) isValid(a CharacterAppearance) bool {
+	outfit, ok := c.outfitByID[a.Outfit]
+	if !ok {
+		return false
+	}
+	if a.Pauldron && !outfit.SupportsPauldron {
+		return false
+	}
+	if a.Hood && !outfit.SupportsHood {
+		return false
 	}
 	return c.bodySet[a.Body] &&
 		c.skinColorSet[a.SkinColor] &&
 		c.hairSet[a.Hair] &&
 		c.hairColorSet[a.HairColor] &&
-		c.outfitSet[a.Outfit] &&
 		c.outfitColorSet[a.OutfitColor] &&
 		c.outfitColorSet[a.AccentColor]
 }
 
-// Normalize replaces any invalid or missing field with the catalog's default.
+// IsValid reports whether every field and accessory toggle of a is valid in this catalog.
+func (c *AppearanceCatalog) IsValid(a CharacterAppearance) bool {
+	if c == nil {
+		return defaultAppearanceCatalog.isValid(a)
+	}
+	return c.isValid(a)
+}
+
+// Normalize replaces any invalid or missing field with the catalog's default and strips unsupported accessories.
 func (c *AppearanceCatalog) Normalize(a CharacterAppearance) CharacterAppearance {
 	if c == nil {
-		return a.Normalize()
+		return defaultAppearanceCatalog.Normalize(a)
 	}
 	def := c.Default
 	if !c.bodySet[a.Body] {
@@ -281,14 +305,22 @@ func (c *AppearanceCatalog) Normalize(a CharacterAppearance) CharacterAppearance
 	if !c.hairColorSet[a.HairColor] {
 		a.HairColor = def.HairColor
 	}
-	if !c.outfitSet[a.Outfit] {
+	outfit, ok := c.outfitByID[a.Outfit]
+	if !ok {
 		a.Outfit = def.Outfit
+		outfit = c.outfitByID[a.Outfit]
 	}
 	if !c.outfitColorSet[a.OutfitColor] {
 		a.OutfitColor = def.OutfitColor
 	}
 	if !c.outfitColorSet[a.AccentColor] {
 		a.AccentColor = def.AccentColor
+	}
+	if !outfit.SupportsPauldron {
+		a.Pauldron = false
+	}
+	if !outfit.SupportsHood {
+		a.Hood = false
 	}
 	return a
 }

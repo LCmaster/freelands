@@ -140,3 +140,99 @@ func TestCharacterHandlerAppearanceAndDelete(t *testing.T) {
 		t.Fatalf("unexpected appearance catalog payload: %+v", cat)
 	}
 }
+
+type blockingDeleteCharService struct {
+	CharacterService
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b blockingDeleteCharService) DeleteByIDAndAccount(ctx context.Context, id character.CharacterID, accID character.AccountID) error {
+	close(b.entered)
+	<-b.release
+	return b.CharacterService.DeleteByIDAndAccount(ctx, id, accID)
+}
+
+func TestCharacterDeleteAndWSAdmissionRaceCoordination(t *testing.T) {
+	ctx := context.Background()
+	accID := auth.NewAccountID()
+	attr := character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15}
+	baseSvc := character.New(character.NewMemoryCharacterStore())
+	ch, err := baseSvc.Create(ctx, character.AccountID(accID), "RaceHero", attr)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// Direction 1: WS authentication reservation blocks concurrent DELETE -> 409,
+	// atomic promotion to AddAdmitted keeps DELETE blocked -> 409, Remove unblocks -> 204.
+	h1 := newHub()
+	handler1 := NewCharacterHandler(baseSvc, h1)
+	if !h1.BeginAdmit(ch.ID) {
+		t.Fatal("expected BeginAdmit to succeed")
+	}
+	if !h1.IsCharacterActive(ch.ID) {
+		t.Fatal("expected pending reservation to mark character active")
+	}
+	reqPending := httptest.NewRequest(http.MethodDelete, "/api/characters/"+ch.ID.String(), nil)
+	reqPending.SetPathValue("id", ch.ID.String())
+	reqPending = reqPending.WithContext(context.WithValue(reqPending.Context(), identityContextKey{}, auth.Identity{AccountID: accID, Username: "hero"}))
+	recPending := httptest.NewRecorder()
+	handler1.handleDeleteCharacter(recPending, reqPending)
+	if recPending.Code != http.StatusConflict {
+		t.Fatalf("expected 409 during WS admission reservation, got %d (%s)", recPending.Code, recPending.Body.String())
+	}
+
+	c := &client{
+		id:        netevents.NewSessionID(),
+		identity:  auth.Identity{AccountID: accID, Username: "hero"},
+		character: ch,
+		logger:    logger.Nop(),
+		reliable:  make(chan protocol.Message, 1),
+		snapshots: make(chan protocol.Message, 1),
+	}
+	if !h1.AddAdmitted(c) {
+		t.Fatal("AddAdmitted failed")
+	}
+	recActive := httptest.NewRecorder()
+	handler1.handleDeleteCharacter(recActive, reqPending)
+	if recActive.Code != http.StatusConflict {
+		t.Fatalf("expected 409 after AddAdmitted, got %d (%s)", recActive.Code, recActive.Body.String())
+	}
+	h1.Remove(c.id)
+	if h1.IsCharacterActive(ch.ID) {
+		t.Fatal("expected character inactive after Remove")
+	}
+
+	// Direction 2: In-flight DELETE blocks concurrent BeginAdmit until DELETE completes.
+	blocking := blockingDeleteCharService{
+		CharacterService: baseSvc,
+		entered:          make(chan struct{}),
+		release:          make(chan struct{}),
+	}
+	handler2 := NewCharacterHandler(blocking, h1)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		handler2.handleDeleteCharacter(rec, reqPending)
+		done <- rec
+	}()
+	<-blocking.entered
+
+	if h1.BeginAdmit(ch.ID) {
+		t.Fatal("expected BeginAdmit rejected while DELETE is in flight")
+	}
+	recDup := httptest.NewRecorder()
+	handler2.handleDeleteCharacter(recDup, reqPending)
+	if recDup.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for concurrent second DELETE, got %d", recDup.Code)
+	}
+	close(blocking.release)
+	recFinal := <-done
+	if recFinal.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 from DELETE, got %d (%s)", recFinal.Code, recFinal.Body.String())
+	}
+	if !h1.BeginAdmit(ch.ID) {
+		t.Fatal("expected deleting reservation released after DELETE finished")
+	}
+	h1.CancelAdmit(ch.ID)
+}

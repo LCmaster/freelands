@@ -16,8 +16,16 @@ import (
 var ErrMissingCharacterDisciplines = errors.New("storage: missing character disciplines")
 
 type CharacterStore struct {
-	db *sql.DB
-	d  dialect
+	db                *sql.DB
+	d                 dialect
+	appearanceCatalog *character.AppearanceCatalog
+}
+
+func (s *CharacterStore) catalog() *character.AppearanceCatalog {
+	if s.appearanceCatalog == nil {
+		return character.DefaultAppearanceCatalog()
+	}
+	return s.appearanceCatalog
 }
 
 var _ character.CharacterRepository = (*CharacterStore)(nil)
@@ -60,12 +68,13 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 		_ = tx.Rollback()
 	}()
 
+	cat := s.catalog()
 	if ch.Appearance == (character.CharacterAppearance{}) {
-		ch.Appearance = character.DefaultAppearance()
-	} else if !ch.Appearance.IsValid() {
+		ch.Appearance = cat.Default
+	} else if !cat.IsValid(ch.Appearance) {
 		return character.ErrInvalidAppearance
 	}
-	appearanceJSON, err := json.Marshal(ch.Appearance.Normalize())
+	appearanceJSON, err := json.Marshal(cat.Normalize(ch.Appearance))
 	if err != nil {
 		return fmt.Errorf("marshal character appearance: %w", err)
 	}
@@ -190,7 +199,7 @@ func (s *CharacterStore) GetByIDAndAccount(ctx context.Context, id character.Cha
 			Acuity:    acuity,
 			Resolve:   resolve,
 		},
-		Appearance:          decodeAppearance(appearanceRaw),
+		Appearance:          s.decodeAppearance(appearanceRaw),
 		Disciplines:         disc,
 		WaitPeriod:          waitPeriod,
 		LastRespecializedAt: time.Unix(0, lastRespecializedAtNs).UTC(),
@@ -267,7 +276,7 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 				Acuity:    acuity,
 				Resolve:   resolve,
 			},
-			Appearance:          decodeAppearance(appearanceRaw),
+			Appearance:          s.decodeAppearance(appearanceRaw),
 			Disciplines:         disc,
 			WaitPeriod:          waitPeriod,
 			LastRespecializedAt: time.Unix(0, lastRespecializedAtNs).UTC(),
@@ -358,15 +367,16 @@ func (s *CharacterStore) DeleteByIDAndAccount(ctx context.Context, id character.
 	return nil
 }
 
-func decodeAppearance(raw string) character.CharacterAppearance {
+func (s *CharacterStore) decodeAppearance(raw string) character.CharacterAppearance {
+	cat := s.catalog()
 	if strings.TrimSpace(raw) == "" {
-		return character.DefaultAppearance()
+		return cat.Default
 	}
 	var app character.CharacterAppearance
 	if err := json.Unmarshal([]byte(raw), &app); err != nil {
-		return character.DefaultAppearance()
+		return cat.Default
 	}
-	return app.Normalize()
+	return cat.Normalize(app)
 }
 
 func normalizeName(name string) string {

@@ -15,6 +15,8 @@ type hub struct {
 	clients     map[netevents.SessionID]*client
 	byAccount   map[auth.AccountID]*client
 	byCharacter map[character.CharacterID]*client
+	pending     map[character.CharacterID]int
+	deleting    map[character.CharacterID]bool
 	closed      bool
 }
 
@@ -23,7 +25,94 @@ func newHub() *hub {
 		clients:     make(map[netevents.SessionID]*client),
 		byAccount:   make(map[auth.AccountID]*client),
 		byCharacter: make(map[character.CharacterID]*client),
+		pending:     make(map[character.CharacterID]int),
+		deleting:    make(map[character.CharacterID]bool),
 	}
+}
+
+func (h *hub) BeginAdmit(id character.CharacterID) bool {
+	if id.IsNil() {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed || h.deleting[id] {
+		return false
+	}
+	h.pending[id]++
+	return true
+}
+
+func (h *hub) CancelAdmit(id character.CharacterID) {
+	if id.IsNil() {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.pending[id] <= 1 {
+		delete(h.pending, id)
+	} else {
+		h.pending[id]--
+	}
+}
+
+func (h *hub) AddAdmitted(c *client) bool {
+	if c == nil {
+		return false
+	}
+	h.mu.Lock()
+	if !c.character.ID.IsNil() {
+		if h.pending[c.character.ID] <= 1 {
+			delete(h.pending, c.character.ID)
+		} else {
+			h.pending[c.character.ID]--
+		}
+	}
+	if h.closed {
+		h.mu.Unlock()
+		return false
+	}
+	prev := h.byAccount[c.identity.AccountID]
+	if prev != nil {
+		delete(h.clients, prev.id)
+		delete(h.byAccount, prev.identity.AccountID)
+		if !prev.character.ID.IsNil() && h.byCharacter[prev.character.ID] == prev {
+			delete(h.byCharacter, prev.character.ID)
+		}
+	}
+	h.clients[c.id] = c
+	h.byAccount[c.identity.AccountID] = c
+	if !c.character.ID.IsNil() {
+		h.byCharacter[c.character.ID] = c
+	}
+	h.mu.Unlock()
+
+	if prev != nil {
+		prev.closeWith(ws.StatusPolicyViolation, "logged in from another location")
+	}
+	return true
+}
+
+func (h *hub) TryBeginDelete(id character.CharacterID) bool {
+	if id.IsNil() {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.byCharacter[id] != nil || h.pending[id] > 0 || h.deleting[id] {
+		return false
+	}
+	h.deleting[id] = true
+	return true
+}
+
+func (h *hub) EndDelete(id character.CharacterID) {
+	if id.IsNil() {
+		return
+	}
+	h.mu.Lock()
+	delete(h.deleting, id)
+	h.mu.Unlock()
 }
 
 func (h *hub) Add(c *client) bool {
@@ -131,6 +220,8 @@ func (h *hub) CloseAll() {
 	h.clients = nil
 	h.byAccount = nil
 	h.byCharacter = nil
+	h.pending = nil
+	h.deleting = nil
 	h.mu.Unlock()
 
 	for _, c := range clients {
@@ -154,8 +245,7 @@ func (h *hub) IsCharacterActive(id character.CharacterID) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	_, active := h.byCharacter[id]
-	return active
+	return h.byCharacter[id] != nil || h.pending[id] > 0
 }
 
 func (h *hub) IsClosed() bool {

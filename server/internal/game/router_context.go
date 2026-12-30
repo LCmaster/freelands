@@ -22,6 +22,7 @@ type routerContext struct {
 	stages             map[stage.StageID]*stage.Stage
 	tick               *uint64
 	progressionCatalog *progression.Catalog
+	appearanceCatalog  *character.AppearanceCatalog
 	unarmedNoviceBase  float64
 	unarmedEliteBase   float64
 	persistPlayer      func(s *stage.Stage, p *stage.Player) error

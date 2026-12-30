@@ -17,20 +17,21 @@ type CharacterService interface {
 	DeleteByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) error
 }
 
-type ActiveCharacterChecker interface {
-	IsCharacterActive(id character.CharacterID) bool
+type CharacterLifecycleGuard interface {
+	TryBeginDelete(id character.CharacterID) bool
+	EndDelete(id character.CharacterID)
 }
 
 type characterHandler struct {
 	service           CharacterService
-	activeChecker     ActiveCharacterChecker
+	lifecycleGuard    CharacterLifecycleGuard
 	appearanceCatalog *character.AppearanceCatalog
 }
 
-func NewCharacterHandler(charSvc CharacterService, activeChecker ActiveCharacterChecker) *characterHandler {
+func NewCharacterHandler(charSvc CharacterService, lifecycleGuard CharacterLifecycleGuard) *characterHandler {
 	return &characterHandler{
-		service:       charSvc,
-		activeChecker: activeChecker,
+		service:        charSvc,
+		lifecycleGuard: lifecycleGuard,
 	}
 }
 
@@ -122,9 +123,12 @@ func (h *characterHandler) handleDeleteCharacter(w http.ResponseWriter, r *http.
 		writeJSONError(w, http.StatusBadRequest, "invalid character id")
 		return
 	}
-	if h.activeChecker != nil && h.activeChecker.IsCharacterActive(id) {
-		writeJSONError(w, http.StatusConflict, "cannot delete an active character")
-		return
+	if h.lifecycleGuard != nil {
+		if !h.lifecycleGuard.TryBeginDelete(id) {
+			writeJSONError(w, http.StatusConflict, "cannot delete an active character")
+			return
+		}
+		defer h.lifecycleGuard.EndDelete(id)
 	}
 	if err := h.service.DeleteByIDAndAccount(r.Context(), id, character.AccountID(identity.AccountID)); err != nil {
 		if errors.Is(err, character.ErrNotFound) {

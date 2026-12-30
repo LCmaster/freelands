@@ -3,6 +3,7 @@ package game
 import (
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	gameevents "github.com/LCmaster/freelands/server/internal/game/events"
@@ -143,15 +144,19 @@ var snapshotQuery = ecs.NewQuery(
 	ecs.Comp[spatial.Transform](),
 )
 
-func buildStageEntities(s *stage.Stage) []gameevents.EntityView {
+func buildStageEntitiesWithCatalog(s *stage.Stage, cat *character.AppearanceCatalog) []gameevents.EntityView {
 	entities := make([]gameevents.EntityView, 0, s.ECS.EntityCount())
 	for id := range snapshotQuery.Iter(s.ECS) {
-		entities = append(entities, buildEntityView(s, id))
+		entities = append(entities, buildEntityViewWithCatalog(s, id, cat))
 	}
 	return entities
 }
 
 func buildEntityView(s *stage.Stage, id ecs.EntityID) gameevents.EntityView {
+	return buildEntityViewWithCatalog(s, id, nil)
+}
+
+func buildEntityViewWithCatalog(s *stage.Stage, id ecs.EntityID, cat *character.AppearanceCatalog) gameevents.EntityView {
 	ident, _ := ecs.Get[stage.IdentityComponent](s.ECS, id)
 	var kind stage.EntityKind
 	var archetypeID string
@@ -201,7 +206,7 @@ func buildEntityView(s *stage.Stage, id ecs.EntityID) gameevents.EntityView {
 	for _, p := range s.Players {
 		if p != nil && p.EntityID == id {
 			view.Name = p.Name
-			app := p.Appearance.Normalize()
+			app := cat.Normalize(p.Appearance)
 			view.Appearance = &gameevents.CharacterAppearanceView{
 				Body:        app.Body,
 				SkinColor:   app.SkinColor,

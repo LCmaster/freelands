@@ -245,7 +245,7 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c := newClient(wsConn, identity, character, h.writeTimeout, h.sendBufferSize, connLog)
-	if !h.hub.Add(c) {
+	if !h.hub.AddAdmitted(c) {
 		_ = wsConn.Close(ws.StatusGoingAway, "server shutting down")
 		return
 	}
@@ -360,8 +360,15 @@ func (h *wsHandler) authenticate(parentCtx context.Context, conn *ws.Conn, log *
 			writeDirectMsg(parentCtx, conn, protocol.NewError(msg.RequestID, protocol.ErrInvalidPayload, "Invalid character id."))
 			continue
 		}
+		if !h.hub.BeginAdmit(charID) {
+			stopTimer()
+			writeDirectMsg(parentCtx, conn, protocol.NewError(msg.RequestID, protocol.ErrUnauthorized, "Character is currently unavailable."))
+			_ = conn.Close(ws.StatusPolicyViolation, "character unavailable")
+			return auth.Identity{}, character.Character{}, "", false
+		}
 		ch, err := h.char.GetByIDAndAccount(parentCtx, charID, character.AccountID(identity.AccountID))
 		if err != nil {
+			h.hub.CancelAdmit(charID)
 			stopTimer()
 			if errors.Is(err, character.ErrNotFound) {
 				writeDirectMsg(parentCtx, conn, protocol.NewError(msg.RequestID, protocol.ErrUnauthorized, "Character not found or not owned by account"))
@@ -374,6 +381,7 @@ func (h *wsHandler) authenticate(parentCtx context.Context, conn *ws.Conn, log *
 		}
 
 		if !timer.Stop() {
+			h.hub.CancelAdmit(charID)
 			<-timerDone
 			return auth.Identity{}, character.Character{}, "", false
 		}

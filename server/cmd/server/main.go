@@ -72,9 +72,10 @@ func run() error {
 	case storage.DriverSQLite:
 		startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
 		db, err := storage.Open(startupCtx, storage.Options{
-			Driver: cfg.DBDriver,
-			DSN:    cfg.DBDSN,
-			Logger: log.WithModule("storage"),
+			Driver:            cfg.DBDriver,
+			DSN:               cfg.DBDSN,
+			Logger:            log.WithModule("storage"),
+			AppearanceCatalog: appearanceCatalog,
 		})
 		cancelStartup()
 		if err != nil {
@@ -95,7 +96,7 @@ func run() error {
 	case storage.DriverMemory:
 		log.Warn("Using ephemeral in-memory storage; accounts and sessions will not survive restart")
 		authSvc = auth.NewInMemory(authOpts)
-		charRepo = character.NewMemoryCharacterStore()
+		charRepo = character.NewMemoryCharacterStoreWithCatalog(appearanceCatalog)
 		charSvc = character.NewWithAppearanceCatalog(charRepo, appearanceCatalog)
 		memItems := character.NewMemoryItemStore()
 		itemStore = memItems
@@ -146,6 +147,7 @@ func run() error {
 		ProgressionStore:   progStore,
 		QuestStore:         questStore,
 		ProgressionCatalog: progCatalog,
+		AppearanceCatalog:  appearanceCatalog,
 		AwardTable:         progression.AwardTable{HealRestored: 1},
 		UnarmedNoviceBase:  cfg.UnarmedNoviceBase,
 		UnarmedEliteBase:   cfg.UnarmedEliteBase,

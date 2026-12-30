@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/logger"
 )
 
@@ -19,10 +20,11 @@ const (
 var ErrUnsupportedDriver = errors.New("storage: unsupported database driver")
 
 type Options struct {
-	Driver string
-	DSN    string
-	Logger *logger.Logger
-	Now    func() time.Time
+	Driver            string
+	DSN               string
+	Logger            *logger.Logger
+	Now               func() time.Time
+	AppearanceCatalog *character.AppearanceCatalog
 }
 
 type DB struct {
@@ -73,7 +75,7 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 
 	accounts := &AccountStore{db: sqlDB, d: d}
 	tokens := &TokenStore{db: sqlDB, d: d, now: nowFn}
-	characters := &CharacterStore{db: sqlDB, d: d}
+	characters := &CharacterStore{db: sqlDB, d: d, appearanceCatalog: opts.AppearanceCatalog}
 	characterItems := &CharacterItemStore{db: sqlDB, d: d}
 	characterProgression := &CharacterProgressionStore{db: sqlDB, d: d}
 	characterQuests := &CharacterQuestStore{db: sqlDB, d: d}

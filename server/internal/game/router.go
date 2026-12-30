@@ -45,6 +45,7 @@ type routerConfig struct {
 	consumable         *items.Consumable
 	technique          *combat.Technique
 	progressionCatalog *progression.Catalog
+	appearanceCatalog  *character.AppearanceCatalog
 	progressionStore   character.ProgressionStore
 	quest              *npc.Quest
 	questCatalog       *quest.Catalog
@@ -64,6 +65,7 @@ func newRouter(cfg routerConfig) *router {
 		stages:             cfg.stages,
 		tick:               cfg.tick,
 		progressionCatalog: cfg.progressionCatalog,
+		appearanceCatalog:  cfg.appearanceCatalog,
 		unarmedNoviceBase:  cfg.unarmedNoviceBase,
 		unarmedEliteBase:   cfg.unarmedEliteBase,
 		persistPlayer:      cfg.persistPlayer,

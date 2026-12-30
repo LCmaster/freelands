@@ -1,11 +1,55 @@
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Plugin } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-auto';
 import { sveltekit } from '@sveltejs/kit/vite';
 
+const SAFE_SEGMENT = /^[a-z0-9_.-]+$/i;
+
+function freelandsDataAssetsPlugin(): Plugin {
+	const dataRoot = resolve(process.cwd(), '../data');
+	return {
+		name: 'freelands-data-assets',
+		configureServer(server) {
+			server.middlewares.use((req, res, next) => {
+				const rawPath = (req.url ?? '').split('?')[0];
+				const stageMatch = /^\/api\/stages\/([^/]+)\/visual\.glb$/.exec(rawPath);
+				const charMatch = /^\/api\/assets\/characters\/([^/]+)$/.exec(rawPath);
+				let filePath: string | null = null;
+				if (stageMatch && SAFE_SEGMENT.test(stageMatch[1])) {
+					filePath = resolve(dataRoot, 'stages', stageMatch[1], 'visual.glb');
+				} else if (
+					charMatch &&
+					SAFE_SEGMENT.test(charMatch[1]) &&
+					charMatch[1].endsWith('.glb')
+				) {
+					filePath = resolve(dataRoot, 'assets', 'characters', charMatch[1]);
+				}
+				if (!filePath || !filePath.startsWith(dataRoot) || !existsSync(filePath)) {
+					next();
+					return;
+				}
+				const stat = statSync(filePath);
+				if (!stat.isFile()) {
+					next();
+					return;
+				}
+				res.statusCode = 200;
+				res.setHeader('Content-Type', 'model/gltf-binary');
+				res.setHeader('Content-Length', String(stat.size));
+				res.setHeader('Cache-Control', 'no-cache');
+				createReadStream(filePath).pipe(res);
+			});
+		}
+	};
+}
+
 export default defineConfig({
 	plugins: [
+		freelandsDataAssetsPlugin(),
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: {
@@ -29,7 +73,11 @@ export default defineConfig({
 					name: 'client',
 					browser: {
 						enabled: true,
-						provider: playwright(),
+						provider: playwright({
+							...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+								? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
+								: {})
+						}),
 						instances: [{ browser: 'chromium', headless: true }]
 					},
 					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],

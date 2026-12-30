@@ -47,6 +47,7 @@ type Options struct {
 	CharacterRepo       character.CharacterRepository
 	ProgressionStore    character.ProgressionStore
 	ProgressionCatalog  *progression.Catalog
+	AppearanceCatalog   *character.AppearanceCatalog
 	QuestStore          character.QuestStore
 	QuestCatalog        *quest.Catalog
 	AwardTable          progression.AwardTable
@@ -80,6 +81,7 @@ type tickSystem interface {
 type gameCatalogs struct {
 	items             *item.Catalog
 	progression       *progression.Catalog
+	appearance        *character.AppearanceCatalog
 	quests            *quest.Catalog
 	awardTable        progression.AwardTable
 	unarmedNoviceBase float64
@@ -181,6 +183,10 @@ func New(opts Options, bus *events.Bus) *Game {
 	if progCatalog == nil {
 		progCatalog = progression.DefaultCatalog()
 	}
+	appearanceCatalog := opts.AppearanceCatalog
+	if appearanceCatalog == nil {
+		appearanceCatalog = character.DefaultAppearanceCatalog()
+	}
 	movementSys := world.NewMovement()
 	npcRoutineSys := npc.NewNPCRoutine(movementSys)
 	doorSys := world.NewDoor()
@@ -210,6 +216,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		inbox:              newGameInbox(inboxBufferSize, opts.MaxSessionInboxSize, opts.LifecycleInboxSize),
 		catalogs: gameCatalogs{
 			progression:       progCatalog,
+			appearance:        appearanceCatalog,
 			quests:            opts.QuestCatalog,
 			awardTable:        opts.AwardTable,
 			unarmedNoviceBase: opts.UnarmedNoviceBase,
@@ -272,6 +279,7 @@ func New(opts Options, bus *events.Bus) *Game {
 		consumable:         consumableSys,
 		technique:          techniqueSys,
 		progressionCatalog: progCatalog,
+		appearanceCatalog:  appearanceCatalog,
 		progressionStore:   opts.ProgressionStore,
 		questStore:         opts.QuestStore,
 		questCatalog:       opts.QuestCatalog,

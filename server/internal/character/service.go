@@ -44,11 +44,12 @@ func (s *Service) CreateWithAppearance(ctx context.Context, accountID AccountID,
 	if !cat.IsValid(appearance) {
 		return Character{}, ErrInvalidAppearance
 	}
-	ch, err := NewCharacterWithAppearance(
+	ch, err := NewCharacterWithCatalog(
 		accountID,
 		name,
 		attr,
 		appearance,
+		cat,
 	)
 	if err != nil {
 		return Character{}, err

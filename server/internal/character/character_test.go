@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -605,5 +607,88 @@ func TestMemoryStoreConcurrentSlotCap(t *testing.T) {
 	if created != character.MaxCharactersPerAccount || tooMany != attempts-character.MaxCharactersPerAccount {
 		t.Fatalf("got created=%d tooMany=%d, want created=%d tooMany=%d",
 			created, tooMany, character.MaxCharactersPerAccount, attempts-character.MaxCharactersPerAccount)
+	}
+}
+
+func TestAppearanceAccessoryRulesAndCustomCatalogEndToEnd(t *testing.T) {
+	ctx := context.Background()
+	attr := character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15}
+	accID := character.AccountID(uuid.New())
+
+	// Peasant outfit has supports_pauldron=false, supports_hood=false in default catalog.
+	peasantWithPauldron := character.CharacterAppearance{
+		Body:        "male",
+		SkinColor:   "warm",
+		Hair:        "simple_parted",
+		HairColor:   "chestnut",
+		Outfit:      "peasant",
+		OutfitColor: "cobalt",
+		AccentColor: "umber",
+		Pauldron:    true,
+		Hood:        false,
+	}
+	if peasantWithPauldron.IsValid() {
+		t.Fatal("expected peasant with pauldron=true to be rejected by IsValid")
+	}
+	if peasantWithPauldron.Normalize().Pauldron {
+		t.Fatal("expected Normalize to strip unsupported pauldron from peasant outfit")
+	}
+	peasantWithHood := peasantWithPauldron
+	peasantWithHood.Pauldron = false
+	peasantWithHood.Hood = true
+	if peasantWithHood.IsValid() {
+		t.Fatal("expected peasant with hood=true to be rejected by IsValid")
+	}
+	if peasantWithHood.Normalize().Hood {
+		t.Fatal("expected Normalize to strip unsupported hood from peasant outfit")
+	}
+
+	// Custom catalog extending outfits, hairs, and outfit_colors beyond hardcoded defaults.
+	dataDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dataDir, "characters"), 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	customJSON := `{
+		"version": 1,
+		"default": {
+			"body": "male",
+			"skin_color": "warm",
+			"hair": "braids",
+			"hair_color": "chestnut",
+			"beard": false,
+			"outfit": "knight",
+			"outfit_color": "emerald",
+			"accent_color": "emerald",
+			"pauldron": true,
+			"hood": false
+		},
+		"bodies": [{ "id": "male", "label": "Male" }],
+		"outfits": [{ "id": "knight", "label": "Knight", "supports_pauldron": true, "supports_hood": false }],
+		"hairs": [{ "id": "braids", "label": "Braids" }],
+		"skin_colors": [{ "id": "warm", "label": "Warm", "hex": "#f2c5a6" }],
+		"hair_colors": [{ "id": "chestnut", "label": "Chestnut", "hex": "#6e3b1e" }],
+		"outfit_colors": [{ "id": "emerald", "label": "Emerald", "hex": "#2f8f5b" }]
+	}`
+	if err := os.WriteFile(filepath.Join(dataDir, "characters", "appearance.json"), []byte(customJSON), 0o600); err != nil {
+		t.Fatalf("write appearance.json: %v", err)
+	}
+	customCat, err := character.LoadAppearanceCatalog(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAppearanceCatalog: %v", err)
+	}
+
+	store := character.NewMemoryCharacterStoreWithCatalog(customCat)
+	svc := character.NewWithAppearanceCatalog(store, customCat)
+	ch, err := svc.CreateWithAppearance(ctx, accID, "SirRowan", attr, customCat.Default)
+	if err != nil {
+		t.Fatalf("CreateWithAppearance with custom catalog: %v", err)
+	}
+	if ch.Appearance.Outfit != "knight" || ch.Appearance.Hair != "braids" || ch.Appearance.OutfitColor != "emerald" {
+		t.Fatalf("unexpected custom appearance: %+v", ch.Appearance)
+	}
+	hoodedKnight := customCat.Default
+	hoodedKnight.Hood = true
+	if _, err := svc.CreateWithAppearance(ctx, accID, "BadKnight", attr, hoodedKnight); !errors.Is(err, character.ErrInvalidAppearance) {
+		t.Fatalf("expected ErrInvalidAppearance for knight with hood=true, got %v", err)
 	}
 }

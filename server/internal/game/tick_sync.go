@@ -90,7 +90,7 @@ func (g *Game) broadcastSnapshots() {
 			Recipients: recipients,
 			StageID:    uuid.UUID(s.ID),
 			Tick:       g.tick,
-			Entities:   buildStageEntities(s),
+			Entities:   buildStageEntitiesWithCatalog(s, g.catalogs.appearance),
 			Initial:    false,
 		})
 

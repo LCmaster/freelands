@@ -4,6 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/LCmaster/freelands/server/internal/game/spatial"
+)
+
+const (
+	defaultCameraNear    = 0.1
+	defaultCameraFar     = 250.0
+	defaultCameraMinZoom = 6.0
+	defaultCameraMaxZoom = 45.0
 )
 
 // StagePresentationDef holds optional client presentation metadata authored in stage.json.
@@ -86,7 +95,7 @@ func validateVec3(field string, v []float64, required bool) error {
 	return nil
 }
 
-func (p *StagePresentationDef) Validate() error {
+func (p *StagePresentationDef) Validate(bounds spatial.Bounds, hasVisualAsset bool) error {
 	if p == nil {
 		return nil
 	}
@@ -103,8 +112,20 @@ func (p *StagePresentationDef) Validate() error {
 		if p.Camera.Far != nil && (!isFinite(*p.Camera.Far) || *p.Camera.Far <= 0) {
 			return errors.New("presentation.camera.far must be finite and > 0")
 		}
-		if p.Camera.Near != nil && p.Camera.Far != nil && *p.Camera.Far <= *p.Camera.Near {
-			return errors.New("presentation.camera.far must be > near")
+		effNear := defaultCameraNear
+		if p.Camera.Near != nil {
+			effNear = *p.Camera.Near
+		}
+		effFar := defaultCameraFar
+		if hasVisualAsset {
+			maxSpan := math.Max(bounds.MaxX-bounds.MinX, bounds.MaxZ-bounds.MinZ)
+			effFar = math.Max(defaultCameraFar, math.Max(maxSpan*4, 600.0))
+		}
+		if p.Camera.Far != nil {
+			effFar = *p.Camera.Far
+		}
+		if effFar <= effNear {
+			return fmt.Errorf("presentation.camera effective far (%v) must be > near (%v)", effFar, effNear)
 		}
 		if p.Camera.MinZoom != nil && (!isFinite(*p.Camera.MinZoom) || *p.Camera.MinZoom <= 0) {
 			return errors.New("presentation.camera.min_zoom must be finite and > 0")
@@ -112,8 +133,16 @@ func (p *StagePresentationDef) Validate() error {
 		if p.Camera.MaxZoom != nil && (!isFinite(*p.Camera.MaxZoom) || *p.Camera.MaxZoom <= 0) {
 			return errors.New("presentation.camera.max_zoom must be finite and > 0")
 		}
-		if p.Camera.MinZoom != nil && p.Camera.MaxZoom != nil && *p.Camera.MinZoom > *p.Camera.MaxZoom {
-			return errors.New("presentation.camera.min_zoom must be <= max_zoom")
+		effMinZoom := defaultCameraMinZoom
+		if p.Camera.MinZoom != nil {
+			effMinZoom = *p.Camera.MinZoom
+		}
+		effMaxZoom := defaultCameraMaxZoom
+		if p.Camera.MaxZoom != nil {
+			effMaxZoom = *p.Camera.MaxZoom
+		}
+		if effMinZoom > effMaxZoom {
+			return fmt.Errorf("presentation.camera effective min_zoom (%v) must be <= max_zoom (%v)", effMinZoom, effMaxZoom)
 		}
 		if p.Camera.ShadowExtent != nil && (!isFinite(*p.Camera.ShadowExtent) || *p.Camera.ShadowExtent <= 0) {
 			return errors.New("presentation.camera.shadow_extent must be finite and > 0")

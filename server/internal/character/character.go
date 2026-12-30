@@ -157,6 +157,13 @@ func NewCharacter(accountId AccountID, name string, attr CharacterAttributes) (C
 }
 
 func NewCharacterWithAppearance(accountId AccountID, name string, attr CharacterAttributes, appearance CharacterAppearance) (Character, error) {
+	return NewCharacterWithCatalog(accountId, name, attr, appearance, defaultAppearanceCatalog)
+}
+
+func NewCharacterWithCatalog(accountId AccountID, name string, attr CharacterAttributes, appearance CharacterAppearance, cat *AppearanceCatalog) (Character, error) {
+	if cat == nil {
+		cat = defaultAppearanceCatalog
+	}
 	if uuid.UUID(accountId) == uuid.Nil {
 		return Character{}, ErrInvalidAccountId
 	}
@@ -166,7 +173,7 @@ func NewCharacterWithAppearance(accountId AccountID, name string, attr Character
 	if !attr.IsValid() {
 		return Character{}, ErrInvalidAttributes
 	}
-	if !appearance.IsValid() {
+	if !cat.IsValid(appearance) {
 		return Character{}, ErrInvalidAppearance
 	}
 	createdAt := time.Now()

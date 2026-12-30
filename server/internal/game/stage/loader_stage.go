@@ -149,7 +149,7 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		}
 	}
 
-	if err := sf.Presentation.Validate(); err != nil {
+	if err := sf.Presentation.Validate(bounds, sf.VisualAsset != ""); err != nil {
 		return nil, err
 	}
 	stage := New(StageID(parsedID), sf.Slug, sf.Name, width, height, archetypes, reg)
