@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/events"
 	"github.com/LCmaster/freelands/server/internal/logger"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
@@ -71,6 +72,7 @@ type Options struct {
 	TickRateHz         int
 	DataDir            string
 	ProgressionCatalog *progression.Catalog
+	AppearanceCatalog  *character.AppearanceCatalog
 	Logger             *logger.Logger
 }
 
@@ -147,7 +149,8 @@ func New(opts Options, bus *events.Bus, authSvc AuthService, charSvc CharacterSe
 
 	clientHub := newHub()
 	authH := newAuthHandler(authSvc, clientHub)
-	charH := NewCharacterHandler(charSvc)
+	charH := NewCharacterHandler(charSvc, clientHub)
+	charH.appearanceCatalog = opts.AppearanceCatalog
 	adapter := newGameAdapter(clientHub, bus, log)
 	wsH := newWSHandler(wsConfig{
 		allowedOrigins: opts.AllowedOrigins,

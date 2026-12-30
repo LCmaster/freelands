@@ -217,7 +217,7 @@ func queryAppliedMigrations(ctx context.Context, db *sql.DB, hasChecksumCol bool
 	if err != nil {
 		return nil, fmt.Errorf("query applied migrations: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var applied []appliedMigration
 	for rows.Next() {

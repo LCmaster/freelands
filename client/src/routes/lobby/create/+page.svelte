@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { PUBLIC_API_URL } from '$app/env/public';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -12,14 +13,12 @@
 	import TimberPanel from '#lib/components/ui/TimberPanel.svelte';
 	import TopBeamBar from '#lib/components/ui/TopBeamBar.svelte';
 	import {
-		BODY_OPTIONS,
-		DEFAULT_CHARACTER_APPEARANCE,
-		HAIR_OPTIONS,
-		HAIR_PALETTE,
-		OUTFIT_OPTIONS,
-		OUTFIT_PALETTE,
+		getAppearanceCatalog,
+		getOutfitMeta,
+		normalizeAppearance,
 		randomizeAppearance,
-		SKIN_PALETTE,
+		setAppearanceCatalog,
+		type AppearanceCatalog,
 		type CharacterAppearance
 	} from '#lib/game/character-appearance.ts';
 	import {
@@ -27,6 +26,7 @@
 		ATTRIBUTE_MAX,
 		ATTRIBUTE_MIN,
 		createCharacter,
+		fetchAppearanceCatalog,
 		fetchCharacters,
 		MAX_CHARACTER_SLOTS,
 		pointsRemaining,
@@ -44,7 +44,8 @@
 	};
 
 	let name = $state('');
-	let appearance = $state<CharacterAppearance>({ ...DEFAULT_CHARACTER_APPEARANCE });
+	let catalog = $state<AppearanceCatalog>(getAppearanceCatalog());
+	let appearance = $state<CharacterAppearance>({ ...getAppearanceCatalog().default });
 	let attrs = $state<CharacterAttributes>({
 		vigor: ATTRIBUTE_MIN,
 		might: ATTRIBUTE_MIN,
@@ -59,9 +60,27 @@
 
 	const remaining = $derived(pointsRemaining(attrs));
 	const validationError = $derived(validateCharacterDraft(name, attrs));
-	const showAccentRow = $derived(
-		appearance.outfit === 'ranger' && (appearance.pauldron || appearance.hood)
+	const selectedOutfitMeta = $derived(getOutfitMeta(appearance.outfit, catalog));
+	const showOutfitAccessories = $derived(
+		Boolean(selectedOutfitMeta?.supports_pauldron || selectedOutfitMeta?.supports_hood)
 	);
+	const showAccentRow = $derived(
+		(Boolean(selectedOutfitMeta?.supports_pauldron) && appearance.pauldron) ||
+			(Boolean(selectedOutfitMeta?.supports_hood) && appearance.hood)
+	);
+	const hoodActive = $derived(Boolean(selectedOutfitMeta?.supports_hood) && appearance.hood);
+
+	onMount(() => {
+		fetchAppearanceCatalog(PUBLIC_API_URL)
+			.then((remote) => {
+				setAppearanceCatalog(remote);
+				catalog = remote;
+				appearance = normalizeAppearance(appearance, remote);
+			})
+			.catch(() => {
+				// Keep bundled fallback catalog if unreachable.
+			});
+	});
 
 	// Block the page when the account already has all slots filled.
 	$effect(() => {
@@ -88,7 +107,7 @@
 	}
 
 	function handleRandomize() {
-		appearance = randomizeAppearance();
+		appearance = randomizeAppearance(Math.random, catalog);
 	}
 
 	async function handleSubmit(event: SubmitEvent) {
@@ -192,7 +211,7 @@
 								Body Type
 							</span>
 							<div class="grid grid-cols-2 gap-1.5">
-								{#each BODY_OPTIONS as opt (opt.id)}
+								{#each catalog.bodies as opt (opt.id)}
 									<button
 										type="button"
 										disabled={submitting}
@@ -217,17 +236,15 @@
 								Outfit
 							</span>
 							<div class="grid grid-cols-2 gap-1.5">
-								{#each OUTFIT_OPTIONS as opt (opt.id)}
+								{#each catalog.outfits as opt (opt.id)}
 									<button
 										type="button"
 										disabled={submitting}
 										aria-pressed={appearance.outfit === opt.id}
 										onclick={() => {
 											appearance.outfit = opt.id;
-											if (opt.id !== 'ranger') {
-												appearance.pauldron = false;
-												appearance.hood = false;
-											}
+											if (!opt.supports_pauldron) appearance.pauldron = false;
+											if (!opt.supports_hood) appearance.hood = false;
 										}}
 										class="cursor-pointer rounded-sm border px-2.5 py-1.5 text-xs font-semibold transition-colors {appearance.outfit ===
 										opt.id
@@ -238,26 +255,30 @@
 									</button>
 								{/each}
 							</div>
-							{#if appearance.outfit === 'ranger'}
+							{#if showOutfitAccessories}
 								<div class="mt-2 flex flex-wrap gap-3 text-[11px] text-[#d6cbb6]">
-									<label class="flex cursor-pointer items-center gap-1.5">
-										<input
-											type="checkbox"
-											bind:checked={appearance.pauldron}
-											disabled={submitting}
-											class="rounded-xs border-[#6e5a3b] bg-[#14100c] text-[#c89b4b]"
-										/>
-										<span>Pauldron</span>
-									</label>
-									<label class="flex cursor-pointer items-center gap-1.5">
-										<input
-											type="checkbox"
-											bind:checked={appearance.hood}
-											disabled={submitting}
-											class="rounded-xs border-[#6e5a3b] bg-[#14100c] text-[#c89b4b]"
-										/>
-										<span>Hood</span>
-									</label>
+									{#if selectedOutfitMeta?.supports_pauldron}
+										<label class="flex cursor-pointer items-center gap-1.5">
+											<input
+												type="checkbox"
+												bind:checked={appearance.pauldron}
+												disabled={submitting}
+												class="rounded-xs border-[#6e5a3b] bg-[#14100c] text-[#c89b4b]"
+											/>
+											<span>Pauldron</span>
+										</label>
+									{/if}
+									{#if selectedOutfitMeta?.supports_hood}
+										<label class="flex cursor-pointer items-center gap-1.5">
+											<input
+												type="checkbox"
+												bind:checked={appearance.hood}
+												disabled={submitting}
+												class="rounded-xs border-[#6e5a3b] bg-[#14100c] text-[#c89b4b]"
+											/>
+											<span>Hood</span>
+										</label>
+									{/if}
 								</div>
 							{/if}
 						</div>
@@ -281,10 +302,10 @@
 								</label>
 							</div>
 							<div class="grid grid-cols-3 gap-1">
-								{#each HAIR_OPTIONS as opt (opt.id)}
+								{#each catalog.hairs as opt (opt.id)}
 									<button
 										type="button"
-										disabled={submitting || (appearance.outfit === 'ranger' && appearance.hood)}
+										disabled={submitting || hoodActive}
 										aria-pressed={appearance.hair === opt.id}
 										onclick={() => (appearance.hair = opt.id)}
 										class="cursor-pointer rounded-sm border px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 {appearance.hair ===
@@ -307,7 +328,7 @@
 									Skin Tone
 								</span>
 								<div class="flex flex-wrap gap-1.5">
-									{#each SKIN_PALETTE as sw (sw.id)}
+									{#each catalog.skin_colors as sw (sw.id)}
 										<button
 											type="button"
 											title={sw.label}
@@ -331,7 +352,7 @@
 									Hair Color
 								</span>
 								<div class="flex flex-wrap gap-1.5">
-									{#each HAIR_PALETTE as sw (sw.id)}
+									{#each catalog.hair_colors as sw (sw.id)}
 										<button
 											type="button"
 											title={sw.label}
@@ -355,7 +376,7 @@
 									Outfit Color
 								</span>
 								<div class="flex flex-wrap gap-1.5">
-									{#each OUTFIT_PALETTE as sw (sw.id)}
+									{#each catalog.outfit_colors as sw (sw.id)}
 										<button
 											type="button"
 											title={sw.label}
@@ -380,7 +401,7 @@
 										Accent / Cloak Color
 									</span>
 									<div class="flex flex-wrap gap-1.5">
-										{#each OUTFIT_PALETTE as sw (sw.id)}
+										{#each catalog.outfit_colors as sw (sw.id)}
 											<button
 												type="button"
 												title={sw.label}

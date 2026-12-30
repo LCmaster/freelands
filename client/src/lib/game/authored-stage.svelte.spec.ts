@@ -2,7 +2,18 @@ import { render } from 'vitest-browser-svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import StageCanvas from './StageCanvas.svelte';
-import { COASTAL_TOWN_SQUARE_CONFIG, COASTAL_TOWN_SQUARE_STAGE_ID } from './stage-registry';
+import {
+	COASTAL_TOWN_SQUARE_STAGE_ID,
+	resolveStagePresentation
+} from './stage-registry';
+
+const COASTAL_TEST_CONFIG = resolveStagePresentation({
+	stage_id: COASTAL_TOWN_SQUARE_STAGE_ID,
+	stage_name: 'Coastal Town Square',
+	stage_slug: 'coastal_town_square',
+	bounds: { min_x: -25.5, max_x: 39.5, min_z: -41.5, max_z: 21.5 },
+	visual_asset: '/api/stages/coastal_town_square/visual.glb'
+});
 import {
 	applyStageShadowPolicy,
 	clearStageVisualCache,
@@ -108,7 +119,7 @@ describe('Coastal Town Square authored stage (browser WebGL)', () => {
 	});
 
 	it('loads visual.glb preserving merged geometry, packed textures, vertex colors, and raycast filtering', async () => {
-		const url = COASTAL_TOWN_SQUARE_CONFIG.visualAssetUrl!;
+		const url = COASTAL_TEST_CONFIG.visualAssetUrl!;
 		const asset = await loadStageVisualAsset(url);
 
 		expect(asset.stats.nodeCount).toBeGreaterThanOrEqual(20);
@@ -211,13 +222,13 @@ describe('Coastal Town Square authored stage (browser WebGL)', () => {
 				entities: markerEntities(),
 				localEntityId: 'player-local',
 				stageId: COASTAL_TOWN_SQUARE_STAGE_ID,
-				stageConfig: COASTAL_TOWN_SQUARE_CONFIG,
+				stageConfig: COASTAL_TEST_CONFIG,
 				interactive: true
 			}
 		});
 
 		try {
-			await loadStageVisualAsset(COASTAL_TOWN_SQUARE_CONFIG.visualAssetUrl!);
+			await loadStageVisualAsset(COASTAL_TEST_CONFIG.visualAssetUrl!);
 			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
 			const canvas = container.querySelector('canvas');

@@ -10,6 +10,9 @@ import (
 
 	"github.com/LCmaster/freelands/server/internal/auth"
 	"github.com/LCmaster/freelands/server/internal/character"
+	"github.com/LCmaster/freelands/server/internal/logger"
+	netevents "github.com/LCmaster/freelands/server/internal/network/events"
+	"github.com/LCmaster/freelands/server/internal/protocol"
 	"github.com/google/uuid"
 )
 
@@ -65,6 +68,33 @@ func TestCharacterHandlerAppearanceAndDelete(t *testing.T) {
 		t.Fatalf("unexpected appearance: %+v", created.Appearance)
 	}
 
+	// Active character cannot be deleted -> 409; once removed from hub -> 204.
+	activeClient := &client{
+		id:        netevents.NewSessionID(),
+		identity:  auth.Identity{AccountID: accID, Username: "hero"},
+		character: created,
+		logger:    logger.Nop(),
+		reliable:  make(chan protocol.Message, 1),
+		snapshots: make(chan protocol.Message, 1),
+	}
+	if !n.hub.Add(activeClient) {
+		t.Fatal("hub.Add activeClient failed")
+	}
+	if !n.hub.IsCharacterActive(created.ID) {
+		t.Fatal("expected character to be marked active in hub")
+	}
+	reqDelActive := httptest.NewRequest(http.MethodDelete, "/api/characters/"+created.ID.String(), nil)
+	reqDelActive.Header.Set("Authorization", "Bearer tok")
+	recDelActive := httptest.NewRecorder()
+	h.ServeHTTP(recDelActive, reqDelActive)
+	if recDelActive.Code != http.StatusConflict {
+		t.Fatalf("expected 409 deleting active character, got %d (%s)", recDelActive.Code, recDelActive.Body.String())
+	}
+	n.hub.Remove(activeClient.id)
+	if n.hub.IsCharacterActive(created.ID) {
+		t.Fatal("expected character to be inactive after hub.Remove")
+	}
+
 	// Delete existing -> 204.
 	reqDel := httptest.NewRequest(http.MethodDelete, "/api/characters/"+created.ID.String(), nil)
 	reqDel.Header.Set("Authorization", "Bearer tok")
@@ -90,5 +120,23 @@ func TestCharacterHandlerAppearanceAndDelete(t *testing.T) {
 	h.ServeHTTP(recDelBad, reqDelBad)
 	if recDelBad.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 deleting invalid uuid, got %d", recDelBad.Code)
+	}
+
+	// Appearance catalog endpoint is public and returns JSON with no-store cache header.
+	reqCat := httptest.NewRequest(http.MethodGet, "/api/characters/appearance-catalog", nil)
+	recCat := httptest.NewRecorder()
+	h.ServeHTTP(recCat, reqCat)
+	if recCat.Code != http.StatusOK {
+		t.Fatalf("expected 200 for appearance catalog, got %d (%s)", recCat.Code, recCat.Body.String())
+	}
+	if cc := recCat.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store, got %q", cc)
+	}
+	var cat character.AppearanceCatalog
+	if err := json.Unmarshal(recCat.Body.Bytes(), &cat); err != nil {
+		t.Fatalf("unmarshal appearance catalog: %v", err)
+	}
+	if cat.Version != 1 || len(cat.Bodies) == 0 || len(cat.Outfits) == 0 || len(cat.SkinColors) == 0 {
+		t.Fatalf("unexpected appearance catalog payload: %+v", cat)
 	}
 }

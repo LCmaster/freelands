@@ -111,6 +111,7 @@ type Stage struct {
 	Height       float32
 	Bounds       spatial.Bounds
 	VisualAsset  string
+	Presentation *StagePresentationDef
 	AssetDir     string
 	Collision    *spatial.CollisionWorld
 	Traversal    *spatial.TraversalWorld

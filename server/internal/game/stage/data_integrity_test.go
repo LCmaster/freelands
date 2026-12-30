@@ -3,6 +3,7 @@ package stage_test
 import (
 	"testing"
 
+	"github.com/LCmaster/freelands/server/internal/character"
 	"github.com/LCmaster/freelands/server/internal/dialogue"
 	"github.com/LCmaster/freelands/server/internal/game/ecs"
 	"github.com/LCmaster/freelands/server/internal/game/spatial"
@@ -31,6 +32,9 @@ func TestDataIntegrity(t *testing.T) {
 	}
 	if _, err := progression.LoadCatalog(dataDir); err != nil {
 		t.Fatalf("progression.LoadCatalog: %v", err)
+	}
+	if _, err := character.LoadAppearanceCatalog(dataDir); err != nil {
+		t.Fatalf("character.LoadAppearanceCatalog: %v", err)
 	}
 	stageCat, err := stage.LoadCatalog(dataDir, itemCat)
 	if err != nil {

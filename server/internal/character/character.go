@@ -149,11 +149,7 @@ func (attr *CharacterAttributes) IsValid() bool {
 	}
 
 	attrTotalSum := attr.Vigor + attr.Might + attr.Quickness + attr.Acuity + attr.Resolve
-	if attrTotalSum != 75 {
-		return false
-	}
-
-	return true
+	return attrTotalSum == 75
 }
 
 func NewCharacter(accountId AccountID, name string, attr CharacterAttributes) (Character, error) {

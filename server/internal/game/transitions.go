@@ -241,11 +241,12 @@ func (g *Game) handleStageTransition(evt stage.StageTransitionEvent) {
 
 func buildStageLoadAssigned(sessionID uuid.UUID, s *stage.Stage) gameevents.StageLoadAssigned {
 	evt := gameevents.StageLoadAssigned{
-		SessionID:   sessionID,
-		StageID:     uuid.UUID(s.ID),
-		StageName:   s.Name,
-		StageSlug:   s.Slug,
-		VisualAsset: s.VisualAsset,
+		SessionID:    sessionID,
+		StageID:      uuid.UUID(s.ID),
+		StageName:    s.Name,
+		StageSlug:    s.Slug,
+		VisualAsset:  s.VisualAsset,
+		Presentation: mapStagePresentationView(s.Presentation),
 	}
 	if s.Bounds.IsValid() {
 		evt.Bounds = &gameevents.StageBoundsView{
@@ -256,4 +257,91 @@ func buildStageLoadAssigned(sessionID uuid.UUID, s *stage.Stage) gameevents.Stag
 		}
 	}
 	return evt
+}
+
+func cloneFloat64Ptr(p *float64) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneFloat64Slice(s []float64) []float64 {
+	if len(s) == 0 {
+		return nil
+	}
+	out := make([]float64, len(s))
+	copy(out, s)
+	return out
+}
+
+func mapStagePresentationView(def *stage.StagePresentationDef) *gameevents.StagePresentationView {
+	if def == nil {
+		return nil
+	}
+	view := &gameevents.StagePresentationView{
+		BackgroundColor: def.BackgroundColor,
+	}
+	if def.HideAuthoredShells != nil {
+		v := *def.HideAuthoredShells
+		view.HideAuthoredShells = &v
+	}
+	if def.Camera != nil {
+		view.Camera = &gameevents.StageCameraView{
+			Offset:       cloneFloat64Slice(def.Camera.Offset),
+			ViewSpan:     cloneFloat64Ptr(def.Camera.ViewSpan),
+			Near:         cloneFloat64Ptr(def.Camera.Near),
+			Far:          cloneFloat64Ptr(def.Camera.Far),
+			MinZoom:      cloneFloat64Ptr(def.Camera.MinZoom),
+			MaxZoom:      cloneFloat64Ptr(def.Camera.MaxZoom),
+			ShadowExtent: cloneFloat64Ptr(def.Camera.ShadowExtent),
+		}
+	}
+	if def.Lighting != nil {
+		lv := &gameevents.StageLightingView{
+			HemisphereSky:        def.Lighting.HemisphereSky,
+			HemisphereGround:     def.Lighting.HemisphereGround,
+			HemisphereIntensity:  cloneFloat64Ptr(def.Lighting.HemisphereIntensity),
+			DirectionalColor:     def.Lighting.DirectionalColor,
+			DirectionalIntensity: cloneFloat64Ptr(def.Lighting.DirectionalIntensity),
+			DirectionalOffset:    cloneFloat64Slice(def.Lighting.DirectionalOffset),
+		}
+		if len(def.Lighting.PointLights) > 0 {
+			lv.PointLights = make([]gameevents.StagePointLightView, len(def.Lighting.PointLights))
+			for i, pl := range def.Lighting.PointLights {
+				lv.PointLights[i] = gameevents.StagePointLightView{
+					Position:  cloneFloat64Slice(pl.Position),
+					Color:     pl.Color,
+					Intensity: pl.Intensity,
+					Distance:  cloneFloat64Ptr(pl.Distance),
+					Decay:     cloneFloat64Ptr(pl.Decay),
+				}
+			}
+		}
+		view.Lighting = lv
+	}
+	if def.Atmosphere != nil {
+		av := &gameevents.StageAtmosphereView{
+			ToneMappingExposure:  cloneFloat64Ptr(def.Atmosphere.ToneMappingExposure),
+			EnvironmentIntensity: cloneFloat64Ptr(def.Atmosphere.EnvironmentIntensity),
+		}
+		if def.Atmosphere.Fog != nil {
+			av.Fog = &gameevents.StageFogView{
+				Color: def.Atmosphere.Fog.Color,
+				Near:  def.Atmosphere.Fog.Near,
+				Far:   def.Atmosphere.Fog.Far,
+			}
+		}
+		if def.Atmosphere.Bloom != nil {
+			av.Bloom = &gameevents.StageBloomView{
+				Enabled:   def.Atmosphere.Bloom.Enabled,
+				Threshold: def.Atmosphere.Bloom.Threshold,
+				Strength:  def.Atmosphere.Bloom.Strength,
+				Radius:    def.Atmosphere.Bloom.Radius,
+			}
+		}
+		view.Atmosphere = av
+	}
+	return view
 }

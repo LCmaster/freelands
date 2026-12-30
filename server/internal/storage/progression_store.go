@@ -37,7 +37,7 @@ func (s *CharacterProgressionStore) LoadCharacterProgression(ctx context.Context
 	if err != nil {
 		return character.ProgressionRecord{}, fmt.Errorf("load discovered techniques: %w", err)
 	}
-	defer techRows.Close()
+	defer func() { _ = techRows.Close() }()
 	for techRows.Next() {
 		var id string
 		if err := techRows.Scan(&id); err != nil {
@@ -53,7 +53,7 @@ func (s *CharacterProgressionStore) LoadCharacterProgression(ctx context.Context
 	if err != nil {
 		return character.ProgressionRecord{}, fmt.Errorf("load character loadout: %w", err)
 	}
-	defer loadoutRows.Close()
+	defer func() { _ = loadoutRows.Close() }()
 	for loadoutRows.Next() {
 		var id string
 		if err := loadoutRows.Scan(&id); err != nil {

@@ -141,12 +141,69 @@ type StageBoundsPayload struct {
 	MaxZ float64 `json:"max_z"`
 }
 
+type StageCameraPayload struct {
+	Offset       []float64 `json:"offset,omitempty"`
+	ViewSpan     *float64  `json:"view_span,omitempty"`
+	Near         *float64  `json:"near,omitempty"`
+	Far          *float64  `json:"far,omitempty"`
+	MinZoom      *float64  `json:"min_zoom,omitempty"`
+	MaxZoom      *float64  `json:"max_zoom,omitempty"`
+	ShadowExtent *float64  `json:"shadow_extent,omitempty"`
+}
+
+type StagePointLightPayload struct {
+	Position  []float64 `json:"position"`
+	Color     string    `json:"color"`
+	Intensity float64   `json:"intensity"`
+	Distance  *float64  `json:"distance,omitempty"`
+	Decay     *float64  `json:"decay,omitempty"`
+}
+
+type StageLightingPayload struct {
+	HemisphereSky        string                   `json:"hemisphere_sky,omitempty"`
+	HemisphereGround     string                   `json:"hemisphere_ground,omitempty"`
+	HemisphereIntensity  *float64                 `json:"hemisphere_intensity,omitempty"`
+	DirectionalColor     string                   `json:"directional_color,omitempty"`
+	DirectionalIntensity *float64                 `json:"directional_intensity,omitempty"`
+	DirectionalOffset    []float64                `json:"directional_offset,omitempty"`
+	PointLights          []StagePointLightPayload `json:"point_lights,omitempty"`
+}
+
+type StageBloomPayload struct {
+	Enabled   bool    `json:"enabled"`
+	Threshold float64 `json:"threshold"`
+	Strength  float64 `json:"strength"`
+	Radius    float64 `json:"radius"`
+}
+
+type StageFogPayload struct {
+	Color string  `json:"color"`
+	Near  float64 `json:"near"`
+	Far   float64 `json:"far"`
+}
+
+type StageAtmospherePayload struct {
+	ToneMappingExposure  *float64           `json:"tone_mapping_exposure,omitempty"`
+	EnvironmentIntensity *float64           `json:"environment_intensity,omitempty"`
+	Fog                  *StageFogPayload   `json:"fog,omitempty"`
+	Bloom                *StageBloomPayload `json:"bloom,omitempty"`
+}
+
+type StagePresentationPayload struct {
+	BackgroundColor    string                  `json:"background_color,omitempty"`
+	HideAuthoredShells *bool                   `json:"hide_authored_shells,omitempty"`
+	Camera             *StageCameraPayload     `json:"camera,omitempty"`
+	Lighting           *StageLightingPayload   `json:"lighting,omitempty"`
+	Atmosphere         *StageAtmospherePayload `json:"atmosphere,omitempty"`
+}
+
 type LoadStagePayload struct {
-	StageID     string              `json:"stage_id"`
-	StageName   string              `json:"stage_name"`
-	StageSlug   string              `json:"stage_slug,omitempty"`
-	Bounds      *StageBoundsPayload `json:"bounds,omitempty"`
-	VisualAsset string              `json:"visual_asset,omitempty"`
+	StageID      string                    `json:"stage_id"`
+	StageName    string                    `json:"stage_name"`
+	StageSlug    string                    `json:"stage_slug,omitempty"`
+	Bounds       *StageBoundsPayload       `json:"bounds,omitempty"`
+	VisualAsset  string                    `json:"visual_asset,omitempty"`
+	Presentation *StagePresentationPayload `json:"presentation,omitempty"`
 }
 
 type Vec3Payload struct {

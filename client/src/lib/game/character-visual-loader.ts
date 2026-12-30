@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
-	HAIR_HEX,
-	OUTFIT_HEX,
-	SKIN_HEX,
+	resolveHairHex,
+	resolveOutfitHex,
+	resolveSkinHex,
 	type CharacterAppearance
 } from './character-appearance';
 import { resolveVisualAssetUrl } from './stage-registry';
@@ -66,10 +66,10 @@ function cloneMaterialsForTinting(mesh: THREE.Mesh): void {
 }
 
 export function applyAppearanceColors(root: THREE.Group, appearance: CharacterAppearance): void {
-	const skinHex = SKIN_HEX[appearance.skin_color] ?? SKIN_HEX.warm;
-	const hairHex = HAIR_HEX[appearance.hair_color] ?? HAIR_HEX.chestnut;
-	const outfitHex = OUTFIT_HEX[appearance.outfit_color] ?? OUTFIT_HEX.cobalt;
-	const accentHex = OUTFIT_HEX[appearance.accent_color] ?? OUTFIT_HEX.umber;
+	const skinHex = resolveSkinHex(appearance.skin_color);
+	const hairHex = resolveHairHex(appearance.hair_color);
+	const outfitHex = resolveOutfitHex(appearance.outfit_color);
+	const accentHex = resolveOutfitHex(appearance.accent_color, 'umber');
 
 	root.traverse((node) => {
 		if (!(node instanceof THREE.Mesh)) return;

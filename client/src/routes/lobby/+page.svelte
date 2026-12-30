@@ -17,8 +17,18 @@
 		loadSelectedCharacter,
 		saveSelectedCharacter
 	} from '#lib/characters/selection.ts';
-	import { summarizeAppearance } from '#lib/game/character-appearance.ts';
-	import { deleteCharacter, fetchCharacters, type Character } from '#lib/net/characters.ts';
+	import {
+		getAppearanceCatalog,
+		setAppearanceCatalog,
+		summarizeAppearance,
+		type AppearanceCatalog
+	} from '#lib/game/character-appearance.ts';
+	import {
+		deleteCharacter,
+		fetchAppearanceCatalog,
+		fetchCharacters,
+		type Character
+	} from '#lib/net/characters.ts';
 	import { fetchServerStatus, type ServerStatus } from '#lib/net/server-status.ts';
 
 	let serverStatus = $state<ServerStatus | null>(null);
@@ -27,6 +37,7 @@
 	let characters = $state<Character[]>([]);
 	let charactersLoading = $state(true);
 	let charactersError = $state<string | null>(null);
+	let appearanceCatalog = $state<AppearanceCatalog>(getAppearanceCatalog());
 	let deletingId = $state<string | null>(null);
 	let selectedCharacterId = $state<string | null>(loadSelectedCharacter()?.id ?? null);
 
@@ -40,6 +51,14 @@
 
 	onMount(() => {
 		void refreshServerStatus();
+		fetchAppearanceCatalog(PUBLIC_API_URL)
+			.then((remote) => {
+				setAppearanceCatalog(remote);
+				appearanceCatalog = remote;
+			})
+			.catch(() => {
+				// Keep bundled fallback catalog if unreachable.
+			});
 	});
 
 	async function enterWorld() {
@@ -207,7 +226,7 @@
 						</p>
 						<p class="mt-0.5 text-[11px] font-medium tracking-wider text-[#cbb894] uppercase">
 							{selectedCharacter
-								? summarizeAppearance(selectedCharacter.appearance)
+								? summarizeAppearance(selectedCharacter.appearance, appearanceCatalog)
 								: 'Select or Forge a Character'}
 						</p>
 					</div>

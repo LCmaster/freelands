@@ -56,7 +56,7 @@ func (g *Game) hasCreatureKillReward(s *stage.Stage, entityID ecs.EntityID) bool
 }
 
 func (g *Game) applyPlayerDisciplineAward(s *stage.Stage, player *stage.Player, discCmp *stage.DisciplinesComponent) {
-	player.Character.Disciplines = discCmp.Disciplines
+	player.Disciplines = discCmp.Disciplines
 	if g.sys.attack != nil {
 		g.sys.attack.RefreshActiveAttackStats(s, player.EntityID)
 	}

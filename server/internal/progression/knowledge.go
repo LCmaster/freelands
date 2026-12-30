@@ -420,7 +420,7 @@ func techniqueCostMultiplier(tech TechniqueDef, disc Disciplines) float64 {
 		if err != nil {
 			continue
 		}
-		var m float64 = 1.0
+		m := 1.0
 		switch tech.Resource {
 		case ResourceStamina:
 			switch dID {

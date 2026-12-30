@@ -17,13 +17,20 @@ type CharacterService interface {
 	DeleteByIDAndAccount(ctx context.Context, id character.CharacterID, accountID character.AccountID) error
 }
 
-type characterHandler struct {
-	service CharacterService
+type ActiveCharacterChecker interface {
+	IsCharacterActive(id character.CharacterID) bool
 }
 
-func NewCharacterHandler(charSvc CharacterService) *characterHandler {
+type characterHandler struct {
+	service           CharacterService
+	activeChecker     ActiveCharacterChecker
+	appearanceCatalog *character.AppearanceCatalog
+}
+
+func NewCharacterHandler(charSvc CharacterService, activeChecker ActiveCharacterChecker) *characterHandler {
 	return &characterHandler{
-		service: charSvc,
+		service:       charSvc,
+		activeChecker: activeChecker,
 	}
 }
 
@@ -71,10 +78,14 @@ func (h *characterHandler) handleCreateCharacter(w http.ResponseWriter, r *http.
 		writeJSONError(w, http.StatusBadRequest, "Invalid attributes")
 		return
 	}
-	appearance := character.DefaultAppearance()
+	cat := h.appearanceCatalog
+	if cat == nil {
+		cat = character.DefaultAppearanceCatalog()
+	}
+	appearance := cat.Default
 	if descriptor.Appearance != nil {
 		appearance = *descriptor.Appearance
-		if !appearance.IsValid() {
+		if !cat.IsValid(appearance) {
 			writeJSONError(w, http.StatusBadRequest, "Invalid appearance")
 			return
 		}
@@ -109,6 +120,10 @@ func (h *characterHandler) handleDeleteCharacter(w http.ResponseWriter, r *http.
 	id, err := character.ParseCharacterID(r.PathValue("id"))
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid character id")
+		return
+	}
+	if h.activeChecker != nil && h.activeChecker.IsCharacterActive(id) {
+		writeJSONError(w, http.StatusConflict, "cannot delete an active character")
 		return
 	}
 	if err := h.service.DeleteByIDAndAccount(r.Context(), id, character.AccountID(identity.AccountID)); err != nil {

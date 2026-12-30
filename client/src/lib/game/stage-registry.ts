@@ -1,4 +1,4 @@
-import type { LoadStagePayload } from '#lib/protocol/index.ts';
+import type { LoadStagePayload, StagePresentationPayload } from '#lib/protocol/index.ts';
 
 export interface StageBounds {
 	minX: number;
@@ -101,7 +101,7 @@ export function boundsSpan(bounds: StageBounds): {
 	};
 }
 
-function legacyCameraFor(size: number): StageCameraConfig {
+function defaultCameraFor(size: number): StageCameraConfig {
 	return {
 		offset: [35, 35, 35],
 		viewSpan: size * 0.85,
@@ -113,7 +113,7 @@ function legacyCameraFor(size: number): StageCameraConfig {
 	};
 }
 
-function makeLegacyStageConfig(id: string, slug: string, size: number): StagePresentationConfig {
+function makeDefaultStageConfig(id: string, slug: string, size: number): StagePresentationConfig {
 	return {
 		id,
 		slug,
@@ -121,11 +121,11 @@ function makeLegacyStageConfig(id: string, slug: string, size: number): StagePre
 		visualAssetUrl: undefined,
 		hideAuthoredShells: false,
 		backgroundColor: '#dbeafe',
-		camera: legacyCameraFor(size)
+		camera: defaultCameraFor(size)
 	};
 }
 
-export const DEFAULT_STAGE_CONFIG: StagePresentationConfig = makeLegacyStageConfig(
+export const DEFAULT_STAGE_CONFIG: StagePresentationConfig = makeDefaultStageConfig(
 	'',
 	'default',
 	40
@@ -135,126 +135,23 @@ export const COASTAL_TOWN_SQUARE_STAGE_ID = '11111111-1111-4111-8111-11111111111
 export const INN_STAGE_ID = '22222222-2222-4222-8222-222222222222';
 
 /**
- * Authored Coastal Town Square presentation config.
- * Bounds match the authored `traversal.glb` Y-up AABB (not `visual.glb`'s ocean plane).
+ * Minimal fallback bounds for legacy procedural stages that do not yet carry
+ * authored `presentation` or `bounds` metadata in `stage.json`.
+ * Authored stages define all camera, lighting, atmosphere, and background settings in `stage.json`.
  */
-export const COASTAL_TOWN_SQUARE_CONFIG: StagePresentationConfig = {
-	id: COASTAL_TOWN_SQUARE_STAGE_ID,
-	slug: 'coastal_town_square',
-	bounds: {
-		minX: -25.5,
-		maxX: 39.5,
-		minZ: -41.5,
-		maxZ: 21.5
-	},
-	visualAssetUrl: '/api/stages/coastal_town_square/visual.glb',
-	hideAuthoredShells: true,
-	backgroundColor: '#a9d2ee',
-	camera: {
-		offset: [-42, 46, 52],
-		viewSpan: 46,
-		near: 0.5,
-		far: 600,
-		minZoom: 5,
-		maxZoom: 48,
-		shadowExtent: 72
-	},
-	lighting: {
-		hemisphereSky: '#cbe6ff',
-		hemisphereGround: '#596b3b',
-		hemisphereIntensity: 0.72,
-		directionalColor: '#ffe4b8',
-		directionalIntensity: 2.15,
-		directionalOffset: [-40, 38, 34]
-	},
-	atmosphere: {
-		toneMappingExposure: 1.06,
-		environmentIntensity: 0.42,
-		fog: {
-			color: '#bddcf0',
-			near: 120,
-			far: 280
-		},
-		bloom: {
-			enabled: true,
-			threshold: 1.05,
-			strength: 0.32,
-			radius: 0.42
-		}
-	}
-};
-
-/**
- * Authored stylized cutaway Inn interior presentation config.
- * Uses a dark warm diorama void, SW isometric camera matching the cutaway opening,
- * and warm practical point lights for the hearth, chandelier, bar, cellar arch, and mezzanine.
- */
-export const INN_STAGE_CONFIG: StagePresentationConfig = {
-	id: INN_STAGE_ID,
-	slug: 'inn',
-	bounds: {
-		minX: -11.8,
-		maxX: 11.8,
-		minZ: -10.8,
-		maxZ: 10.8
-	},
-	visualAssetUrl: '/api/stages/inn/visual.glb',
-	hideAuthoredShells: true,
-	backgroundColor: '#1c1917',
-	camera: {
-		offset: [-26, 28, 30],
-		viewSpan: 26,
-		near: 0.5,
-		far: 300,
-		minZoom: 6,
-		maxZoom: 48,
-		shadowExtent: 26
-	},
-	lighting: {
-		hemisphereSky: '#fde8cc',
-		hemisphereGround: '#3d281c',
-		hemisphereIntensity: 0.65,
-		directionalColor: '#dbeafe',
-		directionalIntensity: 0.72,
-		directionalOffset: [-18, 28, 20],
-		pointLights: [
-			{ position: [-7.8, 1.6, -9.0], color: '#ff7b1c', intensity: 28, distance: 18, decay: 1.4 },
-			{ position: [-5.5, 2.5, -5.2], color: '#ff9e3d', intensity: 12, distance: 15, decay: 1.4 },
-			{ position: [-1.6, 5.0, 1.0], color: '#ffb85c', intensity: 22, distance: 22, decay: 1.4 },
-			{ position: [0.9, 2.5, -6.4], color: '#ffa63b', intensity: 14, distance: 14, decay: 1.4 },
-			{ position: [10.2, 2.4, 5.8], color: '#ff9633', intensity: 11, distance: 12, decay: 1.4 },
-			{ position: [1.6, 5.0, -9.2], color: '#ffaa44', intensity: 11, distance: 14, decay: 1.4 },
-			{ position: [10.2, 5.0, -5.0], color: '#ffaa44', intensity: 11, distance: 14, decay: 1.4 },
-			{ position: [0.0, 2.6, 9.8], color: '#ffb04d', intensity: 9, distance: 12, decay: 1.4 }
-		]
-	},
-	atmosphere: {
-		toneMappingExposure: 1.05,
-		environmentIntensity: 0.22,
-		bloom: {
-			enabled: true,
-			threshold: 1.05,
-			strength: 0.28,
-			radius: 0.38
-		}
-	}
-};
-
-const REGISTERED_STAGES: StagePresentationConfig[] = [
-	COASTAL_TOWN_SQUARE_CONFIG,
-	INN_STAGE_CONFIG,
-	makeLegacyStageConfig('11111111-1111-4111-8111-111111111111', 'town_square', 40),
-	makeLegacyStageConfig('55555555-5555-4555-8555-555555555555', 'outfitter', 20),
-	makeLegacyStageConfig('66666666-6666-4666-8666-666666666666', 'contemplation_hall', 24),
-	makeLegacyStageConfig('33333333-3333-4333-8333-333333333333', 'inn_cellar', 20),
-	makeLegacyStageConfig('a83e9f21-6d42-4b87-9c31-2f5e8a71d604', 'town_skirt_forest', 40),
-	makeLegacyStageConfig('44444444-4444-4444-8444-444444444444', 'forest', 40)
+const LEGACY_FALLBACK_STAGES: StagePresentationConfig[] = [
+	makeDefaultStageConfig('11111111-1111-4111-8111-111111111111', 'town_square', 40),
+	makeDefaultStageConfig('55555555-5555-4555-8555-555555555555', 'outfitter', 20),
+	makeDefaultStageConfig('66666666-6666-4666-8666-666666666666', 'contemplation_hall', 24),
+	makeDefaultStageConfig('33333333-3333-4333-8333-333333333333', 'inn_cellar', 20),
+	makeDefaultStageConfig('a83e9f21-6d42-4b87-9c31-2f5e8a71d604', 'town_skirt_forest', 40),
+	makeDefaultStageConfig('44444444-4444-4444-8444-444444444444', 'forest', 40)
 ];
 
 const stagesBySlug = new Map<string, StagePresentationConfig>();
 const stagesById = new Map<string, StagePresentationConfig>();
 
-for (const cfg of REGISTERED_STAGES) {
+for (const cfg of LEGACY_FALLBACK_STAGES) {
 	stagesBySlug.set(cfg.slug, cfg);
 	stagesById.set(cfg.id, cfg);
 }
@@ -274,6 +171,51 @@ export function resolveVisualAssetUrl(
 	return raw;
 }
 
+function mapLighting(
+	raw: StagePresentationPayload['lighting']
+): StageLightingConfig | undefined {
+	if (!raw) return undefined;
+	return {
+		...(raw.hemisphere_sky !== undefined ? { hemisphereSky: raw.hemisphere_sky } : {}),
+		...(raw.hemisphere_ground !== undefined ? { hemisphereGround: raw.hemisphere_ground } : {}),
+		...(raw.hemisphere_intensity !== undefined
+			? { hemisphereIntensity: raw.hemisphere_intensity }
+			: {}),
+		...(raw.directional_color !== undefined ? { directionalColor: raw.directional_color } : {}),
+		...(raw.directional_intensity !== undefined
+			? { directionalIntensity: raw.directional_intensity }
+			: {}),
+		...(raw.directional_offset !== undefined ? { directionalOffset: raw.directional_offset } : {}),
+		...(raw.point_lights !== undefined
+			? {
+					pointLights: raw.point_lights.map((pl) => ({
+						position: pl.position,
+						color: pl.color,
+						intensity: pl.intensity,
+						...(pl.distance !== undefined ? { distance: pl.distance } : {}),
+						...(pl.decay !== undefined ? { decay: pl.decay } : {})
+					}))
+				}
+			: {})
+	};
+}
+
+function mapAtmosphere(
+	raw: StagePresentationPayload['atmosphere']
+): StageAtmosphereConfig | undefined {
+	if (!raw) return undefined;
+	return {
+		...(raw.tone_mapping_exposure !== undefined
+			? { toneMappingExposure: raw.tone_mapping_exposure }
+			: {}),
+		...(raw.environment_intensity !== undefined
+			? { environmentIntensity: raw.environment_intensity }
+			: {}),
+		...(raw.fog !== undefined ? { fog: { ...raw.fog } } : {}),
+		...(raw.bloom !== undefined ? { bloom: { ...raw.bloom } } : {})
+	};
+}
+
 export function resolveStagePresentation(
 	payload: LoadStagePayload,
 	apiBaseUrl?: string
@@ -282,6 +224,7 @@ export function resolveStagePresentation(
 		(payload.stage_slug ? stagesBySlug.get(payload.stage_slug) : undefined) ??
 		stagesById.get(payload.stage_id) ??
 		DEFAULT_STAGE_CONFIG;
+	const p = payload.presentation;
 
 	const bounds: StageBounds = payload.bounds
 		? {
@@ -297,10 +240,11 @@ export function resolveStagePresentation(
 		apiBaseUrl
 	);
 	const hasOverrideVisual = Boolean(payload.visual_asset);
-	const hideAuthoredShells = hasOverrideVisual ? true : base.hideAuthoredShells;
+	const hideAuthoredShells =
+		p?.hide_authored_shells ?? (hasOverrideVisual ? true : base.hideAuthoredShells);
 
 	const { maxSpan } = boundsSpan(bounds);
-	const camera: StageCameraConfig =
+	const fallbackCamera: StageCameraConfig =
 		hasOverrideVisual && !base.visualAssetUrl
 			? {
 					...base.camera,
@@ -309,15 +253,27 @@ export function resolveStagePresentation(
 				}
 			: base.camera;
 
+	const camera: StageCameraConfig = p?.camera
+		? {
+				offset: p.camera.offset ?? fallbackCamera.offset,
+				viewSpan: p.camera.view_span ?? fallbackCamera.viewSpan,
+				near: p.camera.near ?? fallbackCamera.near,
+				far: p.camera.far ?? fallbackCamera.far,
+				minZoom: p.camera.min_zoom ?? fallbackCamera.minZoom,
+				maxZoom: p.camera.max_zoom ?? fallbackCamera.maxZoom,
+				shadowExtent: p.camera.shadow_extent ?? fallbackCamera.shadowExtent
+			}
+		: fallbackCamera;
+
 	return {
 		id: payload.stage_id,
 		slug: payload.stage_slug ?? base.slug,
 		bounds,
 		visualAssetUrl,
 		hideAuthoredShells,
-		backgroundColor: base.backgroundColor,
+		backgroundColor: p?.background_color ?? base.backgroundColor,
 		camera,
-		lighting: base.lighting,
-		atmosphere: base.atmosphere
+		lighting: mapLighting(p?.lighting) ?? base.lighting,
+		atmosphere: mapAtmosphere(p?.atmosphere) ?? base.atmosphere
 	};
 }

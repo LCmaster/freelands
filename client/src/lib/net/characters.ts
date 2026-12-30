@@ -1,3 +1,4 @@
+import type { AppearanceCatalog } from '#lib/game/character-appearance.ts';
 import type { CharacterAppearanceSnapshot } from '#lib/protocol/index.ts';
 
 export interface CharacterAttributes {
@@ -106,6 +107,19 @@ export async function createCharacter(
 		throw new CharacterError(message, res.status);
 	}
 	return (await res.json()) as Character;
+}
+
+export async function fetchAppearanceCatalog(
+	apiUrl: string,
+	fetchFn: typeof fetch = fetch
+): Promise<AppearanceCatalog> {
+	const res = await fetchFn(`${apiUrl.replace(/\/+$/, '')}/characters/appearance-catalog`, {
+		method: 'GET'
+	});
+	if (!res.ok) {
+		throw new CharacterError(res.statusText || `HTTP ${res.status}`, res.status);
+	}
+	return (await res.json()) as AppearanceCatalog;
 }
 
 export async function deleteCharacter(

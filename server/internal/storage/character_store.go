@@ -70,6 +70,15 @@ func (s *CharacterStore) Create(ctx context.Context, ch character.Character) err
 		return fmt.Errorf("marshal character appearance: %w", err)
 	}
 
+	var count int
+	countQuery := s.d.rebind(`SELECT COUNT(*) FROM characters WHERE account_id = ?`)
+	if err := tx.QueryRowContext(ctx, countQuery, ch.OwnerID.String()).Scan(&count); err != nil {
+		return fmt.Errorf("count account characters: %w", err)
+	}
+	if count >= character.MaxCharactersPerAccount {
+		return character.ErrTooManyCharacters
+	}
+
 	charQuery := s.d.rebind(`INSERT INTO characters (id, account_id, name, name_normalized, vigor, might, quickness, acuity, resolve, wait_period, last_respecialized_at, created_at, appearance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	_, err = tx.ExecContext(ctx, charQuery,
 		ch.ID.String(),
@@ -208,7 +217,7 @@ func (s *CharacterStore) ListByAccount(ctx context.Context, accountID character.
 	}
 	var characters []character.Character
 
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var (
 			id                    string

@@ -1,6 +1,6 @@
 # Freelands — Architecture Reference
 
-Comprehensive engineering reference for the Freelands Go game server ([`server/`](../server/)) and SvelteKit 5 / Threlte web client ([`client/`](../client/)).
+Comprehensive engineering reference for the Freelands Go game server ([`server/`](../server/)) and SvelteKit 5 / Three.js web client ([`client/`](../client/)).
 
 * **Wire specification:** [NETWORK_PROTOCOL.md](NETWORK_PROTOCOL.md) (verified against [`docs/protocol-fixtures/`](protocol-fixtures/valid.json))
 * **Setup, config & controls:** [README.md](../README.md)
@@ -58,7 +58,7 @@ flowchart TD
     Data["data/\n(archetypes, items, shops, dialogues,\nquests, stages, techniques)"] -->|"Loaded at Game.Start"| Stage
 
     %% Client
-    Client["client/ (SvelteKit 5 + Threlte)"] <-->|"REST + WebSocket JSON"| Network
+    Client["client/ (SvelteKit 5 + Three.js)"] <-->|"REST + WebSocket JSON"| Network
 ```
 
 ### Package Ownership & Dependency Rules
@@ -393,7 +393,7 @@ sequenceDiagram
 
 ## 7. Client Architecture (`client/`)
 
-The web client is a client-only SPA built with **SvelteKit 3, Svelte 5 (runes), TypeScript, Three.js / Threlte, and Tailwind CSS 4**:
+The web client is a client-only SPA built with **SvelteKit 3, Svelte 5 (runes), TypeScript, Three.js, and Tailwind CSS 4**:
 
 ```text
 client/src/
@@ -402,11 +402,11 @@ client/src/
 │   ├── auth/               # Credential validation, storage adapter, reactive session store
 │   ├── components/         # Medieval UI kit (ui/) + auth/, lobby/, play/, knowledge/
 │   ├── data/schema.ts      # Shared TypeScript types for data/stages & archetypes
-│   ├── game/               # Threlte 3D scene, entities, interactables, WorldController
+│   ├── game/               # Pure Three.js StageEngine, entities, interactables, WorldController
 │   ├── knowledge/          # Knowledge Atlas types, catalog adapter, radial layout, evaluation, controller
-│   ├── net/                # REST auth/status clients & WebSocket GameConnection
+│   ├── net/                # REST auth/status/character clients & WebSocket GameConnection
 │   └── protocol/           # Wire codec, actions, error codes, protocol.spec.ts
-└── routes/                 # +, /login, /register, /lobby, /play
+└── routes/                 # +, /login, /register, /lobby, /lobby/create, /play
 ```
 
 * **`WorldController`** ([`world-state.svelte.ts`](../client/src/lib/game/world-state.svelte.ts)): manages live stage state, reconnect overlay, UI panel toggles (`I` Inventory, `K` Knowledge Atlas, `Escape` layered close), and disables `StageCanvas` input while modal overlays are open.
@@ -443,3 +443,33 @@ Integrated with server M4 progression (`GET /api/progression/catalog` with `Cach
 6. **Unified `character_items` table & currency as an item** *(ADR 006)*
    * **Decision:** Store both inventory slots (`"0".."19"`) and named equipment slots (`"main_hand"`, `"head"`, etc.) in one `character_items` table discriminated by `container IN ('inventory', 'equipment')`, with SQL `CHECK` constraints (`instance_id IS NULL` for stackables, `quantity = 1` for non-stackables) and a partial unique index on `instance_id` preventing duplication globally. Model Gold Coins as a regular stackable item (`/currency/gold_coin`) rather than a parallel `characters.gold` column.
    * **Trade-off / Limit:** Equip/unequip/buy/sell/loot transfers execute atomically inside one SQL transaction with zero cross-table joins; shared guild banks or housing storage would merit dedicated tables later.
+
+---
+
+## 9. Asset Pipeline, Appearance Catalog & Stage Presentation Ownership
+
+### Four-Tier Asset Source & Versioning Policy
+
+| Tier | Location | Git Tracking | Role |
+|---|---|---|---|
+| 1. Third-party raw packs | `data/kitbash/` | **Gitignored** (local authoring only) | Unmodified source packs from external vendors; credited in [`CREDITS.md`](../CREDITS.md) and [`data/credits.json`](../data/credits.json). |
+| 2. Authored stage sources | `data/stages/<slug>/*.blend` | **Tracked in Git** | Authoritative editable Blender files for each stage. Do not commit `.blend1` backups (gitignored). |
+| 3. Reusable runtime assets | `data/assets/**` (e.g., `data/assets/characters/mod_*.glb`) | **Tracked in Git** | Shared GLBs served via `/api/assets/...` and composed at runtime across stages/characters. |
+| 4. Stage runtime exports | `data/stages/<slug>/{visual,collision,traversal}.glb` | **Tracked in Git** | Deterministic runtime exports derived from the authored `.blend`; `visual.glb` is served to clients, while `collision.glb` and `traversal.glb` remain server-only. |
+
+### Authoritative Character Appearance Catalog
+
+* [`data/characters/appearance.json`](../data/characters/appearance.json) (`version: 1`) is the single source of truth for allowed body types, outfits (with `supports_pauldron` / `supports_hood` capability flags), hairstyles, skin/hair/outfit color palettes, defaults, and an optional `presets` map for future modular NPC appearances.
+* Loaded and validated by the server at startup (and verified by `TestDataIntegrity`), exposed publicly at `GET /api/characters/appearance-catalog` (`Cache-Control: no-store`).
+* Client [`character-appearance.ts`](../client/src/lib/game/character-appearance.ts) consumes the server catalog at runtime and keeps a bundled fallback (`DEFAULT_APPEARANCE_CATALOG`) parity-tested against `data/characters/appearance.json`.
+* Character lifecycle rules: `MaxCharactersPerAccount = 3` is enforced atomically inside `CharacterStore.Create` (SQLite transaction) and under lock in `MemoryCharacterStore.Create`. `DELETE /api/characters/{id}` rejects active in-world characters with `409 Conflict` via `hub.IsCharacterActive`.
+
+### Stage Presentation Metadata Ownership
+
+* Authored stages declare optional rendering metadata (`background_color`, `hide_authored_shells`, `camera`, `lighting`, `atmosphere`) under `presentation` in `data/stages/<slug>/stage.json`.
+* The server validates `presentation` on load and forwards it over `stage.load` (`LoadStagePayload.presentation`).
+* Client [`stage-registry.ts`](../client/src/lib/game/stage-registry.ts) provides generic fallback defaults only; new authored stages require no client code changes.
+
+### Known Rendering Trade-off
+
+* **Modular skinned-mesh culling (`frustumCulled = false`):** [`character-visual-loader.ts`](../client/src/lib/game/character-visual-loader.ts) currently disables frustum culling on character `SkinnedMesh` instances to prevent animated bone-bound pop-out with quantized meshes. Revisit once reliable animated bounding spheres are computed or baked so off-screen NPCs can be culled cleanly at scale.

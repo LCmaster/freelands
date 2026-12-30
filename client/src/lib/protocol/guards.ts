@@ -16,7 +16,14 @@ import type {
 	QuestObjectiveSnapshot,
 	QuestRewardSnapshot,
 	ResourceSnapshot,
+	StageAtmospherePayload,
+	StageBloomPayload,
 	StageBoundsPayload,
+	StageCameraPayload,
+	StageFogPayload,
+	StageLightingPayload,
+	StagePointLightPayload,
+	StagePresentationPayload,
 	Vec3Payload
 } from './types';
 
@@ -147,51 +154,19 @@ export function isMerchantOfferSnapshot(value: unknown): value is MerchantOfferS
 	);
 }
 
-const VALID_BODIES = new Set(['male', 'female']);
-const VALID_SKIN_COLORS = new Set(['fair', 'warm', 'olive', 'tan', 'brown', 'deep']);
-const VALID_HAIRS = new Set(['none', 'simple_parted', 'long', 'buns', 'buzzed', 'buzzed_female']);
-const VALID_HAIR_COLORS = new Set([
-	'chestnut',
-	'dark_brown',
-	'black',
-	'golden_blonde',
-	'auburn',
-	'copper_red',
-	'silver_grey',
-	'platinum'
-]);
-const VALID_OUTFITS = new Set(['peasant', 'ranger']);
-const VALID_OUTFIT_COLORS = new Set([
-	'forest',
-	'cobalt',
-	'crimson',
-	'slate',
-	'ochre',
-	'umber',
-	'violet',
-	'linen'
-]);
-
 export function isCharacterAppearanceSnapshot(
 	value: unknown
 ): value is CharacterAppearanceSnapshot {
 	if (!isRecord(value)) return false;
 	return (
-		typeof value.body === 'string' &&
-		VALID_BODIES.has(value.body) &&
-		typeof value.skin_color === 'string' &&
-		VALID_SKIN_COLORS.has(value.skin_color) &&
-		typeof value.hair === 'string' &&
-		VALID_HAIRS.has(value.hair) &&
-		typeof value.hair_color === 'string' &&
-		VALID_HAIR_COLORS.has(value.hair_color) &&
+		isNonEmptyString(value.body) &&
+		isNonEmptyString(value.skin_color) &&
+		isNonEmptyString(value.hair) &&
+		isNonEmptyString(value.hair_color) &&
 		typeof value.beard === 'boolean' &&
-		typeof value.outfit === 'string' &&
-		VALID_OUTFITS.has(value.outfit) &&
-		typeof value.outfit_color === 'string' &&
-		VALID_OUTFIT_COLORS.has(value.outfit_color) &&
-		typeof value.accent_color === 'string' &&
-		VALID_OUTFIT_COLORS.has(value.accent_color) &&
+		isNonEmptyString(value.outfit) &&
+		isNonEmptyString(value.outfit_color) &&
+		isNonEmptyString(value.accent_color) &&
 		typeof value.pauldron === 'boolean' &&
 		typeof value.hood === 'boolean'
 	);
@@ -275,6 +250,101 @@ export function isQuestRewardSnapshot(value: unknown): value is QuestRewardSnaps
 		isNonEmptyString(value.item_def_id) &&
 		typeof value.name === 'string' &&
 		isPositiveInt(value.quantity)
+	);
+}
+
+function isVec3Tuple(value: unknown): value is [number, number, number] {
+	return (
+		Array.isArray(value) &&
+		value.length === 3 &&
+		isFiniteNumber(value[0]) &&
+		isFiniteNumber(value[1]) &&
+		isFiniteNumber(value[2])
+	);
+}
+
+function isStageCameraPayload(value: unknown): value is StageCameraPayload {
+	if (!isRecord(value)) return false;
+	return (
+		(value.offset === undefined || isVec3Tuple(value.offset)) &&
+		(value.view_span === undefined || (isFiniteNumber(value.view_span) && value.view_span > 0)) &&
+		(value.near === undefined || (isFiniteNumber(value.near) && value.near > 0)) &&
+		(value.far === undefined || (isFiniteNumber(value.far) && value.far > 0)) &&
+		(value.min_zoom === undefined || (isFiniteNumber(value.min_zoom) && value.min_zoom > 0)) &&
+		(value.max_zoom === undefined || (isFiniteNumber(value.max_zoom) && value.max_zoom > 0)) &&
+		(value.shadow_extent === undefined ||
+			(isFiniteNumber(value.shadow_extent) && value.shadow_extent > 0))
+	);
+}
+
+function isStagePointLightPayload(value: unknown): value is StagePointLightPayload {
+	if (!isRecord(value)) return false;
+	return (
+		isVec3Tuple(value.position) &&
+		isNonEmptyString(value.color) &&
+		isFiniteNumber(value.intensity) &&
+		value.intensity >= 0 &&
+		(value.distance === undefined || (isFiniteNumber(value.distance) && value.distance >= 0)) &&
+		(value.decay === undefined || (isFiniteNumber(value.decay) && value.decay >= 0))
+	);
+}
+
+function isStageLightingPayload(value: unknown): value is StageLightingPayload {
+	if (!isRecord(value)) return false;
+	return (
+		(value.hemisphere_sky === undefined || isNonEmptyString(value.hemisphere_sky)) &&
+		(value.hemisphere_ground === undefined || isNonEmptyString(value.hemisphere_ground)) &&
+		(value.hemisphere_intensity === undefined ||
+			(isFiniteNumber(value.hemisphere_intensity) && value.hemisphere_intensity >= 0)) &&
+		(value.directional_color === undefined || isNonEmptyString(value.directional_color)) &&
+		(value.directional_intensity === undefined ||
+			(isFiniteNumber(value.directional_intensity) && value.directional_intensity >= 0)) &&
+		(value.directional_offset === undefined || isVec3Tuple(value.directional_offset)) &&
+		(value.point_lights === undefined ||
+			(Array.isArray(value.point_lights) && value.point_lights.every(isStagePointLightPayload)))
+	);
+}
+
+function isStageBloomPayload(value: unknown): value is StageBloomPayload {
+	if (!isRecord(value)) return false;
+	return (
+		typeof value.enabled === 'boolean' &&
+		isFiniteNumber(value.threshold) &&
+		isFiniteNumber(value.strength) &&
+		isFiniteNumber(value.radius)
+	);
+}
+
+function isStageFogPayload(value: unknown): value is StageFogPayload {
+	if (!isRecord(value)) return false;
+	return (
+		isNonEmptyString(value.color) &&
+		isFiniteNumber(value.near) &&
+		isFiniteNumber(value.far) &&
+		value.far > value.near
+	);
+}
+
+function isStageAtmospherePayload(value: unknown): value is StageAtmospherePayload {
+	if (!isRecord(value)) return false;
+	return (
+		(value.tone_mapping_exposure === undefined ||
+			(isFiniteNumber(value.tone_mapping_exposure) && value.tone_mapping_exposure > 0)) &&
+		(value.environment_intensity === undefined ||
+			(isFiniteNumber(value.environment_intensity) && value.environment_intensity >= 0)) &&
+		(value.fog === undefined || isStageFogPayload(value.fog)) &&
+		(value.bloom === undefined || isStageBloomPayload(value.bloom))
+	);
+}
+
+export function isStagePresentationPayload(value: unknown): value is StagePresentationPayload {
+	if (!isRecord(value)) return false;
+	return (
+		(value.background_color === undefined || isNonEmptyString(value.background_color)) &&
+		(value.hide_authored_shells === undefined || typeof value.hide_authored_shells === 'boolean') &&
+		(value.camera === undefined || isStageCameraPayload(value.camera)) &&
+		(value.lighting === undefined || isStageLightingPayload(value.lighting)) &&
+		(value.atmosphere === undefined || isStageAtmospherePayload(value.atmosphere))
 	);
 }
 

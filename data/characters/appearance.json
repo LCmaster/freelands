@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "default": {
+    "body": "male",
+    "skin_color": "warm",
+    "hair": "simple_parted",
+    "hair_color": "chestnut",
+    "beard": false,
+    "outfit": "ranger",
+    "outfit_color": "cobalt",
+    "accent_color": "umber",
+    "pauldron": true,
+    "hood": false
+  },
+  "bodies": [
+    { "id": "male", "label": "Male" },
+    { "id": "female", "label": "Female" }
+  ],
+  "outfits": [
+    { "id": "peasant", "label": "Peasant", "supports_pauldron": false, "supports_hood": false },
+    { "id": "ranger", "label": "Ranger", "supports_pauldron": true, "supports_hood": true }
+  ],
+  "hairs": [
+    { "id": "none", "label": "Bald" },
+    { "id": "simple_parted", "label": "Parted" },
+    { "id": "long", "label": "Long" },
+    { "id": "buns", "label": "Buns" },
+    { "id": "buzzed", "label": "Buzzed" },
+    { "id": "buzzed_female", "label": "Short" }
+  ],
+  "skin_colors": [
+    { "id": "fair", "label": "Fair", "hex": "#ffe6d6" },
+    { "id": "warm", "label": "Warm", "hex": "#f2c5a6" },
+    { "id": "olive", "label": "Olive", "hex": "#d9a982" },
+    { "id": "tan", "label": "Tan", "hex": "#b8825a" },
+    { "id": "brown", "label": "Brown", "hex": "#8a5a3c" },
+    { "id": "deep", "label": "Deep", "hex": "#5a3825" }
+  ],
+  "hair_colors": [
+    { "id": "chestnut", "label": "Chestnut", "hex": "#6e3b1e" },
+    { "id": "dark_brown", "label": "Dark Brown", "hex": "#362115" },
+    { "id": "black", "label": "Black", "hex": "#1d1b1e" },
+    { "id": "golden_blonde", "label": "Blonde", "hex": "#e6b65a" },
+    { "id": "auburn", "label": "Auburn", "hex": "#96361b" },
+    { "id": "copper_red", "label": "Copper", "hex": "#c45326" },
+    { "id": "silver_grey", "label": "Silver", "hex": "#b3b8c2" },
+    { "id": "platinum", "label": "Platinum", "hex": "#e2d8be" }
+  ],
+  "outfit_colors": [
+    { "id": "forest", "label": "Forest", "hex": "#3f6e44" },
+    { "id": "cobalt", "label": "Cobalt", "hex": "#3d5f94" },
+    { "id": "crimson", "label": "Crimson", "hex": "#8f3232" },
+    { "id": "slate", "label": "Slate", "hex": "#555c66" },
+    { "id": "ochre", "label": "Ochre", "hex": "#b88635" },
+    { "id": "umber", "label": "Umber", "hex": "#6b4c35" },
+    { "id": "violet", "label": "Violet", "hex": "#5e467a" },
+    { "id": "linen", "label": "Linen", "hex": "#cfc2aa" }
+  ],
+  "presets": {}
+}

@@ -47,7 +47,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) ecs.EntityID {
 		}
 	}
 
-	err := s.RecalculateCharacterStats(entityID, p.Character.Attributes)
+	err := s.RecalculateCharacterStats(entityID, p.Attributes)
 	if err != nil {
 		s.RemoveEntity(entityID)
 		return uuid.Nil
@@ -62,7 +62,7 @@ func (s *Stage) AddPlayer(p *Player, spawnID SpawnPointID) ecs.EntityID {
 		p.Focus = *focus
 	}
 
-	ecs.Set(s.ECS, entityID, DisciplinesComponent{Disciplines: p.Character.Disciplines})
+	ecs.Set(s.ECS, entityID, DisciplinesComponent{Disciplines: p.Disciplines})
 	p.Progression = p.Progression.Clone()
 	ecs.Set(s.ECS, entityID, ProgressionComponent{State: p.Progression.Clone()})
 
@@ -137,7 +137,7 @@ func (s *Stage) RespawnPlayer(player *Player, spawnID SpawnPointID) error {
 			speed = mc.Speed
 		}
 		ecs.Set(s.ECS, entityID, MovementComponent{Speed: speed})
-		err := s.RecalculateCharacterStats(entityID, player.Character.Attributes)
+		err := s.RecalculateCharacterStats(entityID, player.Attributes)
 		if err != nil {
 			return err
 		}
@@ -183,7 +183,7 @@ func (s *Stage) RemovePlayer(id character.CharacterID) {
 			p.Equipment = eq.Clone()
 		}
 		if disc, ok := ecs.Get[DisciplinesComponent](s.ECS, p.EntityID); ok {
-			p.Character.Disciplines = disc.Disciplines
+			p.Disciplines = disc.Disciplines
 		}
 		if prog, ok := ecs.Get[ProgressionComponent](s.ECS, p.EntityID); ok {
 			p.Progression = prog.State.Clone()

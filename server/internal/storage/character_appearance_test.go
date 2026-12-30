@@ -3,7 +3,9 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -86,5 +88,64 @@ func TestCharacterStoreAppearanceRoundTripAndDelete(t *testing.T) {
 	}
 	if err := db.Characters().DeleteByIDAndAccount(ctx, ch.ID, character.AccountID(accID)); !errors.Is(err, character.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound on second delete, got %v", err)
+	}
+}
+
+func TestCharacterStoreConcurrentSlotCap(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "slotcap.db")
+	db, err := Open(ctx, Options{Driver: DriverSQLite, DSN: dbPath, Logger: logger.Nop()})
+	if err != nil {
+		t.Fatalf("Open sqlite: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	accID := auth.NewAccountID()
+	if err := db.Accounts().Create(ctx, auth.Account{
+		ID:           accID,
+		Username:     "racer",
+		PasswordHash: "hash",
+		CreatedAt:    time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("Create account: %v", err)
+	}
+	attr := character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15}
+
+	const attempts = 10
+	errs := make(chan error, attempts)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range attempts {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			ch, chErr := character.NewCharacter(character.AccountID(accID), fmt.Sprintf("Racer%d", idx), attr)
+			if chErr != nil {
+				errs <- chErr
+				return
+			}
+			errs <- db.Characters().Create(ctx, ch)
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	created := 0
+	tooMany := 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			created++
+		case errors.Is(err, character.ErrTooManyCharacters):
+			tooMany++
+		default:
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if created != character.MaxCharactersPerAccount || tooMany != attempts-character.MaxCharactersPerAccount {
+		t.Fatalf("got created=%d tooMany=%d, want created=%d tooMany=%d",
+			created, tooMany, character.MaxCharactersPerAccount, attempts-character.MaxCharactersPerAccount)
 	}
 }

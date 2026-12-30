@@ -7,28 +7,44 @@ import (
 )
 
 type Service struct {
-	repository CharacterRepository
+	repository        CharacterRepository
+	appearanceCatalog *AppearanceCatalog
 }
 
 func New(repository CharacterRepository) *Service {
 	return &Service{
-		repository: repository,
+		repository:        repository,
+		appearanceCatalog: DefaultAppearanceCatalog(),
 	}
+}
+
+func NewWithAppearanceCatalog(repository CharacterRepository, cat *AppearanceCatalog) *Service {
+	if cat == nil {
+		cat = DefaultAppearanceCatalog()
+	}
+	return &Service{
+		repository:        repository,
+		appearanceCatalog: cat,
+	}
+}
+
+func (s *Service) AppearanceCatalog() *AppearanceCatalog {
+	if s.appearanceCatalog == nil {
+		return DefaultAppearanceCatalog()
+	}
+	return s.appearanceCatalog
 }
 
 func (s *Service) Create(ctx context.Context, accountID AccountID, name string, attr CharacterAttributes) (Character, error) {
-	return s.CreateWithAppearance(ctx, accountID, name, attr, DefaultAppearance())
+	return s.CreateWithAppearance(ctx, accountID, name, attr, s.AppearanceCatalog().Default)
 }
 
 func (s *Service) CreateWithAppearance(ctx context.Context, accountID AccountID, name string, attr CharacterAttributes, appearance CharacterAppearance) (Character, error) {
-	existing, err := s.repository.ListByAccount(ctx, accountID)
-	if err != nil {
-		return Character{}, err
+	cat := s.AppearanceCatalog()
+	if !cat.IsValid(appearance) {
+		return Character{}, ErrInvalidAppearance
 	}
-	if len(existing) >= MaxCharactersPerAccount {
-		return Character{}, ErrTooManyCharacters
-	}
-	character, err := NewCharacterWithAppearance(
+	ch, err := NewCharacterWithAppearance(
 		accountID,
 		name,
 		attr,
@@ -37,11 +53,10 @@ func (s *Service) CreateWithAppearance(ctx context.Context, accountID AccountID,
 	if err != nil {
 		return Character{}, err
 	}
-	err = s.repository.Create(ctx, character)
-	if err != nil {
+	if err := s.repository.Create(ctx, ch); err != nil {
 		return Character{}, err
 	}
-	return character, nil
+	return ch, nil
 }
 
 func (s *Service) GetByIDAndAccount(ctx context.Context, id CharacterID, accountID AccountID) (Character, error) {

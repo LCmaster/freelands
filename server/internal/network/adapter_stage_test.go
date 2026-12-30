@@ -590,3 +590,81 @@ func TestSessionRejectedClosesClientWithError(t *testing.T) {
 		t.Fatalf("unexpected error payload: %+v err=%v", errPayload, err)
 	}
 }
+
+func TestStageLoadPresentationEncoding(t *testing.T) {
+	bus := events.NewBus()
+	defer bus.Close()
+
+	h := newHub()
+	adapter := newGameAdapter(h, bus, logger.Nop())
+	unsubs := adapter.subscribe()
+	defer func() {
+		for _, u := range unsubs {
+			u()
+		}
+	}()
+
+	sid := netevents.NewSessionID()
+	c := &client{
+		id:        sid,
+		identity:  auth.Identity{AccountID: auth.AccountID(uuid.New()), Username: "Aldric"},
+		logger:    logger.Nop(),
+		reliable:  make(chan protocol.Message, 2),
+		snapshots: make(chan protocol.Message, 1),
+	}
+	if !h.Add(c) {
+		t.Fatal("hub.Add failed")
+	}
+
+	hide := true
+	far := 600.0
+	exp := 1.06
+	dist := 18.0
+	bus.Publish(gameevents.StageLoadAssigned{
+		SessionID:   sid,
+		StageID:     uuid.New(),
+		StageName:   "Coastal Town Square",
+		StageSlug:   "coastal_town_square",
+		VisualAsset: "/api/stages/coastal_town_square/visual.glb",
+		Presentation: &gameevents.StagePresentationView{
+			BackgroundColor:    "#a9d2ee",
+			HideAuthoredShells: &hide,
+			Camera: &gameevents.StageCameraView{
+				Offset: []float64{-42, 46, 52},
+				Far:    &far,
+			},
+			Lighting: &gameevents.StageLightingView{
+				DirectionalColor: "#ffe4b8",
+				PointLights: []gameevents.StagePointLightView{
+					{Position: []float64{1, 2, 3}, Color: "#ff9900", Intensity: 12, Distance: &dist},
+				},
+			},
+			Atmosphere: &gameevents.StageAtmosphereView{
+				ToneMappingExposure: &exp,
+				Fog:                 &gameevents.StageFogView{Color: "#bddcf0", Near: 120, Far: 280},
+				Bloom:               &gameevents.StageBloomView{Enabled: true, Threshold: 1.05, Strength: 0.32, Radius: 0.42},
+			},
+		},
+	})
+
+	msg := <-c.reliable
+	if msg.Action != protocol.ActionStageLoad {
+		t.Fatalf("expected ActionStageLoad, got %v", msg.Action)
+	}
+	payload, err := protocol.DecodePayload[protocol.LoadStagePayload](msg)
+	if err != nil {
+		t.Fatalf("decode LoadStagePayload: %v", err)
+	}
+	if payload.Presentation == nil || payload.Presentation.BackgroundColor != "#a9d2ee" {
+		t.Fatalf("unexpected presentation: %+v", payload.Presentation)
+	}
+	if payload.Presentation.Camera == nil || payload.Presentation.Camera.Far == nil || *payload.Presentation.Camera.Far != 600 {
+		t.Fatalf("unexpected camera presentation: %+v", payload.Presentation.Camera)
+	}
+	if payload.Presentation.Lighting == nil || len(payload.Presentation.Lighting.PointLights) != 1 || payload.Presentation.Lighting.PointLights[0].Color != "#ff9900" {
+		t.Fatalf("unexpected lighting presentation: %+v", payload.Presentation.Lighting)
+	}
+	if payload.Presentation.Atmosphere == nil || payload.Presentation.Atmosphere.Fog == nil || payload.Presentation.Atmosphere.Bloom == nil {
+		t.Fatalf("unexpected atmosphere presentation: %+v", payload.Presentation.Atmosphere)
+	}
+}

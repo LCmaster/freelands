@@ -56,6 +56,12 @@ func run() error {
 		TokenTTL: cfg.TokenTTL,
 		Logger:   log.WithModule("auth"),
 	}
+	appearanceCatalog, err := character.LoadAppearanceCatalog(cfg.DataDir)
+	if err != nil {
+		log.Error("Failed to load character appearance catalog", logger.Err(err))
+		return err
+	}
+
 	var authSvc *auth.Service
 	var charRepo character.CharacterRepository
 	var charSvc *character.Service
@@ -82,7 +88,7 @@ func run() error {
 		}()
 		authSvc = auth.New(authOpts, db.Accounts(), db.Tokens(), auth.NewBcryptHasher(0))
 		charRepo = db.Characters()
-		charSvc = character.New(charRepo)
+		charSvc = character.NewWithAppearanceCatalog(charRepo, appearanceCatalog)
 		itemStore = db.CharacterItems()
 		progStore = db.CharacterProgression()
 		questStore = db.CharacterQuests()
@@ -90,7 +96,7 @@ func run() error {
 		log.Warn("Using ephemeral in-memory storage; accounts and sessions will not survive restart")
 		authSvc = auth.NewInMemory(authOpts)
 		charRepo = character.NewMemoryCharacterStore()
-		charSvc = character.New(charRepo)
+		charSvc = character.NewWithAppearanceCatalog(charRepo, appearanceCatalog)
 		memItems := character.NewMemoryItemStore()
 		itemStore = memItems
 		progStore = character.NewMemoryProgressionStore()
@@ -125,6 +131,7 @@ func run() error {
 		TickRateHz:         cfg.TickRateHz,
 		DataDir:            cfg.DataDir,
 		ProgressionCatalog: progCatalog,
+		AppearanceCatalog:  appearanceCatalog,
 		Logger:             log.WithModule("network"),
 	}, bus, authSvc, charSvc)
 

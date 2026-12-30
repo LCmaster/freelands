@@ -240,7 +240,7 @@ func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	identity, character, reqID, ok := h.authenticate(connCtx, wsConn, connLog)
 	if !ok {
-		wsConn.CloseNow()
+		_ = wsConn.CloseNow()
 		return
 	}
 

@@ -16,6 +16,7 @@ import {
 	isRecord,
 	isResourceSnapshot,
 	isStageBounds,
+	isStagePresentationPayload,
 	isStringArray,
 	isVec3
 } from './guards';
@@ -83,7 +84,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 				typeof p.stage_name !== 'string' ||
 				(p.stage_slug !== undefined && !isNonEmptyString(p.stage_slug)) ||
 				(p.bounds !== undefined && !isStageBounds(p.bounds)) ||
-				(p.visual_asset !== undefined && !isNonEmptyString(p.visual_asset))
+				(p.visual_asset !== undefined && !isNonEmptyString(p.visual_asset)) ||
+				(p.presentation !== undefined && !isStagePresentationPayload(p.presentation))
 			) {
 				return null;
 			}
@@ -96,7 +98,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 						stage_name: p.stage_name,
 						...(p.stage_slug !== undefined ? { stage_slug: p.stage_slug } : {}),
 						...(p.bounds !== undefined ? { bounds: p.bounds } : {}),
-						...(p.visual_asset !== undefined ? { visual_asset: p.visual_asset } : {})
+						...(p.visual_asset !== undefined ? { visual_asset: p.visual_asset } : {}),
+						...(p.presentation !== undefined ? { presentation: p.presentation } : {})
 					}
 				},
 				reqId

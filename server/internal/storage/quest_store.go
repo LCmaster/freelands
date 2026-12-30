@@ -64,7 +64,7 @@ func (s *CharacterQuestStore) LoadCharacterQuests(ctx context.Context, character
 	if err != nil {
 		return nil, fmt.Errorf("load character quests: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var records []character.QuestRecord
 	byID := make(map[quest.QuestID]int)
@@ -136,7 +136,7 @@ func (s *CharacterQuestStore) LoadCharacterQuests(ctx context.Context, character
 	if err != nil {
 		return nil, fmt.Errorf("load character quest objectives: %w", err)
 	}
-	defer objRows.Close()
+	defer func() { _ = objRows.Close() }()
 
 	for objRows.Next() {
 		var (

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -562,5 +563,47 @@ func TestAppearanceValidationSlotCapAndDelete(t *testing.T) {
 	}
 	if err := svc.DeleteByIDAndAccount(ctx, c1.ID, accID); !errors.Is(err, character.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound deleting missing character, got %v", err)
+	}
+}
+
+func TestMemoryStoreConcurrentSlotCap(t *testing.T) {
+	ctx := context.Background()
+	store := character.NewMemoryCharacterStore()
+	svc := character.New(store)
+	accID := character.AccountID(uuid.New())
+	attr := character.CharacterAttributes{Vigor: 15, Might: 15, Quickness: 15, Acuity: 15, Resolve: 15}
+
+	const attempts = 10
+	errs := make(chan error, attempts)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range attempts {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			_, err := svc.Create(ctx, accID, fmt.Sprintf("Hero%d", idx), attr)
+			errs <- err
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	created := 0
+	tooMany := 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			created++
+		case errors.Is(err, character.ErrTooManyCharacters):
+			tooMany++
+		default:
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if created != character.MaxCharactersPerAccount || tooMany != attempts-character.MaxCharactersPerAccount {
+		t.Fatalf("got created=%d tooMany=%d, want created=%d tooMany=%d",
+			created, tooMany, character.MaxCharactersPerAccount, attempts-character.MaxCharactersPerAccount)
 	}
 }

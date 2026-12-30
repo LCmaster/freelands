@@ -576,7 +576,7 @@ describe('shared protocol fixtures', () => {
 							position: { x: 0, y: 0, z: 0 },
 							rotation: { x: 0, y: 0, z: 0, w: 1 },
 							appearance: {
-								body: 'invalid',
+								body: '',
 								skin_color: 'olive',
 								hair: 'long',
 								hair_color: 'copper_red',
@@ -589,6 +589,57 @@ describe('shared protocol fixtures', () => {
 							}
 						}
 					]
+				}
+			})
+		);
+		expect(invalid).toBeNull();
+	});
+
+	it('parses optional presentation metadata on stage.load and rejects malformed presentation', () => {
+		const valid = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'stage.load',
+				payload: {
+					stage_id: '22222222-2222-4222-8222-222222222222',
+					stage_name: 'The Inn',
+					stage_slug: 'inn',
+					visual_asset: '/api/stages/inn/visual.glb',
+					presentation: {
+						background_color: '#1c1917',
+						hide_authored_shells: true,
+						camera: { offset: [-26, 28, 30], view_span: 26, near: 0.5, far: 300 },
+						lighting: {
+							point_lights: [
+								{ position: [-7.8, 1.6, -9.0], color: '#ff7b1c', intensity: 28, distance: 18 }
+							]
+						},
+						atmosphere: {
+							fog: { color: '#bddcf0', near: 120, far: 280 },
+							bloom: { enabled: true, threshold: 1.05, strength: 0.28, radius: 0.38 }
+						}
+					}
+				}
+			})
+		);
+		expect(valid?.action).toBe('stage.load');
+		if (valid?.action === 'stage.load') {
+			expect(valid.payload.presentation?.background_color).toBe('#1c1917');
+			expect(valid.payload.presentation?.lighting?.point_lights?.length).toBe(1);
+		}
+
+		const invalid = parseServerMessage(
+			JSON.stringify({
+				type: 'event',
+				action: 'stage.load',
+				payload: {
+					stage_id: '22222222-2222-4222-8222-222222222222',
+					stage_name: 'The Inn',
+					presentation: {
+						atmosphere: {
+							fog: { color: '#bddcf0', near: 200, far: 100 }
+						}
+					}
 				}
 			})
 		);

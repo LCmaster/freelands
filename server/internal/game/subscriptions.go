@@ -62,7 +62,7 @@ func (g *Game) subscribeStageEvents(gameEvents *stage.EventBus, damageSys *comba
 			return
 		}
 		if evt.Damage > 0 && evt.WeaponDiscipline != "" {
-			if !(evt.Lethal && g.hasCreatureKillReward(s, evt.TargetID)) {
+			if !evt.Lethal || !g.hasCreatureKillReward(s, evt.TargetID) {
 				g.awardPlayerAttackProficiency(s, evt.SourceID, evt.WeaponDiscipline, evt.Damage, evt.ActionID)
 			}
 		}

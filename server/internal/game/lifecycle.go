@@ -139,7 +139,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 					carriedEq = prev.player.Equipment.Clone()
 					carriedProg = prev.player.Progression.Clone()
 					carriedQuests = prev.player.Quests.Clone()
-					carriedDisc = prev.player.Character.Disciplines
+					carriedDisc = prev.player.Disciplines
 					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
 					hasCarriedProg = true
@@ -173,7 +173,7 @@ func (g *Game) handleConnect(evt netevents.SessionConnected) {
 					carriedEq = prev.player.Equipment.Clone()
 					carriedProg = prev.player.Progression.Clone()
 					carriedQuests = prev.player.Quests.Clone()
-					carriedDisc = prev.player.Character.Disciplines
+					carriedDisc = prev.player.Disciplines
 					carriedConsumableReadyAt = prev.player.ConsumableReadyAt
 					hasCarriedItems = true
 					hasCarriedProg = true

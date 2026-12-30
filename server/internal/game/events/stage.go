@@ -138,13 +138,70 @@ type StageBoundsView struct {
 	MaxZ float64
 }
 
+type StageCameraView struct {
+	Offset       []float64
+	ViewSpan     *float64
+	Near         *float64
+	Far          *float64
+	MinZoom      *float64
+	MaxZoom      *float64
+	ShadowExtent *float64
+}
+
+type StagePointLightView struct {
+	Position  []float64
+	Color     string
+	Intensity float64
+	Distance  *float64
+	Decay     *float64
+}
+
+type StageLightingView struct {
+	HemisphereSky        string
+	HemisphereGround     string
+	HemisphereIntensity  *float64
+	DirectionalColor     string
+	DirectionalIntensity *float64
+	DirectionalOffset    []float64
+	PointLights          []StagePointLightView
+}
+
+type StageBloomView struct {
+	Enabled   bool
+	Threshold float64
+	Strength  float64
+	Radius    float64
+}
+
+type StageFogView struct {
+	Color string
+	Near  float64
+	Far   float64
+}
+
+type StageAtmosphereView struct {
+	ToneMappingExposure  *float64
+	EnvironmentIntensity *float64
+	Fog                  *StageFogView
+	Bloom                *StageBloomView
+}
+
+type StagePresentationView struct {
+	BackgroundColor    string
+	HideAuthoredShells *bool
+	Camera             *StageCameraView
+	Lighting           *StageLightingView
+	Atmosphere         *StageAtmosphereView
+}
+
 type StageLoadAssigned struct {
-	SessionID   uuid.UUID
-	StageID     uuid.UUID
-	StageName   string
-	StageSlug   string
-	Bounds      *StageBoundsView
-	VisualAsset string
+	SessionID    uuid.UUID
+	StageID      uuid.UUID
+	StageName    string
+	StageSlug    string
+	Bounds       *StageBoundsView
+	VisualAsset  string
+	Presentation *StagePresentationView
 }
 
 type StageSnapshotUpdated struct {

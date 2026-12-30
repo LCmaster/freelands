@@ -197,7 +197,7 @@ func publishPlayerProgression(bus *events.Bus, s *stage.Stage, sess *playerSessi
 	if bus == nil || s == nil || sess == nil || sess.player == nil || sess.player.EntityID == uuid.Nil {
 		return
 	}
-	disc := sess.player.Character.Disciplines
+	disc := sess.player.Disciplines
 	if discCmp, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, sess.player.EntityID); ok {
 		disc = discCmp.Disciplines
 	}

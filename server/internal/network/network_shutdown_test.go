@@ -299,7 +299,7 @@ func TestNetworkStopNonTimeoutFailureAndStopBeforeRun(t *testing.T) {
 		if netMod.IsQuiescent() {
 			t.Fatal("IsQuiescent must be false when listener close fails")
 		}
-		_ = <-runDone
+		<-runDone
 	})
 
 	t.Run("Stop before Run returns nil from delayed Run", func(t *testing.T) {

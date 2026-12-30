@@ -83,7 +83,7 @@ func (c *client) run(parentCtx context.Context, onMessage func(ctx context.Conte
 	c.cancel = cancel
 	c.mu.Unlock()
 
-	defer c.conn.CloseNow()
+	defer func() { _ = c.conn.CloseNow() }()
 
 	keepAliveDone := make(chan struct{})
 	writeDone := make(chan struct{})

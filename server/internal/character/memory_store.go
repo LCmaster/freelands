@@ -51,6 +51,15 @@ func (s *MemoryCharacterStore) Create(_ context.Context, ch Character) error {
 	if _, exists := s.byID[ch.ID]; exists {
 		return ErrInvalidCharacterId
 	}
+	count := 0
+	for _, existing := range s.byID {
+		if existing.OwnerID == ch.OwnerID {
+			count++
+		}
+	}
+	if count >= MaxCharactersPerAccount {
+		return ErrTooManyCharacters
+	}
 	s.byID[ch.ID] = ch
 	s.names[key] = ch.ID
 	s.nextAt = append(s.nextAt, ch.ID)

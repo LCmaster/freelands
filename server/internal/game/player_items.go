@@ -115,7 +115,7 @@ func syncPlayerStateFromECS(s *stage.Stage, p *stage.Player) {
 		p.Equipment = eq.Clone()
 	}
 	if disc, ok := ecs.Get[stage.DisciplinesComponent](s.ECS, p.EntityID); ok {
-		p.Character.Disciplines = disc.Disciplines
+		p.Disciplines = disc.Disciplines
 	}
 	if prog, ok := ecs.Get[stage.ProgressionComponent](s.ECS, p.EntityID); ok {
 		p.Progression = prog.State.Clone()

@@ -14,10 +14,11 @@ func (a *gameAdapter) subscribeStage() []func() {
 	return []func(){
 		events.On(a.bus, func(evt gameevents.StageLoadAssigned) {
 			payload := protocol.LoadStagePayload{
-				StageID:     evt.StageID.String(),
-				StageName:   evt.StageName,
-				StageSlug:   evt.StageSlug,
-				VisualAsset: evt.VisualAsset,
+				StageID:      evt.StageID.String(),
+				StageName:    evt.StageName,
+				StageSlug:    evt.StageSlug,
+				VisualAsset:  evt.VisualAsset,
+				Presentation: encodeStagePresentation(evt.Presentation),
 			}
 			if evt.Bounds != nil {
 				payload.Bounds = &protocol.StageBoundsPayload{
@@ -288,6 +289,73 @@ func (a *gameAdapter) encodeEntityView(v gameevents.EntityView) protocol.EntityS
 		}
 	}
 	return snap
+}
+
+func encodeStagePresentation(v *gameevents.StagePresentationView) *protocol.StagePresentationPayload {
+	if v == nil {
+		return nil
+	}
+	out := &protocol.StagePresentationPayload{
+		BackgroundColor:    v.BackgroundColor,
+		HideAuthoredShells: v.HideAuthoredShells,
+	}
+	if v.Camera != nil {
+		out.Camera = &protocol.StageCameraPayload{
+			Offset:       v.Camera.Offset,
+			ViewSpan:     v.Camera.ViewSpan,
+			Near:         v.Camera.Near,
+			Far:          v.Camera.Far,
+			MinZoom:      v.Camera.MinZoom,
+			MaxZoom:      v.Camera.MaxZoom,
+			ShadowExtent: v.Camera.ShadowExtent,
+		}
+	}
+	if v.Lighting != nil {
+		l := &protocol.StageLightingPayload{
+			HemisphereSky:        v.Lighting.HemisphereSky,
+			HemisphereGround:     v.Lighting.HemisphereGround,
+			HemisphereIntensity:  v.Lighting.HemisphereIntensity,
+			DirectionalColor:     v.Lighting.DirectionalColor,
+			DirectionalIntensity: v.Lighting.DirectionalIntensity,
+			DirectionalOffset:    v.Lighting.DirectionalOffset,
+		}
+		if len(v.Lighting.PointLights) > 0 {
+			l.PointLights = make([]protocol.StagePointLightPayload, len(v.Lighting.PointLights))
+			for i, pl := range v.Lighting.PointLights {
+				l.PointLights[i] = protocol.StagePointLightPayload{
+					Position:  pl.Position,
+					Color:     pl.Color,
+					Intensity: pl.Intensity,
+					Distance:  pl.Distance,
+					Decay:     pl.Decay,
+				}
+			}
+		}
+		out.Lighting = l
+	}
+	if v.Atmosphere != nil {
+		a := &protocol.StageAtmospherePayload{
+			ToneMappingExposure:  v.Atmosphere.ToneMappingExposure,
+			EnvironmentIntensity: v.Atmosphere.EnvironmentIntensity,
+		}
+		if v.Atmosphere.Fog != nil {
+			a.Fog = &protocol.StageFogPayload{
+				Color: v.Atmosphere.Fog.Color,
+				Near:  v.Atmosphere.Fog.Near,
+				Far:   v.Atmosphere.Fog.Far,
+			}
+		}
+		if v.Atmosphere.Bloom != nil {
+			a.Bloom = &protocol.StageBloomPayload{
+				Enabled:   v.Atmosphere.Bloom.Enabled,
+				Threshold: v.Atmosphere.Bloom.Threshold,
+				Strength:  v.Atmosphere.Bloom.Strength,
+				Radius:    v.Atmosphere.Bloom.Radius,
+			}
+		}
+		out.Atmosphere = a
+	}
+	return out
 }
 
 func mapInteractionAction(action gameevents.InteractionAction) (protocol.Action, bool) {

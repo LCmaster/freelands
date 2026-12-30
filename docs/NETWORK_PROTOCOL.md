@@ -43,10 +43,13 @@ Both the Go server ([server/internal/protocol](../server/internal/protocol/proto
 | `POST /api/auth/login` | None | Body `{ username, password }` → `200 OK` `{ token, expires_at, account_id, username }`; `401` invalid credentials |
 | `POST /api/auth/logout` | `Authorization: Bearer <token>` | `204 No Content` (revokes token and closes active WebSocket for that account); `401` missing/invalid token |
 | `GET /api/auth/me` | `Authorization: Bearer <token>` | `200 OK` `{ account_id, username }`; `401` missing, invalid, or expired token |
-| `GET /api/characters` | `Authorization: Bearer <token>` | `200 OK` `[ { id, owner, name, attributes, wait_period, last_respecialized_at, created_at }, ... ]`; `401` missing/invalid token |
-| `POST /api/characters` | `Authorization: Bearer <token>` | Body `{ name, attributes: { vigor, might, quickness, acuity, resolve } }` → `201 Created` character object; `400` validation error; `401` missing/invalid token; `409` name taken |
+| `GET /api/characters` | `Authorization: Bearer <token>` | `200 OK` `[ { id, owner, name, attributes, appearance, wait_period, last_respecialized_at, created_at }, ... ]`; `401` missing/invalid token |
+| `GET /api/characters/appearance-catalog` | None | `200 OK` (`Cache-Control: no-store`) versioned appearance catalog (`version`, `default`, `bodies[]`, `outfits[]`, `hairs[]`, `skin_colors[]`, `hair_colors[]`, `outfit_colors[]`, `presets?`) loaded from `data/characters/appearance.json` |
+| `POST /api/characters` | `Authorization: Bearer <token>` | Body `{ name, attributes: { vigor, might, quickness, acuity, resolve }, appearance? }` → `201 Created` character object; `400` validation error; `401` missing/invalid token; `409` name taken or max 3 character slots reached |
+| `DELETE /api/characters/{id}` | `Authorization: Bearer <token>` | `204 No Content`; `400` invalid UUID; `401` missing/invalid token; `404` character not found; `409` character is currently active in a live session |
 | `GET /api/progression/catalog` | None | `200 OK` (`Cache-Control: no-store`) `{ disciplines[], seams[], techniques[] }` sorted deterministically by canonical technique ID |
-| `GET /api/stages/{slug}/visual.glb` | None | `200 OK` (`Content-Type: model/gltf-binary`, `Cache-Control: public, max-age=3600`) visual-only GLB for authored folder stages (`collision.glb`, `traversal.glb`, and `stage.json` are never served); `400` invalid slug; `404` missing |
+| `GET /api/stages/{slug}/visual.glb` | None | `200 OK` (`Content-Type: model/gltf-binary`, `Cache-Control: no-cache`) visual-only GLB for authored folder stages (`collision.glb`, `traversal.glb`, and `stage.json` are never served); `400` invalid slug; `404` missing |
+| `GET /api/assets/characters/{file}` | None | `200 OK` (`Content-Type: model/gltf-binary`, `Cache-Control: no-cache`) reusable character GLB asset from `data/assets/characters/`; `400` invalid filename; `404` missing |
 
 ---
 
@@ -138,7 +141,7 @@ Client                             Server
 | `response` | `inventory.use` | Reliable | `{ slot, item_id, health_restored?, stamina_restored?, cooldown_ms? }` |
 | `response` | `inventory.drop` | Reliable | `{ slot, item_id, quantity, bag_id }` |
 | `response` | `door.open` / `door.close` / `npc.talk` / `target.attack` / `item.pickup` | Reliable | `{ target_id, success, message? }` |
-| `event` | `stage.load` | Reliable | `{ stage_id, stage_name, stage_slug?, bounds?: { min_x, max_x, min_z, max_z }, visual_asset? }` |
+| `event` | `stage.load` | Reliable | `{ stage_id, stage_name, stage_slug?, bounds?: { min_x, max_x, min_z, max_z }, visual_asset?, presentation?: { background_color?, hide_authored_shells?, camera?, lighting?, atmosphere? } }` |
 | `event` | `snapshot` | Reliable (initial) / Latest-wins (tick) | `{ stage_id, tick, entities[], local_entity_id? }` |
 | `event` | `player.joined` | Reliable | `{ stage_id, character_id, player_name, entity }` |
 | `event` | `player.left` | Reliable | `{ stage_id, character_id, entity_id }` |

@@ -41,7 +41,7 @@ func (s *CharacterItemStore) LoadCharacterItems(ctx context.Context, characterID
 	if err != nil {
 		return nil, fmt.Errorf("load character items: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var records []character.ItemRecord
 	for rows.Next() {

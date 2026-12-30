@@ -34,22 +34,14 @@ export interface ResourceSnapshot {
 }
 
 export interface CharacterAppearanceSnapshot {
-	body: 'male' | 'female';
-	skin_color: 'fair' | 'warm' | 'olive' | 'tan' | 'brown' | 'deep';
-	hair: 'none' | 'simple_parted' | 'long' | 'buns' | 'buzzed' | 'buzzed_female';
-	hair_color:
-		| 'chestnut'
-		| 'dark_brown'
-		| 'black'
-		| 'golden_blonde'
-		| 'auburn'
-		| 'copper_red'
-		| 'silver_grey'
-		| 'platinum';
+	body: string;
+	skin_color: string;
+	hair: string;
+	hair_color: string;
 	beard: boolean;
-	outfit: 'peasant' | 'ranger';
-	outfit_color: 'forest' | 'cobalt' | 'crimson' | 'slate' | 'ochre' | 'umber' | 'violet' | 'linen';
-	accent_color: 'forest' | 'cobalt' | 'crimson' | 'slate' | 'ochre' | 'umber' | 'violet' | 'linen';
+	outfit: string;
+	outfit_color: string;
+	accent_color: string;
 	pauldron: boolean;
 	hood: boolean;
 }
@@ -200,12 +192,69 @@ export interface StageBoundsPayload {
 	max_z: number;
 }
 
+export interface StageCameraPayload {
+	offset?: [number, number, number];
+	view_span?: number;
+	near?: number;
+	far?: number;
+	min_zoom?: number;
+	max_zoom?: number;
+	shadow_extent?: number;
+}
+
+export interface StagePointLightPayload {
+	position: [number, number, number];
+	color: string;
+	intensity: number;
+	distance?: number;
+	decay?: number;
+}
+
+export interface StageLightingPayload {
+	hemisphere_sky?: string;
+	hemisphere_ground?: string;
+	hemisphere_intensity?: number;
+	directional_color?: string;
+	directional_intensity?: number;
+	directional_offset?: [number, number, number];
+	point_lights?: StagePointLightPayload[];
+}
+
+export interface StageBloomPayload {
+	enabled: boolean;
+	threshold: number;
+	strength: number;
+	radius: number;
+}
+
+export interface StageFogPayload {
+	color: string;
+	near: number;
+	far: number;
+}
+
+export interface StageAtmospherePayload {
+	tone_mapping_exposure?: number;
+	environment_intensity?: number;
+	fog?: StageFogPayload;
+	bloom?: StageBloomPayload;
+}
+
+export interface StagePresentationPayload {
+	background_color?: string;
+	hide_authored_shells?: boolean;
+	camera?: StageCameraPayload;
+	lighting?: StageLightingPayload;
+	atmosphere?: StageAtmospherePayload;
+}
+
 export interface LoadStagePayload {
 	stage_id: string;
 	stage_name: string;
 	stage_slug?: string;
 	bounds?: StageBoundsPayload;
 	visual_asset?: string;
+	presentation?: StagePresentationPayload;
 }
 
 export interface StageSnapshotPayload {

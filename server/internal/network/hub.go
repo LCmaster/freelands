@@ -4,22 +4,25 @@ import (
 	"sync"
 
 	"github.com/LCmaster/freelands/server/internal/auth"
+	"github.com/LCmaster/freelands/server/internal/character"
 	netevents "github.com/LCmaster/freelands/server/internal/network/events"
 	"github.com/LCmaster/freelands/server/internal/protocol"
 	ws "github.com/coder/websocket"
 )
 
 type hub struct {
-	mu        sync.RWMutex
-	clients   map[netevents.SessionID]*client
-	byAccount map[auth.AccountID]*client
-	closed    bool
+	mu          sync.RWMutex
+	clients     map[netevents.SessionID]*client
+	byAccount   map[auth.AccountID]*client
+	byCharacter map[character.CharacterID]*client
+	closed      bool
 }
 
 func newHub() *hub {
 	return &hub{
-		clients:   make(map[netevents.SessionID]*client),
-		byAccount: make(map[auth.AccountID]*client),
+		clients:     make(map[netevents.SessionID]*client),
+		byAccount:   make(map[auth.AccountID]*client),
+		byCharacter: make(map[character.CharacterID]*client),
 	}
 }
 
@@ -37,9 +40,15 @@ func (h *hub) Add(c *client) bool {
 	if prev != nil {
 		delete(h.clients, prev.id)
 		delete(h.byAccount, prev.identity.AccountID)
+		if !prev.character.ID.IsNil() && h.byCharacter[prev.character.ID] == prev {
+			delete(h.byCharacter, prev.character.ID)
+		}
 	}
 	h.clients[c.id] = c
 	h.byAccount[c.identity.AccountID] = c
+	if !c.character.ID.IsNil() {
+		h.byCharacter[c.character.ID] = c
+	}
 	h.mu.Unlock()
 
 	if prev != nil {
@@ -56,6 +65,9 @@ func (h *hub) detach(id netevents.SessionID) *client {
 		// Only remove byAccount if this client is still the active session for that account.
 		if h.byAccount[c.identity.AccountID] == c {
 			delete(h.byAccount, c.identity.AccountID)
+		}
+		if !c.character.ID.IsNil() && h.byCharacter[c.character.ID] == c {
+			delete(h.byCharacter, c.character.ID)
 		}
 	}
 	h.mu.Unlock()
@@ -80,6 +92,9 @@ func (h *hub) DisconnectAccount(accountID auth.AccountID) {
 	if c != nil {
 		delete(h.byAccount, accountID)
 		delete(h.clients, c.id)
+		if !c.character.ID.IsNil() && h.byCharacter[c.character.ID] == c {
+			delete(h.byCharacter, c.character.ID)
+		}
 	}
 	h.mu.Unlock()
 
@@ -115,6 +130,7 @@ func (h *hub) CloseAll() {
 	clients := h.clients
 	h.clients = nil
 	h.byAccount = nil
+	h.byCharacter = nil
 	h.mu.Unlock()
 
 	for _, c := range clients {
@@ -129,6 +145,17 @@ func (h *hub) Count() int {
 	defer h.mu.RUnlock()
 
 	return len(h.clients)
+}
+
+func (h *hub) IsCharacterActive(id character.CharacterID) bool {
+	if id.IsNil() {
+		return false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	_, active := h.byCharacter[id]
+	return active
 }
 
 func (h *hub) IsClosed() bool {

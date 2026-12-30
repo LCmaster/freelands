@@ -93,6 +93,7 @@ type StageFile struct {
 	Height           float32                         `json:"height,omitempty"`
 	Bounds           *StageBoundsData                `json:"bounds,omitempty"`
 	VisualAsset      string                          `json:"visual_asset,omitempty"`
+	Presentation     *StagePresentationDef           `json:"presentation,omitempty"`
 	CollisionAsset   string                          `json:"collision_asset,omitempty"`
 	TraversalAsset   string                          `json:"traversal_asset,omitempty"`
 	TraversalSeams   []spatial.TraversalSeamDef      `json:"traversal_seams,omitempty"`
@@ -148,9 +149,13 @@ func loadStageFile(path string, archetypes map[string]ArchetypeDef, items *item.
 		}
 	}
 
+	if err := sf.Presentation.Validate(); err != nil {
+		return nil, err
+	}
 	stage := New(StageID(parsedID), sf.Slug, sf.Name, width, height, archetypes, reg)
 	stage.Bounds = bounds
 	stage.VisualAsset = sf.VisualAsset
+	stage.Presentation = sf.Presentation
 	stage.AssetDir = filepath.Dir(path)
 	stage.ItemCatalog = items
 
