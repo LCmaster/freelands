@@ -33,9 +33,16 @@ import {
 } from '../stage-visual-loader';
 import type { EntitySnapshot } from '../types';
 import {
+	disableCameraOcclusion,
+	getSharedCameraOcclusionUniforms,
+	installCameraOcclusion,
+	updateCameraOcclusionUniforms
+} from './camera-occlusion';
+import {
 	computeCameraBasePolar,
 	computeZoomCurvePolar,
-	computeZoomFocusLift
+	computeZoomFocusLift,
+	computeZoomProgress
 } from './camera-zoom-curve';
 import { EntityView } from './entity-view';
 import { PerfMonitor, type PerfStatsSnapshot } from './perf-stats';
@@ -95,6 +102,8 @@ export class StageEngine {
 	private readonly focusDelta = new THREE.Vector3();
 	private readonly cameraTarget = new THREE.Vector3();
 	private readonly snappedFocus = new THREE.Vector3();
+	private readonly occlusionFallbackFeet = new THREE.Vector3();
+	private readonly occlusionUniforms = getSharedCameraOcclusionUniforms();
 
 	private onMove?: (x: number, z: number, y?: number) => void;
 	private onInteract?: (action: string, targetId: string) => void;
@@ -537,6 +546,7 @@ export class StageEngine {
 						this.preset.shadowsEnabled,
 						this.preset.shadowCastEnvironmentProps
 					);
+					installCameraOcclusion(asset.scene, this.occlusionUniforms);
 					this.authoredRoot = asset.scene;
 					this.walkableTargets = collectWalkableTargets(asset.scene);
 					this.stageGroup.add(asset.scene);
@@ -972,6 +982,22 @@ export class StageEngine {
 			this.moveMarker.visible = false;
 		}
 
+		// Update GPU camera-to-player ghost-mode occlusion uniforms
+		if (this.hasLocalPlayer) {
+			const localView = this.entityViews.get(this.localEntityId);
+			const feetPos = localView
+				? localView.group.position
+				: this.occlusionFallbackFeet.set(
+						this.currentFocus.x,
+						this.currentFocus.y - 1,
+						this.currentFocus.z
+					);
+			const zoomProgress = computeZoomProgress(this.camera.zoom, minZoom, maxZoom);
+			updateCameraOcclusionUniforms(this.occlusionUniforms, feetPos, this.camera.position, zoomProgress);
+		} else {
+			disableCameraOcclusion(this.occlusionUniforms);
+		}
+
 		// Render (direct WebGL by default; optional EffectComposer on High preset)
 		if (this.composer && this.renderPass) {
 			this.renderPass.camera = this.camera;
@@ -1017,6 +1043,7 @@ export class StageEngine {
 		this.clearStageMeshes();
 		this.disposeComposer();
 		this.disposeEnv();
+		disableCameraOcclusion(this.occlusionUniforms);
 
 		this.moveMarker.geometry.dispose();
 		(this.moveMarker.material as THREE.Material).dispose();

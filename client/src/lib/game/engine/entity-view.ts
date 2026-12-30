@@ -20,6 +20,7 @@ import {
 	type EntityVisualMeta
 } from '../entity-visuals';
 import type { EntitySnapshot } from '../types';
+import { installCameraOcclusion } from './camera-occlusion';
 import {
 	createBuildingMesh,
 	createCreatureMesh,
@@ -254,6 +255,9 @@ export class EntityView {
 						);
 					} else if (!hideShell) {
 						this.proceduralHandle = createBuildingMesh(entity, this.meta);
+						if (entity.kind === 'location') {
+							installCameraOcclusion(this.proceduralHandle.group);
+						}
 					}
 					if (this.proceduralHandle) {
 						this.group.add(this.proceduralHandle.group);
